@@ -241,13 +241,16 @@ static void load_data_by_tag_type(uint8_t slot, tag_specific_type_t tag_type) {
     // it may be caused by the firmware update at this time, the data must be deleted and rebuilt.
     uint16_t length = buffer->length;
     bool ret = fds_read_sync(map_info.id, map_info.key, &length, buffer->buffer);
-    if (false == ret) {
+    if (ret) {
+        ret = tag_emulation_load_by_buffer(tag_type, true);
+    } else {
         NRF_LOG_INFO("tag slot data no exists.");
-        return;
     }
-    ret = tag_emulation_load_by_buffer(tag_type, true);
     if (ret) {
         NRF_LOG_INFO("load tag data in slot %d, type %d done.", slot, tag_type);
+    } else if (sense_type == TAG_SENSE_LF) {
+        // LF emulation would otherwise play the waveform it loaded last, from another slot or type
+        lf_tag_data_clear();
     }
 }
 
@@ -326,6 +329,10 @@ static void delete_data_by_tag_type(uint8_t slot, tag_sense_type_t sense_type) {
 void tag_emulation_load_data(void) {
     uint8_t slot = tag_emulation_get_slot();
     load_data_by_tag_type(slot, slotConfig.slots[slot].tag_hf);
+    if (get_buffer_by_tag_type(slotConfig.slots[slot].tag_lf) == NULL) {
+        // The slot's LF side is empty, or another firmware saved a type that this one doesn't know
+        lf_tag_data_clear();
+    }
     load_data_by_tag_type(slot, slotConfig.slots[slot].tag_lf);
 }
 
