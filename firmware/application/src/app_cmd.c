@@ -276,6 +276,22 @@ static data_frame_tx_t *cmd_processor_set_long_press_threshold(uint16_t cmd, uin
     return data_frame_make(cmd, STATUS_SUCCESS, 0, NULL);
 }
 
+// The raw commands (3026, 3027, 5016, 5017) hold the payload's bit count (1 byte), then the payload in 6 bytes,
+// big-endian. In a reply, a bit count of 0 means the slot holds no payload.
+
+// Builds the reply of 3026 and 5017: the fields (13 bytes), the bit count, then the payload.
+#define HIDPROX_RAW_REPLY_SIZE (HIDPROX_FIELDS_SIZE + 1 + HIDPROX_SLOT_RAW_SIZE)
+static void hidprox_raw_reply(const uint8_t *slot, uint8_t *out) {
+    memcpy(out, slot, HIDPROX_FIELDS_SIZE);
+    out[HIDPROX_FIELDS_SIZE] = slot[HIDPROX_SLOT_BITS];
+    memcpy(out + HIDPROX_FIELDS_SIZE + 1, slot + HIDPROX_SLOT_RAW, HIDPROX_SLOT_RAW_SIZE);
+}
+
+static bool hidprox_raw_request(uint8_t bits, uint8_t *src, uint64_t *raw) {
+    *raw = bytes_to_num(src, HIDPROX_SLOT_RAW_SIZE);
+    return bits == HIDPROX_RAW_BITS && (*raw >> HIDPROX_RAW_BITS) == 0;
+}
+
 #if defined(PROJECT_CHAMELEON_ULTRA)
 
 static data_frame_tx_t *cmd_processor_hf14a_scan(uint16_t cmd, uint16_t status, uint16_t length, uint8_t *data) {
@@ -912,6 +928,37 @@ static data_frame_tx_t *cmd_processor_hidprox_scan(uint16_t cmd, uint16_t status
     return data_frame_make(cmd, STATUS_LF_TAG_OK, 16, card_data);
 }
 
+static data_frame_tx_t *cmd_processor_hidprox_scan_raw(uint16_t cmd, uint16_t status, uint16_t length, uint8_t *data) {
+    if (length > 1) {
+        return data_frame_make(cmd, STATUS_PAR_ERR, 0, NULL);
+    }
+    uint8_t card_data[HIDPROX_DATA_SIZE] = {0x00};
+    status = scan_hidprox(card_data, length == 1 ? data[0] : 0, true);
+    if (status != STATUS_LF_TAG_OK) {
+        return data_frame_make(cmd, status, 0, NULL);
+    }
+    uint8_t resp[HIDPROX_RAW_REPLY_SIZE];
+    hidprox_raw_reply(card_data, resp);
+    return data_frame_make(cmd, STATUS_LF_TAG_OK, sizeof(resp), resp);
+}
+
+static data_frame_tx_t *cmd_processor_hidprox_raw_write_to_t55xx(uint16_t cmd, uint16_t status, uint16_t length, uint8_t *data) {
+    typedef struct {
+        uint8_t bits;
+        uint8_t raw[HIDPROX_SLOT_RAW_SIZE];
+        uint8_t new_key[4];
+        uint8_t old_keys[4]; // we can have more than one... struct just to compute offsets with min 1 key
+    } PACKED payload_t;
+    payload_t *payload = (payload_t *)data;
+    uint64_t raw;
+    if (length < sizeof(payload_t) || (length - offsetof(payload_t, old_keys)) % sizeof(payload->old_keys) != 0 ||
+            !hidprox_raw_request(payload->bits, payload->raw, &raw)) {
+        return data_frame_make(cmd, STATUS_PAR_ERR, 0, NULL);
+    }
+    status = write_hidprox_to_t55xx(raw, payload->new_key, payload->old_keys, (length - offsetof(payload_t, old_keys)) / sizeof(payload->old_keys));
+    return data_frame_make(cmd, status, 0, NULL);
+}
+
 static data_frame_tx_t *cmd_processor_ioprox_scan(uint16_t cmd, uint16_t status, uint16_t length, uint8_t *data) {
     uint8_t card_data[16] = {0};
     uint8_t hint = (data != NULL) ? data[0] : 0;
@@ -1316,6 +1363,41 @@ static data_frame_tx_t *cmd_processor_hidprox_get_emu_id(uint16_t cmd, uint16_t 
     }
     tag_data_buffer_t *buffer = get_buffer_by_tag_type(TAG_TYPE_HID_PROX);
     return data_frame_make(cmd, STATUS_SUCCESS, LF_HIDPROX_TAG_ID_SIZE, buffer->buffer);
+}
+
+static data_frame_tx_t *cmd_processor_hidprox_set_emu_raw(uint16_t cmd, uint16_t status, uint16_t length, uint8_t *data) {
+    typedef struct {
+        uint8_t format;  // the format to display the card in, or 0 for the first format that matches
+        uint8_t bits;
+        uint8_t raw[HIDPROX_SLOT_RAW_SIZE];
+    } PACKED payload_t;
+    payload_t *payload = (payload_t *)data;
+    uint64_t raw;
+    if (length != sizeof(payload_t) || !hidprox_raw_request(payload->bits, payload->raw, &raw)) {
+        return data_frame_make(cmd, STATUS_PAR_ERR, 0, NULL);
+    }
+    tag_slot_specific_type_t tag_types;
+    tag_emulation_get_specific_types_by_slot(tag_emulation_get_slot(), &tag_types);
+    if (tag_types.tag_lf != TAG_TYPE_HID_PROX) {
+        // A slot of another LF type would emulate this card until it reloads, then lose it
+        return data_frame_make(cmd, STATUS_PAR_ERR, 0, NULL);
+    }
+    tag_data_buffer_t *buffer = get_buffer_by_tag_type(TAG_TYPE_HID_PROX);
+    hidprox_slot_set_raw(buffer->buffer, raw, payload->format);
+    tag_emulation_load_by_buffer(TAG_TYPE_HID_PROX, false);
+    return data_frame_make(cmd, STATUS_SUCCESS, 0, NULL);
+}
+
+static data_frame_tx_t *cmd_processor_hidprox_get_emu_raw(uint16_t cmd, uint16_t status, uint16_t length, uint8_t *data) {
+    tag_slot_specific_type_t tag_types;
+    tag_emulation_get_specific_types_by_slot(tag_emulation_get_slot(), &tag_types);
+    if (tag_types.tag_lf != TAG_TYPE_HID_PROX) {
+        return data_frame_make(cmd, STATUS_PAR_ERR, 0, data);  // no data in slot, don't send garbage
+    }
+    tag_data_buffer_t *buffer = get_buffer_by_tag_type(TAG_TYPE_HID_PROX);
+    uint8_t resp[HIDPROX_RAW_REPLY_SIZE];
+    hidprox_raw_reply(buffer->buffer, resp);
+    return data_frame_make(cmd, STATUS_SUCCESS, sizeof(resp), resp);
 }
 
 static data_frame_tx_t *cmd_processor_ioprox_set_emu_id(uint16_t cmd, uint16_t status, uint16_t length, uint8_t *data) {
@@ -3311,6 +3393,8 @@ static cmd_data_map_t m_data_cmd_map[] = {
     {    DATA_CMD_EM410X_ELECTRA_WRITE_TO_T55XX, before_reader_run,           cmd_processor_em410x_electra_write_to_t55xx, NULL                   },
     {    DATA_CMD_HIDPROX_SCAN,                 before_reader_run,           cmd_processor_hidprox_scan,                  NULL                   },
     {    DATA_CMD_HIDPROX_WRITE_TO_T55XX,       before_reader_run,           cmd_processor_hidprox_write_to_t55xx,        NULL                   },
+    {    DATA_CMD_HIDPROX_SCAN_RAW,             before_reader_run,           cmd_processor_hidprox_scan_raw,              NULL                   },
+    {    DATA_CMD_HIDPROX_RAW_WRITE_TO_T55XX,   before_reader_run,           cmd_processor_hidprox_raw_write_to_t55xx,    NULL                   },
     {    DATA_CMD_VIKING_SCAN,                  before_reader_run,           cmd_processor_viking_scan,                   NULL                   },
     {    DATA_CMD_VIKING_WRITE_TO_T55XX,        before_reader_run,           cmd_processor_viking_write_to_t55xx,         NULL                   },
     {    DATA_CMD_IOPROX_SCAN,                  before_reader_run,           cmd_processor_ioprox_scan,                   NULL                   },
@@ -3386,6 +3470,8 @@ static cmd_data_map_t m_data_cmd_map[] = {
     {    DATA_CMD_EM410X_GET_EMU_ID,              NULL,                      cmd_processor_em410x_get_emu_id,             NULL                   },
     {    DATA_CMD_HIDPROX_SET_EMU_ID,             NULL,                      cmd_processor_hidprox_set_emu_id,            NULL                   },
     {    DATA_CMD_HIDPROX_GET_EMU_ID,             NULL,                      cmd_processor_hidprox_get_emu_id,            NULL                   },
+    {    DATA_CMD_HIDPROX_SET_EMU_RAW,            NULL,                      cmd_processor_hidprox_set_emu_raw,           NULL                   },
+    {    DATA_CMD_HIDPROX_GET_EMU_RAW,            NULL,                      cmd_processor_hidprox_get_emu_raw,           NULL                   },
     {    DATA_CMD_IOPROX_SET_EMU_ID,              NULL,                      cmd_processor_ioprox_set_emu_id,             NULL                   },
     {    DATA_CMD_IOPROX_GET_EMU_ID,              NULL,                      cmd_processor_ioprox_get_emu_id,             NULL                   },
     {    DATA_CMD_VIKING_SET_EMU_ID,              NULL,                      cmd_processor_viking_set_emu_id,             NULL                   },
