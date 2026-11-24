@@ -3,6 +3,11 @@ All notable changes to this project will be documented in this file.
 This project uses the changelog in accordance with [keepchangelog](http://keepachangelog.com/). Please use this to write notable changes, which is not the same as git commit log...
 
 ## [unreleased][unreleased]
+ - Fix HID Prox copies to keep the card number of a card whose format is ambiguous (@mfcarroll)
+ - Fix HID Prox reads to confirm each card with a second identical frame (@mfcarroll)
+ - Fix HID Prox T5577 writes and slot settings to refuse fields that don't fit their format (@mfcarroll)
+ - Added HID Prox raw values (`--raw`) and Generic HID Prox cards, which don't match a known format (@mfcarroll)
+ - Changed `lf hid prox read -f` to set the display format instead of filtering cards (@mfcarroll)
  - Fix the CLI's HID Prox limits for Check Point, Optus, Smartpass and ACTProx (@mfcarroll)
  - Fix reset when BLE bonds are deleted while connected (@mfcarroll)
  - Fixed ISO14443-4 (T=CL) tag emulation silently truncating any received command of 32+ bytes (e.g. an EMV GPO with a full PDOL): `nfc_tag_14a_unwrap_frame` returned the data-bit count as `uint8_t`, wrapping it mod 256 (@whitewhidow)
