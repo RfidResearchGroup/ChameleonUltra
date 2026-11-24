@@ -41,6 +41,7 @@ typedef struct {
     hidprox_codec_state_t state;
 
     uint8_t format_hint;
+    bool any_format;  // if true, a read also returns a card that no format matches, as format 0
     wiegand_card_t *card;
 } hidprox_codec;
 

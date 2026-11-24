@@ -799,7 +799,7 @@ static void btn_fn_copy_lf(uint8_t slot, tag_specific_type_t type) {
     uint8_t *data = NULL;
     switch (type) {
         case TAG_TYPE_HID_PROX:
-            status = scan_hidprox(id_buffer, 0);
+            status = scan_hidprox(id_buffer, 0, true);
             size = HIDPROX_DATA_SIZE;
             data = id_buffer;
             break;

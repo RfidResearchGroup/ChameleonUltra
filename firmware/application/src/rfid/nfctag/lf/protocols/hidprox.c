@@ -45,6 +45,7 @@ void hidprox_decoder_start(hidprox_codec *d, uint8_t format_hint) {
     decoder_reset(d);
     d->have_last = false;
     d->format_hint = format_hint;
+    d->any_format = false;
 }
 
 hidprox_codec *hidprox_codec_alloc(void) {
@@ -171,12 +172,18 @@ bool hidprox_decode_feed(hidprox_codec *d, bool bit) {
 
         d->state = STATE_DONE;
 
-        uint8_t length = hidprox_raw_length(d->raw);
-        wiegand_card_t *card = unpack(d->format_hint, length, 0, d->raw);
-        if (card == NULL) {
-            decoder_reset(d);
-            d->have_last = false;
-            return false;
+        wiegand_card_t *card;
+        if (d->any_format) {
+            // The card is for display only, and is NULL if no format matches the payload.
+            card = hidprox_raw_decode(d->raw, d->format_hint);
+        } else {
+            uint8_t length = hidprox_raw_length(d->raw);
+            card = unpack(d->format_hint, length, 0, d->raw);
+            if (card == NULL) {
+                decoder_reset(d);
+                d->have_last = false;
+                return false;
+            }
         }
         d->card = card;
         return true;

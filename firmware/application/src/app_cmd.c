@@ -903,7 +903,7 @@ static data_frame_tx_t *cmd_processor_hidprox_write_to_t55xx(uint16_t cmd, uint1
 
 static data_frame_tx_t *cmd_processor_hidprox_scan(uint16_t cmd, uint16_t status, uint16_t length, uint8_t *data) {
     uint8_t card_data[HIDPROX_DATA_SIZE] = {0x00};
-    status = scan_hidprox(card_data, data[0]);
+    status = scan_hidprox(card_data, data[0], false);
     if (status != STATUS_LF_TAG_OK) {
         return data_frame_make(cmd, status, 0, NULL);
     }
