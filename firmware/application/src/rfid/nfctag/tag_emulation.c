@@ -243,6 +243,9 @@ static void load_data_by_tag_type(uint8_t slot, tag_specific_type_t tag_type) {
         NRF_LOG_INFO("tag slot data no exists.");
         return;
     }
+    // fds_read_sync() copies the record into the buffer, but the record can be shorter than the buffer.
+    // Zero the rest of the buffer to remove the previous slot's data.
+    memset(buffer->buffer + length, 0, buffer->length - length);
     ret = tag_emulation_load_by_buffer(tag_type, true);
     if (ret) {
         NRF_LOG_INFO("load tag data in slot %d, type %d done.", slot, tag_type);
