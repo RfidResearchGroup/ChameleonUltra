@@ -506,6 +506,56 @@ class LFEMIdArgsUnit(DeviceRequiredUnit):
         raise NotImplementedError("Please implement this")
 
 
+def hid_format_name(format: int) -> str:
+    if format == 0:
+        return "Generic HID Prox"
+    try:
+        return str(HIDFormat(format))
+    except ValueError:
+        return f"format {format}"
+
+
+def parse_hid_raw(text: str) -> int:
+    """
+    Parse a HID Prox raw payload in the Proxmark's form: the hex that `lf hid clone -r` takes or `lf hid reader`
+    prints, with or without leading zeros.
+    """
+    if not re.fullmatch(r"[0-9a-fA-F]{1,24}", text):
+        raise ArgsParserError("--raw must include 1 to 24 HEX symbols")
+    raw = int(text, 16)
+    if raw >> chameleon_cmd.HIDPROX_RAW_BITS:
+        raise ArgsParserError(
+            f"--raw must fit in {chameleon_cmd.HIDPROX_RAW_BITS} bits, the size of a HID Prox payload"
+        )
+    return raw
+
+
+def print_hid_card(
+    format: int,
+    fc: int,
+    cn: int,
+    il: int,
+    oem: int,
+    bits: int,
+    raw: int,
+    indent: str,
+    width: int = 10,
+):
+    """Print a HID Prox card: the raw payload, then the fields it decodes to."""
+    if bits:
+        print(f"{indent}{'Raw:':{width}}{color_string((CY, f'{raw:x}'))}")
+    print(f"{indent}{'Format:':{width}}{color_string((CY, hid_format_name(format)))}")
+    if format == 0:
+        return
+    if fc > 0:
+        print(f"{indent}{'FC:':{width}}{color_string((CG, fc))}")
+    if il > 0:
+        print(f"{indent}{'IL:':{width}}{color_string((CG, il))}")
+    if oem > 0:
+        print(f"{indent}{'OEM:':{width}}{color_string((CG, oem))}")
+    print(f"{indent}{'CN:':{width}}{color_string((CG, cn))}")
+
+
 class LFHIDIdArgsUnit(DeviceRequiredUnit):
     @staticmethod
     def add_card_arg(parser: ArgumentParserNoExit, required=False):
@@ -543,7 +593,23 @@ class LFHIDIdArgsUnit(DeviceRequiredUnit):
         parser.add_argument(
             "--oem", type=int, required=False, help="HIDProx tag OEM", metavar="<int>"
         )
+        parser.add_argument(
+            "--raw",
+            type=str,
+            required=False,
+            help="HIDProx raw payload in hex, in the form lf hid clone -r takes. Use it instead of --fc, --cn, --il "
+            "and --oem. With --raw, -f sets the display format",
+            metavar="<hex>",
+        )
         return parser
+
+    @staticmethod
+    def check_raw_args(args: argparse.Namespace):
+        if args.raw is None:
+            return None
+        if any(v is not None for v in (args.fc, args.cn, args.il, args.oem)):
+            raise ArgsParserError("Use --raw or --fc, --cn, --il and --oem, not both")
+        return parse_hid_raw(args.raw)
 
     @staticmethod
     def check_limits(
@@ -631,7 +697,7 @@ class LFHIDIdReadArgsUnit(DeviceRequiredUnit):
             "--format",
             type=str,
             required=False,
-            help="HIDProx card format hint",
+            help="Show the card in this format if the format matches it",
             metavar="",
             choices=formats,
         )
@@ -6009,16 +6075,9 @@ class LFHIDProxRead(LFHIDIdReadArgsUnit, ReaderRequiredUnit):
         format = 0
         if args.format is not None:
             format = HIDFormat[args.format].value
-        (format, fc, cn1, cn2, il, oem) = self.cmd.hidprox_scan(format)
-        cn = (cn1 << 32) + cn2
-        print(f"HIDProx/{HIDFormat(format)}")
-        if fc > 0:
-            print(f" FC: {color_string((CG, fc))}")
-        if il > 0:
-            print(f" IL: {color_string((CG, il))}")
-        if oem > 0:
-            print(f" OEM: {color_string((CG, oem))}")
-        print(f" CN: {color_string((CG, cn))}")
+        (format, fc, cn, il, oem, bits, raw) = self.cmd.hidprox_scan_raw(format)
+        print("HIDProx")
+        print_hid_card(format, fc, cn, il, oem, bits, raw, " ")
 
 
 @lf_hid_prox.command("write")
@@ -6026,9 +6085,17 @@ class LFHIDProxWriteT55xx(LFHIDIdArgsUnit, ReaderRequiredUnit):
     def args_parser(self) -> ArgumentParserNoExit:
         parser = ArgumentParserNoExit()
         parser.description = "Write hidprox card data to t55xx"
-        return self.add_card_arg(parser, required=True)
+        return self.add_card_arg(parser)
 
     def on_exec(self, args: argparse.Namespace):
+        raw = self.check_raw_args(args)
+        if raw is not None:
+            self.cmd.hidprox_raw_write_to_t55xx(raw)
+            print(f"HIDProx raw {raw:x}")
+            print("write done.")
+            return
+        if args.format is None or args.cn is None:
+            raise ArgsParserError("Give --raw, or -f and --cn")
         if args.fc is None:
             args.fc = 0
         if args.il is None:
@@ -6067,7 +6134,23 @@ class LFHIDProxEconfig(SlotIndexArgsAndGoUnit, LFHIDIdArgsUnit):
         return parser
 
     def on_exec(self, args: argparse.Namespace):
-        if args.cn is not None:
+        raw = self.check_raw_args(args)
+        if raw is not None:
+            slotinfo = self.cmd.get_slot_info()
+            selected = SlotNumber.from_fw(self.cmd.get_active_slot())
+            lf_tag_type = TagSpecificType(slotinfo[selected - 1]["lf"])
+            if lf_tag_type != TagSpecificType.HIDProx:
+                # The firmware refuses 5016 on a slot whose LF type isn't HID Prox
+                print(
+                    f"{color_string((CR, 'Failed'))}: Slot type not set to HIDProx. Set it with `hw slot type` first."
+                )
+                return
+            format = 0
+            if args.format is not None:
+                format = HIDFormat[args.format].value
+            self.cmd.hidprox_set_emu_raw(raw, format)
+            print(" - SET hidprox raw success.")
+        elif args.cn is not None:
             slotinfo = self.cmd.get_slot_info()
             selected = SlotNumber.from_fw(self.cmd.get_active_slot())
             lf_tag_type = TagSpecificType(slotinfo[selected - 1]["lf"])
@@ -6094,17 +6177,10 @@ class LFHIDProxEconfig(SlotIndexArgsAndGoUnit, LFHIDIdArgsUnit):
             self.cmd.hidprox_set_emu_id(id)
             print(" - SET hidprox tag id success.")
         else:
-            (format, fc, cn1, cn2, il, oem) = self.cmd.hidprox_get_emu_id()
-            cn = (cn1 << 32) + cn2
+            (format, fc, cn, il, oem, bits, raw) = self.cmd.hidprox_get_emu_raw()
             print(" - GET hidprox tag id success.")
-            print(f" - HIDProx/{HIDFormat(format)}")
-            if fc > 0:
-                print(f"   FC: {color_string((CG, fc))}")
-            if il > 0:
-                print(f"   IL: {color_string((CG, il))}")
-            if oem > 0:
-                print(f"   OEM: {color_string((CG, oem))}")
-            print(f"   CN: {color_string((CG, cn))}")
+            print(" - HIDProx")
+            print_hid_card(format, fc, cn, il, oem, bits, raw, "   ")
 
 
 @lf_ioprox.command("read")
@@ -6931,18 +7007,8 @@ class HWSlotList(DeviceRequiredUnit):
                     id = self.cmd.em410x_get_emu_id()
                     print(f"      {'ID:':40}{color_string((CY, id.hex().upper()))}")
                 if lf_tag_type == TagSpecificType.HIDProx:
-                    (format, fc, cn1, cn2, il, oem) = self.cmd.hidprox_get_emu_id()
-                    cn = (cn1 << 32) + cn2
-                    print(
-                        f"      {'Format:':40}{color_string((CY, HIDFormat(format)))}"
-                    )
-                    if fc > 0:
-                        print(f"      {'FC:':40}{color_string((CG, fc))}")
-                    if il > 0:
-                        print(f"      {'IL:':40}{color_string((CG, il))}")
-                    if oem > 0:
-                        print(f"      {'OEM:':40}{color_string((CG, oem))}")
-                    print(f"      {'CN:':40}{color_string((CG, cn))}")
+                    card = self.cmd.hidprox_get_emu_raw()
+                    print_hid_card(*card, indent="      ", width=40)
                 if lf_tag_type == TagSpecificType.ioProx:
                     ver, fc, cn, raw8, *futureuse = self.cmd.ioprox_get_emu_id()
                     print(f"      {'Version:':40}{color_string((CG, ver))}")
