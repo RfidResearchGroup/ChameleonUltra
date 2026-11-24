@@ -6599,6 +6599,7 @@ class LFT55xxClone(ReaderRequiredUnit):
       em410x   --id <10 hex>         e.g. --id DEADBEEF88
       electra  --id <26 hex>         e.g. --id DEADBEEF880102030405060708
       hid      -f <format> --cn <n>  e.g. -f H10301 --fc 10 --cn 1234
+               OR   --raw <hex>      e.g. --raw 2004f60a73
       ioprox   --ver <n> --fc <n> --cn <n>   OR   --raw8 <16 hex>
       pac      --id <8 ASCII>        e.g. --id 11223344
       viking   --id <8 hex>          e.g. --id DEADBEEF
@@ -6642,7 +6643,7 @@ class LFT55xxClone(ReaderRequiredUnit):
             required=False,
             choices=[x.name for x in HIDFormat],
             metavar="FORMAT",
-            help="HID Prox format, e.g. H10301 (required for hid type)",
+            help="HID Prox format, e.g. H10301 (required for hid type, unless --raw)",
         )
         parser.add_argument(
             "--fc",
@@ -6671,6 +6672,13 @@ class LFT55xxClone(ReaderRequiredUnit):
             required=False,
             metavar="INT",
             help="OEM code (HID, optional)",
+        )
+        parser.add_argument(
+            "--raw",
+            type=str,
+            required=False,
+            metavar="HEX",
+            help="HID Prox raw payload in hex, in the form lf hid clone -r takes",
         )
         # ioProx
         parser.add_argument(
@@ -6708,6 +6716,12 @@ class LFT55xxClone(ReaderRequiredUnit):
             self.cmd.em410x_write_to_t55xx(id_bytes)
             label = "EM410x Electra" if t == "electra" else "EM410x"
             print(f" - {label} ID cloned to T55xx: {args.id.upper()}")
+
+        elif t == "hid" and args.raw is not None:
+            raw = LFHIDIdArgsUnit.check_raw_args(args)
+            self.cmd.hidprox_raw_write_to_t55xx(raw)
+            print(" - HID Prox cloned to T55xx")
+            print(f"   Raw    : {raw:x}")
 
         elif t == "hid":
             if args.format is None:
