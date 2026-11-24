@@ -235,13 +235,17 @@ int lf_tag_data_loadcb(tag_specific_type_t type, tag_data_buffer_t *buffer) {
         return lf_em410x_id_size(type);
     }
 
-    if (type == TAG_TYPE_HID_PROX && buffer->length >= LF_HIDPROX_TAG_ID_SIZE) {
+    if (type == TAG_TYPE_HID_PROX && buffer->length >= HIDPROX_DATA_SIZE) {
         m_tag_type = type;
+        // A slot holds fields but no payload if 5002 just set them, or if older firmware saved it. Build the payload
+        // from the fields. This only changes RAM. The record in flash still holds only the fields until the slot's
+        // data changes.
+        hidprox_slot_fill_raw(buffer->buffer);
         void *codec = hidprox.alloc();
         m_pwm_seq = hidprox.modulator(codec, buffer->buffer);
         hidprox.free(codec);
         NRF_LOG_INFO("load lf hidprox data finish.");
-        return LF_HIDPROX_TAG_ID_SIZE;
+        return HIDPROX_DATA_SIZE;
     }
 
     if (type == TAG_TYPE_IOPROX && buffer->length >= LF_IOPROX_TAG_ID_SIZE) {
@@ -327,7 +331,7 @@ int lf_tag_em410x_data_savecb(tag_specific_type_t type, tag_data_buffer_t *buffe
 int lf_tag_hidprox_data_savecb(tag_specific_type_t type, tag_data_buffer_t *buffer) {
     // Make sure to load this tag before allowing saving
     // Just save the original card package directly
-    return m_tag_type == TAG_TYPE_HID_PROX ? LF_HIDPROX_TAG_ID_SIZE : 0;
+    return m_tag_type == TAG_TYPE_HID_PROX ? HIDPROX_DATA_SIZE : 0;
 }
 
 /** @brief Id card deposit card number before callback
@@ -395,7 +399,8 @@ bool lf_tag_em410x_data_factory(uint8_t slot, tag_specific_type_t tag_type) {
  */
 bool lf_tag_hidprox_data_factory(uint8_t slot, tag_specific_type_t tag_type) {
     // default id, must to align(4), more word...
-    uint8_t tag_id[13] = {0x01, 0x00, 0x00, 0x00, 0x64, 0x00, 0x00, 0x00, 0x51, 0x45, 0x00, 0x00, 0x00};
+    uint8_t tag_id[HIDPROX_DATA_SIZE] = {0x01, 0x00, 0x00, 0x00, 0x64, 0x00, 0x00, 0x00, 0x51, 0x45, 0x00, 0x00, 0x00};
+    hidprox_slot_fill_raw(tag_id);
     return lf_tag_data_factory(slot, tag_type, tag_id, sizeof(tag_id));
 }
 

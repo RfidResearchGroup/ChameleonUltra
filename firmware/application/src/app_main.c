@@ -38,6 +38,7 @@ NRF_LOG_MODULE_REGISTER();
 #include "rfid_main.h"
 #include "syssleep.h"
 #include "tag_emulation.h"
+#include "protocols/hidprox.h"
 #include "usb_main.h"
 #include "rgb_marquee.h"
 #include "tag_persistence.h"
@@ -793,13 +794,13 @@ static void btn_fn_copy_lf(uint8_t slot, tag_specific_type_t type) {
         return;
     }
     size_t size = 0;
-    uint8_t id_buffer[16] = {0x00};
+    uint8_t id_buffer[HIDPROX_DATA_SIZE] = {0x00};  // Sized for HID Prox, the largest of the LF types below
     uint8_t status = STATUS_LF_TAG_NO_FOUND;
     uint8_t *data = NULL;
     switch (type) {
         case TAG_TYPE_HID_PROX:
             status = scan_hidprox(id_buffer, 0);
-            size = LF_HIDPROX_TAG_ID_SIZE;
+            size = HIDPROX_DATA_SIZE;
             data = id_buffer;
             break;
         case TAG_TYPE_IOPROX:

@@ -87,16 +87,39 @@ static uint8_t hidprox_raw_length(uint64_t raw) {
     return length;
 }
 
+// A NULL card (no format matches) gives format 0 and zero fields.
+static void hidprox_fields_from_card(const wiegand_card_t *card, uint8_t *slot) {
+    memset(slot, 0, HIDPROX_FIELDS_SIZE);
+    if (card == NULL) {
+        return;
+    }
+    slot[0] = card->format;
+    num_to_bytes(card->facility_code, 4, slot + 1);  // 4 bytes
+    num_to_bytes(card->card_number, 5, slot + 5);    // 5 bytes
+    num_to_bytes(card->issue_level, 1, slot + 10);   // 1 bytes
+    num_to_bytes(card->oem, 2, slot + 11);           // 2 bytes
+}
+
+static wiegand_card_t hidprox_card_from_fields(const uint8_t *fields) {
+    uint64_t cn = fields[5];
+    cn = (cn << 32) | (bytes_to_num((uint8_t *)fields + 6, 4));
+    wiegand_card_t card = {
+        .facility_code = bytes_to_num((uint8_t *)fields + 1, 4),
+        .card_number = cn,
+        .issue_level = fields[10],
+        .oem = bytes_to_num((uint8_t *)fields + 11, 2),
+        .format = fields[0],
+    };
+    return card;
+}
+
 uint8_t *hidprox_get_data(hidprox_codec *d) {
-    if (d->card == NULL) {
+    if (d->state != STATE_DONE) {
         return d->data;
     }
-    // total 13 bytes
-    d->data[0] = d->card->format;
-    num_to_bytes(d->card->facility_code, 4, d->data + 1);  // 4 bytes
-    num_to_bytes(d->card->card_number, 5, d->data + 5);    // 5 bytes
-    num_to_bytes(d->card->issue_level, 1, d->data + 10);   // 1 bytes
-    num_to_bytes(d->card->oem, 2, d->data + 11);           // 2 bytes
+    hidprox_fields_from_card(d->card, d->data);
+    num_to_bytes(d->raw, HIDPROX_SLOT_RAW_SIZE, d->data + HIDPROX_SLOT_RAW);
+    d->data[HIDPROX_SLOT_BITS] = HIDPROX_RAW_BITS;
     return d->data;
 };
 
@@ -208,32 +231,61 @@ void hidprox_frame_from_raw(uint64_t raw, uint32_t *hi, uint32_t *mid, uint32_t 
     }
 }
 
-// Builds the frame of a card's fields with pack(). If the card's format has no encoder, the frame is all zero bits.
-void hidprox_raw_data(wiegand_card_t *card, uint32_t *hi, uint32_t *mid, uint32_t *bot) {
-    uint64_t data = pack(card);
-    if (data == 0) {
-        *hi = 0;
-        *mid = 0;
-        *bot = 0;
+void hidprox_slot_set_raw(uint8_t *slot, uint64_t raw, uint8_t format_hint) {
+    wiegand_card_t *card = hidprox_raw_decode(raw, format_hint);
+    hidprox_fields_from_card(card, slot);
+    free(card);
+    num_to_bytes(raw, HIDPROX_SLOT_RAW_SIZE, slot + HIDPROX_SLOT_RAW);
+    slot[HIDPROX_SLOT_BITS] = HIDPROX_RAW_BITS;
+}
+
+// A client that only supports the fields (not the raw payload) may fetch the fields with 5003 and send them back
+// unchanged with 5002 when saving the slot. If the bytes match, keep the payload. The fields don't always hold the
+// whole card: they are blank for a Generic HID Prox card (format 0), and drop bits from some ambiguous cards. If the
+// bytes differ, clear the payload. Reloading the slot then rebuilds it from the new fields.
+void hidprox_slot_set_fields(uint8_t *slot, const uint8_t *fields) {
+    if (memcmp(slot, fields, HIDPROX_FIELDS_SIZE) == 0) {
         return;
     }
-    hidprox_frame_from_raw(data, hi, mid, bot);
+    memcpy(slot, fields, HIDPROX_FIELDS_SIZE);
+    memset(slot + HIDPROX_SLOT_RAW, 0, HIDPROX_DATA_SIZE - HIDPROX_SLOT_RAW);
+}
+
+// Returns false if the slot holds fields only.
+bool hidprox_slot_get_raw(const uint8_t *slot, uint64_t *raw) {
+    if (slot[HIDPROX_SLOT_BITS] != HIDPROX_RAW_BITS) {
+        return false;
+    }
+    *raw = bytes_to_num((uint8_t *)slot + HIDPROX_SLOT_RAW, HIDPROX_SLOT_RAW_SIZE);
+    return true;
+}
+
+// A slot holds fields only if older firmware saved it, or if 5002 or the factory default just set its fields. Build
+// its payload from the fields. It then emulates the same card older firmware did. If the format is 0 or one the
+// firmware doesn't have, the slot emulates only zero bits.
+bool hidprox_slot_fill_raw(uint8_t *slot) {
+    if (slot[HIDPROX_SLOT_BITS] == HIDPROX_RAW_BITS) {
+        return true;
+    }
+    memset(slot + HIDPROX_SLOT_RAW, 0, HIDPROX_DATA_SIZE - HIDPROX_SLOT_RAW);
+    wiegand_card_t card = hidprox_card_from_fields(slot);
+    // Check the format, not pack()'s result. A P10004 card with zero fields packs to 0 and is still a card.
+    if (!wiegand_format_supported(card.format)) {
+        return false;
+    }
+    uint64_t raw = pack(&card);
+    num_to_bytes(raw, HIDPROX_SLOT_RAW_SIZE, slot + HIDPROX_SLOT_RAW);
+    slot[HIDPROX_SLOT_BITS] = HIDPROX_RAW_BITS;
+    return true;
 }
 
 // fsk2a modulator
 const nrf_pwm_sequence_t *hidprox_modulator(hidprox_codec *d, uint8_t *buf) {
-    uint64_t cn = buf[5];
-    cn = (cn << 32) | (bytes_to_num(buf + 6, 4));
-    wiegand_card_t card = {
-        .facility_code = bytes_to_num(buf + 1, 4),
-        .card_number = cn,
-        .issue_level = buf[10],
-        .oem = bytes_to_num(buf + 11, 2),
-        .format = buf[0],
-    };
-
-    uint32_t hi, mid, bot;
-    hidprox_raw_data(&card, &hi, &mid, &bot);
+    uint32_t hi = 0, mid = 0, bot = 0;
+    uint64_t raw;
+    if (hidprox_slot_get_raw(buf, &raw)) {
+        hidprox_frame_from_raw(raw, &hi, &mid, &bot);
+    }
     int k = 0;
     for (int i = 0; i < HIDPROX_RAW_SIZE; i++) {
         bool bit = false;

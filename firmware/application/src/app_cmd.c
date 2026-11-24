@@ -902,12 +902,14 @@ static data_frame_tx_t *cmd_processor_hidprox_write_to_t55xx(uint16_t cmd, uint1
 }
 
 static data_frame_tx_t *cmd_processor_hidprox_scan(uint16_t cmd, uint16_t status, uint16_t length, uint8_t *data) {
-    uint8_t card_data[16] = {0x00};
+    uint8_t card_data[HIDPROX_DATA_SIZE] = {0x00};
     status = scan_hidprox(card_data, data[0]);
     if (status != STATUS_LF_TAG_OK) {
         return data_frame_make(cmd, status, 0, NULL);
     }
-    return data_frame_make(cmd, STATUS_LF_TAG_OK, sizeof(card_data), card_data);
+    // Clients expect a 16-byte reply: the fields, then three zero bytes
+    memset(card_data + HIDPROX_FIELDS_SIZE, 0, sizeof(card_data) - HIDPROX_FIELDS_SIZE);
+    return data_frame_make(cmd, STATUS_LF_TAG_OK, 16, card_data);
 }
 
 static data_frame_tx_t *cmd_processor_ioprox_scan(uint16_t cmd, uint16_t status, uint16_t length, uint8_t *data) {
@@ -1295,7 +1297,13 @@ static data_frame_tx_t *cmd_processor_hidprox_set_emu_id(uint16_t cmd, uint16_t 
         return data_frame_make(cmd, STATUS_PAR_ERR, 0, NULL);
     }
     tag_data_buffer_t *buffer = get_buffer_by_tag_type(TAG_TYPE_HID_PROX);
-    memcpy(buffer->buffer, data, LF_HIDPROX_TAG_ID_SIZE);
+    tag_slot_specific_type_t tag_types;
+    tag_emulation_get_specific_types_by_slot(tag_emulation_get_slot(), &tag_types);
+    if (tag_types.tag_lf != TAG_TYPE_HID_PROX) {
+        // The LF buffer holds another tag type's data. Zero it, so none of that data ends up in the new HID Prox slot.
+        memset(buffer->buffer, 0, HIDPROX_DATA_SIZE);
+    }
+    hidprox_slot_set_fields(buffer->buffer, data);
     tag_emulation_load_by_buffer(TAG_TYPE_HID_PROX, false);
     return data_frame_make(cmd, STATUS_SUCCESS, 0, NULL);
 }

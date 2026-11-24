@@ -37,6 +37,7 @@ uint8_t scan_em410x(uint8_t *uid) {
 
 /**
  * Search HID Prox tag
+ * @param data 20 bytes, the slot layout in hidprox.h
  */
 uint8_t scan_hidprox(uint8_t *data, uint8_t format_hint) {
     if (hidprox_read(data, format_hint, g_timeout_readem_ms)) {
