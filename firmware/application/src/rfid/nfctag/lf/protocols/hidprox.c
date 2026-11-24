@@ -43,6 +43,7 @@ void decoder_reset(hidprox_codec *d) {
 void hidprox_decoder_start(hidprox_codec *d, uint8_t format_hint) {
     memset(d->data, 0, HIDPROX_DATA_SIZE);
     decoder_reset(d);
+    d->have_last = false;
     d->format_hint = format_hint;
 }
 
@@ -129,8 +130,19 @@ bool hidprox_decode_feed(hidprox_codec *d, bool bit) {
             SET_BIT(d->raw, 0);
         }
 
-        if (d->raw_length < 44) {
+        if (d->raw_length < HIDPROX_RAW_BITS) {
             d->state = STATE_DATA_LO;
+            return false;
+        }
+
+        // A read needs this frame to equal the last complete frame. Many formats carry no parity bits, and one flipped
+        // bit would read as another card. A frame that fails the Manchester check is dropped before this point, and
+        // the last complete frame stays, so if a bad frame arrives between two matching frames, the read still
+        // succeeds.
+        if (!d->have_last || d->raw != d->last_raw) {
+            d->last_raw = d->raw;
+            d->have_last = true;
+            decoder_reset(d);
             return false;
         }
 
@@ -140,6 +152,7 @@ bool hidprox_decode_feed(hidprox_codec *d, bool bit) {
         wiegand_card_t *card = unpack(d->format_hint, length, 0, d->raw);
         if (card == NULL) {
             decoder_reset(d);
+            d->have_last = false;
             return false;
         }
         d->card = card;

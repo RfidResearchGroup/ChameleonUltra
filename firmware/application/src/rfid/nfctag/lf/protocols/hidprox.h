@@ -22,6 +22,8 @@ typedef struct {
     uint8_t sof;
     uint64_t raw;
     uint8_t raw_length;
+    uint64_t last_raw;  // the last complete frame's payload, valid if have_last is true
+    bool have_last;
 
     fsk_t *modem;
     hidprox_codec_state_t state;
