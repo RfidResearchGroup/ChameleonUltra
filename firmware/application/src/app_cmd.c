@@ -1346,7 +1346,17 @@ static data_frame_tx_t *cmd_processor_hidprox_set_emu_id(uint16_t cmd, uint16_t 
     tag_data_buffer_t *buffer = get_buffer_by_tag_type(TAG_TYPE_HID_PROX);
     tag_slot_specific_type_t tag_types;
     tag_emulation_get_specific_types_by_slot(tag_emulation_get_slot(), &tag_types);
-    if (tag_types.tag_lf != TAG_TYPE_HID_PROX) {
+    bool is_hid = tag_types.tag_lf == TAG_TYPE_HID_PROX;
+    // Refuse the fields if they differ from what is already in the slot, unless there is a format that can encode
+    // those fields. A client can send back the same fields it read, unchanged. Those pass unchecked, because the
+    // fields of a Generic HID Prox slot (format 0) don't fit any format. A slot of another LF type is always checked.
+    if (!is_hid || memcmp(buffer->buffer, data, HIDPROX_FIELDS_SIZE) != 0) {
+        wiegand_card_t card = hidprox_card_from_fields(data);
+        if (pack(&card) == 0) {
+            return data_frame_make(cmd, STATUS_PAR_ERR, 0, NULL);
+        }
+    }
+    if (!is_hid) {
         // The LF buffer holds another tag type's data. Zero it, so none of that data ends up in the new HID Prox slot.
         memset(buffer->buffer, 0, HIDPROX_DATA_SIZE);
     }

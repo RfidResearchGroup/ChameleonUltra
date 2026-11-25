@@ -101,7 +101,7 @@ static void hidprox_fields_from_card(const wiegand_card_t *card, uint8_t *slot) 
     num_to_bytes(card->oem, 2, slot + 11);           // 2 bytes
 }
 
-static wiegand_card_t hidprox_card_from_fields(const uint8_t *fields) {
+wiegand_card_t hidprox_card_from_fields(const uint8_t *fields) {
     uint64_t cn = fields[5];
     cn = (cn << 32) | (bytes_to_num((uint8_t *)fields + 6, 4));
     wiegand_card_t card = {

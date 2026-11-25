@@ -48,6 +48,7 @@ typedef struct {
 extern const protocol hidprox;
 
 wiegand_card_t *hidprox_raw_decode(uint64_t raw, uint8_t format_hint);
+wiegand_card_t hidprox_card_from_fields(const uint8_t *fields);
 void hidprox_frame_from_raw(uint64_t raw, uint32_t *hi, uint32_t *mid, uint32_t *bot);
 void hidprox_slot_set_raw(uint8_t *slot, uint64_t raw, uint8_t format_hint);
 void hidprox_slot_set_fields(uint8_t *slot, const uint8_t *fields);
