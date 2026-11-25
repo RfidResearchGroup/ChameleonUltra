@@ -608,6 +608,45 @@ static wiegand_card_t *unpack_s12906(uint64_t hi, uint64_t lo) {
     return d;
 }
 
+static uint64_t pack_s12906b(wiegand_card_t *card) {
+    uint64_t bits = PREAMBLE_36BIT;
+    bits <<= 1;
+    bits = (bits << 8) | (card->facility_code & 0xff);
+    bits <<= 2;
+    bits = (bits << 24) | (card->card_number & 0xffffff);
+    bits <<= 1;
+    if (oddparity32((bits & 0xd8db6db6) ^ ((bits >> 32) & 0x6))) {
+        SET_BIT64(bits, 35);
+    }
+    if (evenparity32((bits & 0x696db6db) ^ ((bits >> 32) & 0x3))) {
+        SET_BIT64(bits, 26);
+    }
+    if (evenparity32((bits & 0xb1b6db6d) ^ ((bits >> 32) & 0x5))) {
+        SET_BIT64(bits, 25);
+    }
+    return bits;
+}
+
+static wiegand_card_t *unpack_s12906b(uint64_t hi, uint64_t lo) {
+    if (((lo >> 27) & 0xff) != 217) {  // Every card in this format has FC 217
+        return NULL;
+    }
+    // pack_s12906b() never sets bit 0, so a card built from FC and CN can't reproduce a frame with bit 0 set.
+    // Refuse it.
+    if (IS_SET(lo, 0)) {
+        return NULL;
+    }
+    if (!(IS_SET(lo, 35) == oddparity32((lo & 0xd8db6db6) ^ ((lo >> 32) & 0x6)) &&
+            IS_SET(lo, 26) == evenparity32((lo & 0x696db6db) ^ ((lo >> 32) & 0x3)) &&
+            IS_SET(lo, 25) == evenparity32((lo & 0xb1b6db6d) ^ ((lo >> 32) & 0x5)))) {
+        return NULL;
+    }
+    wiegand_card_t *d = wiegand_card_alloc();
+    d->facility_code = (lo >> 27) & 0xff;
+    d->card_number = (lo >> 1) & 0xffffff;
+    return d;
+}
+
 static uint64_t pack_sie36(wiegand_card_t *card) {
     uint64_t bits = PREAMBLE_36BIT;
     bits <<= 1;
@@ -815,11 +854,46 @@ static wiegand_card_t *unpack_mdi37(uint64_t hi, uint64_t lo) {
     return d;
 }
 
+static uint64_t pack_c37(wiegand_card_t *card) {
+    uint32_t oem = (card->oem == 0) ? 40 : card->oem;
+    uint64_t bits = 0x00;
+    bits <<= 1;
+    bits = (bits << 7) | (oem & 0x7f);
+    bits = (bits << 12) | (card->facility_code & 0xfff);
+    bits = (bits << 16) | (card->card_number & 0xffff);
+    bits <<= 1;
+    if (evenparity32((bits >> 18) & 0x3ffff)) {
+        SET_BIT64(bits, 36);
+    }
+    if (oddparity32((bits >> 1) & 0x3ffff)) {
+        SET_BIT64(bits, 0);
+    }
+    return bits;
+}
+
+static wiegand_card_t *unpack_c37(uint64_t hi, uint64_t lo) {
+    if (((lo >> 29) & 0x7f) != 40) {  // Every card in this format has OEM 40
+        return NULL;
+    }
+    if (!(IS_SET(lo, 36) == evenparity32((lo >> 18) & 0x3ffff) &&
+            IS_SET(lo, 0) == oddparity32((lo >> 1) & 0x3ffff))) {
+        return NULL;
+    }
+    wiegand_card_t *d = wiegand_card_alloc();
+    d->oem = (lo >> 29) & 0x7f;
+    d->facility_code = (lo >> 17) & 0xfff;
+    d->card_number = (lo >> 1) & 0xffff;
+    return d;
+}
+
 // ref:
 // https://github.com/RfidResearchGroup/proxmark3/blob/master/client/src/wiegand_formats.c
 // https://github.com/Proxmark/proxmark3/blob/master/client/hidcardformats.c
 // https://acre.my.site.com/knowledgearticles/s/article/x107
 // https://www.everythingid.com.au/hid-card-formats-i-15
+//
+// unpack() returns the first format whose checks pass. C15001 accepts some S12906B frames, and H10302 and H10304
+// accept every C37 frame. Keep S12906B before the other 36-bit formats, and C37 before H10302 and H10304.
 static const card_format_table_t formats[] = {
     {H10301, pack_h10301, unpack_h10301, 26, {1, 0xFF, 0xFFFF, 0, 0}},           // HID H10301 26-bit
     {IND26, pack_ind26, unpack_ind26, 26, {1, 0xFFF, 0xFFF, 0, 0}},              // Indala 26-bit
@@ -842,10 +916,12 @@ static const card_format_table_t formats[] = {
     {SMP34, pack_smartpass, unpack_smartpass, 34, {0, 0x3FF, 0xFFFF, 0x7, 0}},   // Cardkey Smartpass 34-bit
     {BQT34, pack_bqt34, unpack_bqt34, 34, {1, 0xFF, 0xFFFFFF, 0, 0}},            // BQT 34-bit
     {C1K35S, pack_c1k35s, unpack_c1k35s, 35, {1, 0xFFF, 0xFFFFF, 0, 0}},         // HID Corporate 1000 35-bit Std
+    {S12906B, pack_s12906b, unpack_s12906b, 36, {1, 0xFF, 0xFFFFFF, 0, 0}},      // HID Simplex Grinnell 36-bit
     {C15001, pack_c15001, unpack_c15001, 36, {1, 0xFF, 0xFFFF, 0, 0x3FF}},       // HID KeyScan 36-bit
     {S12906, pack_s12906, unpack_s12906, 36, {1, 0xFF, 0xFFFFFF, 0x3, 0}},       // HID Simplex 36-bit
     {SIE36, pack_sie36, unpack_sie36, 36, {1, 0x3FFFF, 0xFFFF, 0, 0}},           // HID 36-bit Siemens
     {H10320, pack_h10320, unpack_h10320, 37, {1, 0, 99999999, 0, 0}},            // HID H10320 37-bit BCD
+    {C37, pack_c37, unpack_c37, 37, {1, 0xFFF, 0xFFFF, 0, 0x28}},                // Cansec C37 37-bit
     {H10302, pack_h10302, unpack_h10302, 37, {1, 0, 0x7FFFFFFFF, 0, 0}},         // HID H10302 37-bit huge ID
     {H10304, pack_h10304, unpack_h10304, 37, {1, 0xFFFF, 0x7FFFF, 0, 0}},        // HID H10304 37-bit
     {P10004, pack_p10004, unpack_p10004, 37, {0, 0x1FFF, 0x3FFFF, 0, 0}},        // HID P10004 37-bit PCSC

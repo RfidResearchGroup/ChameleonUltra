@@ -73,6 +73,8 @@ typedef enum {
     AVIG56,
     IR56,
     ACTPHID,
+    S12906B,
+    C37,
 } card_format_t;
 
 // Structure for defined Wiegand card formats available for packing/unpacking
