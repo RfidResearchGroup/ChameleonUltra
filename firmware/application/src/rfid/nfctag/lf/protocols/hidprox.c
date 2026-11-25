@@ -72,12 +72,12 @@ void hidprox_codec_free(hidprox_codec *d) {
 }
 
 // ref: https://github.com/RfidResearchGroup/proxmark3/blob/810eaeac250f35eca8819aa9c23cb57c5276b3e6/client/src/wiegand_formatutils.c#L131
-static uint8_t hidprox_codec_get_length(hidprox_codec *d) {
+static uint8_t hidprox_raw_length(uint64_t raw) {
     //! TODO direct XOR check
-    if (!(d->raw >> 37) && 0x01) {
+    if (!(raw >> 37) && 0x01) {
         return 37;
     }
-    uint16_t bits = (d->raw >> 26) & 0x7ff;
+    uint16_t bits = (raw >> 26) & 0x7ff;
     uint8_t length = 25;
     while (bits) {
         bits >>= 1;
@@ -136,7 +136,7 @@ bool hidprox_decode_feed(hidprox_codec *d, bool bit) {
 
         d->state = STATE_DONE;
 
-        uint8_t length = hidprox_codec_get_length(d);
+        uint8_t length = hidprox_raw_length(d->raw);
         wiegand_card_t *card = unpack(d->format_hint, length, 0, d->raw);
         if (card == NULL) {
             decoder_reset(d);
@@ -157,15 +157,26 @@ bool hidprox_decoder_feed(hidprox_codec *d, uint16_t val) {
     return hidprox_decode_feed(d, bit);
 }
 
-void hidprox_raw_data(wiegand_card_t *card, uint32_t *hi, uint32_t *mid, uint32_t *bot) {
-    *hi = 0;
+// Decodes a payload into a card for display. If format_hint's format matches the payload, the card uses that format.
+// Otherwise it uses the first format in the table that matches. Returns NULL if no format matches. The caller frees
+// the card.
+wiegand_card_t *hidprox_raw_decode(uint64_t raw, uint8_t format_hint) {
+    uint8_t length = hidprox_raw_length(raw);
+    wiegand_card_t *card = NULL;
+    if (format_hint != 0) {
+        card = unpack(format_hint, length, 0, raw);
+    }
+    if (card == NULL) {
+        card = unpack(0, length, 0, raw);
+    }
+    return card;
+}
+
+// Builds the 96-bit frame of a payload: the preamble, then each payload bit Manchester-encoded (1 as 10, 0 as 01).
+void hidprox_frame_from_raw(uint64_t raw, uint32_t *hi, uint32_t *mid, uint32_t *bot) {
+    *hi = HIDPROX_SOF;
     *mid = 0;
     *bot = 0;
-    uint64_t data = pack(card);
-    if (data == 0) {
-        return;
-    }
-    *hi = HIDPROX_SOF;
     for (uint8_t i = 0; i < 44; i++) {
         uint32_t *blk;
         if (i < 12) {
@@ -176,12 +187,24 @@ void hidprox_raw_data(wiegand_card_t *card, uint32_t *hi, uint32_t *mid, uint32_
             blk = bot;
         }
         *blk <<= 2;
-        if ((data >> (43 - i)) & 0x01) {
+        if ((raw >> (43 - i)) & 0x01) {
             *blk |= 0x02;
         } else {
             *blk |= 0x01;
         }
     }
+}
+
+// Builds the frame of a card's fields with pack(). If the card's format has no encoder, the frame is all zero bits.
+void hidprox_raw_data(wiegand_card_t *card, uint32_t *hi, uint32_t *mid, uint32_t *bot) {
+    uint64_t data = pack(card);
+    if (data == 0) {
+        *hi = 0;
+        *mid = 0;
+        *bot = 0;
+        return;
+    }
+    hidprox_frame_from_raw(data, hi, mid, bot);
 }
 
 // fsk2a modulator
@@ -240,13 +263,8 @@ const protocol hidprox = {
     },
 };
 
-uint8_t hidprox_t55xx_writer(wiegand_card_t *card, uint32_t *blks) {
-    // If the card doesn't fit any format, return no blocks. write_hidprox_to_t55xx() then fails with
-    // STATUS_PAR_ERR.
-    if (pack(card) == 0) {
-        return 0;
-    }
+uint8_t hidprox_t55xx_writer(uint64_t raw, uint32_t *blks) {
     blks[0] = T5577_HIDPROX_CONFIG;
-    hidprox_raw_data(card, &blks[1], &blks[2], &blks[3]);
+    hidprox_frame_from_raw(raw, &blks[1], &blks[2], &blks[3]);
     return HIDPROX_T55XX_BLOCK_COUNT;
 }

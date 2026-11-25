@@ -5,6 +5,8 @@
 #include "wiegand.h"
 
 #define HIDPROX_DATA_SIZE (16)
+// The payload's length in bits: the Manchester-decoded bits after the preamble of HID Prox's 96-bit frame
+#define HIDPROX_RAW_BITS (44)
 
 typedef enum {
     STATE_SOF,
@@ -30,4 +32,6 @@ typedef struct {
 
 extern const protocol hidprox;
 
-uint8_t hidprox_t55xx_writer(wiegand_card_t *card, uint32_t *blks);
+wiegand_card_t *hidprox_raw_decode(uint64_t raw, uint8_t format_hint);
+void hidprox_frame_from_raw(uint64_t raw, uint32_t *hi, uint32_t *mid, uint32_t *bot);
+uint8_t hidprox_t55xx_writer(uint64_t raw, uint32_t *blks);

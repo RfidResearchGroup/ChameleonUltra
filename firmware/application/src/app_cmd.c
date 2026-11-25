@@ -15,6 +15,7 @@
 #include "settings.h"
 #include "delayed_reset.h"
 #include "netdata.h"
+#include "protocols/hidprox.h"
 #if defined(PROJECT_CHAMELEON_ULTRA)
 #include "bsp_wdt.h"
 #include "lf_reader_generic.h"
@@ -883,13 +884,20 @@ static data_frame_tx_t *cmd_processor_hidprox_write_to_t55xx(uint16_t cmd, uint1
         return data_frame_make(cmd, STATUS_PAR_ERR, 0, NULL);
     }
 
-    uint8_t format = payload->id[0];
-    uint32_t fc = bytes_to_num(payload->id + 1, 4);
     uint64_t cn = payload->id[5];
     cn = (cn << 32) | (bytes_to_num(payload->id + 6, 4));
-    uint32_t il = payload->id[10];
-    uint32_t oem = bytes_to_num(payload->id + 11, 2);
-    status = write_hidprox_to_t55xx(format, fc, cn, il, oem, payload->old_key, payload->new_keys, (length - offsetof(payload_t, new_keys)) / sizeof(payload->new_keys));
+    wiegand_card_t card = {
+        .format = payload->id[0],
+        .facility_code = bytes_to_num(payload->id + 1, 4),
+        .card_number = cn,
+        .issue_level = payload->id[10],
+        .oem = bytes_to_num(payload->id + 11, 2),
+    };
+    uint64_t raw = pack(&card);
+    if (raw == 0) {
+        return data_frame_make(cmd, STATUS_PAR_ERR, 0, NULL);
+    }
+    status = write_hidprox_to_t55xx(raw, payload->old_key, payload->new_keys, (length - offsetof(payload_t, new_keys)) / sizeof(payload->new_keys));
     return data_frame_make(cmd, status, 0, NULL);
 }
 
