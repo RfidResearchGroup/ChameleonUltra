@@ -909,11 +909,10 @@ static data_frame_tx_t *cmd_processor_hidprox_write_to_t55xx(uint16_t cmd, uint1
         .issue_level = payload->id[10],
         .oem = bytes_to_num(payload->id + 11, 2),
     };
-    uint64_t raw = pack(&card);
-    if (raw == 0) {
+    if (!wiegand_card_fits(&card)) {
         return data_frame_make(cmd, STATUS_PAR_ERR, 0, NULL);
     }
-    status = write_hidprox_to_t55xx(raw, payload->old_key, payload->new_keys, (length - offsetof(payload_t, new_keys)) / sizeof(payload->new_keys));
+    status = write_hidprox_to_t55xx(pack(&card), payload->old_key, payload->new_keys, (length - offsetof(payload_t, new_keys)) / sizeof(payload->new_keys));
     return data_frame_make(cmd, status, 0, NULL);
 }
 
@@ -1348,11 +1347,12 @@ static data_frame_tx_t *cmd_processor_hidprox_set_emu_id(uint16_t cmd, uint16_t 
     tag_emulation_get_specific_types_by_slot(tag_emulation_get_slot(), &tag_types);
     bool is_hid = tag_types.tag_lf == TAG_TYPE_HID_PROX;
     // Refuse the fields if they differ from what is already in the slot, unless there is a format that can encode
-    // those fields. A client can send back the same fields it read, unchanged. Those pass unchecked, because the
-    // fields of a Generic HID Prox slot (format 0) don't fit any format. A slot of another LF type is always checked.
+    // those fields within that format's limits. A client can send back the same fields it read, unchanged. Those pass
+    // unchecked, because the fields of a Generic HID Prox slot (format 0) don't fit any format. A slot of another LF
+    // type is always checked.
     if (!is_hid || memcmp(buffer->buffer, data, HIDPROX_FIELDS_SIZE) != 0) {
         wiegand_card_t card = hidprox_card_from_fields(data);
-        if (pack(&card) == 0) {
+        if (!wiegand_card_fits(&card)) {
             return data_frame_make(cmd, STATUS_PAR_ERR, 0, NULL);
         }
     }

@@ -876,6 +876,20 @@ uint64_t pack(wiegand_card_t *card) {
     return 0;
 }
 
+// Returns true if the card's format has a packer and each field is at most the format's maximum (0 for a field the
+// format lacks). pack() keeps only the bits each field has room for. A larger value would encode a different card.
+bool wiegand_card_fits(const wiegand_card_t *card) {
+    for (int i = 0; i < ARRAY_SIZE(formats); i++) {
+        if (card->format != formats[i].format || formats[i].pack == NULL) {
+            continue;
+        }
+        const card_format_descriptor_t *max = &formats[i].fields;
+        return card->facility_code <= max->max_fc && card->card_number <= max->max_cn &&
+               card->issue_level <= max->max_il && card->oem <= max->max_oem;
+    }
+    return false;
+}
+
 wiegand_card_t *unpack(uint8_t format_hint, uint8_t length, uint64_t hi, uint64_t lo) {
     for (int i = 0; i < ARRAY_SIZE(formats); i++) {
         if (format_hint != 0 && format_hint != formats[i].format) {
