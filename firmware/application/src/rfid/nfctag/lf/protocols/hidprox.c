@@ -241,6 +241,11 @@ const protocol hidprox = {
 };
 
 uint8_t hidprox_t55xx_writer(wiegand_card_t *card, uint32_t *blks) {
+    // If the card doesn't fit any format, return no blocks. write_hidprox_to_t55xx() then fails with
+    // STATUS_PAR_ERR.
+    if (pack(card) == 0) {
+        return 0;
+    }
     blks[0] = T5577_HIDPROX_CONFIG;
     hidprox_raw_data(card, &blks[1], &blks[2], &blks[3]);
     return HIDPROX_T55XX_BLOCK_COUNT;
