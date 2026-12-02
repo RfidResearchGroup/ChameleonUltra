@@ -315,7 +315,7 @@ class LFEconfigUnit(SlotIndexArgsAndGoUnit):
         slot = 8, tagType = "Viking", ID = "11223344"
         """
         fields = {"slot": int(self.slot_num), "tagType": str(tag_type), **fields}
-        items = []
+        items: list[str] = []
         for k, v in fields.items():
             name = self.FIELD_NAMES.get(k, k)
             value = color_string((CY, v))
