@@ -921,12 +921,12 @@ class ChameleonCMD:
             resp = self.device.send_cmd_sync(Command.PCF7931_READ, payload, timeout=5)
             if resp.status != Status.LF_TAG_OK or not resp.data:
                 break
-            out += bytes(resp.data)
+            out.extend(resp.data)
         return bytes(out)
 
     @expect_response(Status.LF_TAG_OK)
     def pcf7931_write(self, block: int, byte_addr: int, data: int,
-                      pwd: bytes = None, force: bool = False, debug: bool = False):
+                      pwd: bytes | None = None, force: bool = False, debug: bool = False):
         """
         Program one byte of a PCF7931 (bytewise mode) and verify it.
 
@@ -943,11 +943,10 @@ class ChameleonCMD:
         :return: dict with keys verified, rb_block (bytes or None),
                  first_rise_a, first_rise_b, rb_offset, pulse_at, tx_end, raw_start
         """
-        use_pwd = pwd is not None
-        if use_pwd and len(pwd) != 7:
+        if pwd is not None and len(pwd) != 7:
             raise ValueError("PCF7931 password must be exactly 7 bytes")
-        flags = (0x01 if use_pwd else 0) | (0x02 if force else 0) | (0x04 if debug else 0)
-        pwd_bytes = bytes(pwd) if use_pwd else bytes(7)
+        flags = (0x01 if pwd is not None else 0) | (0x02 if force else 0) | (0x04 if debug else 0)
+        pwd_bytes = bytes(pwd) if pwd is not None else bytes(7)
         payload = struct.pack("!BBBB", block & 0xFF, byte_addr & 0xFF,
                               data & 0xFF, flags) + pwd_bytes
         resp = self.device.send_cmd_sync(Command.PCF7931_WRITE, payload, timeout=5)
