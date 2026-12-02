@@ -188,6 +188,8 @@ class Command(enum.IntEnum):
     EM4X05_SCAN = 3030
     EM4X05_READSNIFF = 3032
     LF_SNIFF = 3031
+    PCF7931_READ = 3033
+    PCF7931_WRITE = 3034
 
 
 @enum.unique

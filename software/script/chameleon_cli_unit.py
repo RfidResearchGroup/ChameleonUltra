@@ -159,7 +159,7 @@ class BaseCLIUnit:
         """
         return True
 
-    def on_exec(self, args: argparse.Namespace):
+    def on_exec(self, args: argparse.Namespace) -> None:
         """
             Call a function on cmd match.
 
@@ -950,6 +950,7 @@ lf_jablotron = lf.subgroup("jablotron", "Jablotron commands")
 lf_generic = lf.subgroup("generic", "Generic commands")
 lf_idteck = lf.subgroup("idteck", "IDTECK commands")
 lf_pyramid = lf.subgroup("pyramid", "Farpointe/Pyramid commands")
+lf_pcf7931 = lf.subgroup("pcf7931", "PCF7931 (Philips PIT) commands")
 
 
 @root.command("clear")
@@ -7999,6 +8000,195 @@ class LFEm4x05Read(ReaderRequiredUnit):
             print(f" UID (64) : {CG}{uid64:016x}{C0}")
         else:
             print(f" UID      : {CG}{uid:08x}{C0}")
+
+
+@lf_pcf7931.command("read")
+class LFPCF7931Read(ReaderRequiredUnit):
+    def args_parser(self) -> ArgumentParserNoExit:
+        parser = ArgumentParserNoExit()
+        parser.description = (
+            "Read a PCF7931 (Philips PIT) transponder and dump the blocks it "
+            "transmits (RFB..RLB, see block 1)."
+        )
+        parser.add_argument(
+            "--rawenv", type=str, default=None, metavar="FILE",
+            help="DEBUG: save the raw envelope after power-up (1 byte per carrier period) to FILE",
+        )
+        return parser
+
+    def on_exec(self, args: argparse.Namespace):
+        if args.rawenv:
+            env = self.cmd.pcf7931_capture_raw()
+            with open(args.rawenv, "wb") as f:
+                f.write(env)
+            print(f" Captured {CG}{len(env)}{C0} envelope samples -> {args.rawenv}")
+            return
+
+        r = self.cmd.pcf7931_read()
+        valid, mem = r["block_valid"], r["mem"]
+        if r["flags"] & 0x01:
+            numbering = "from block 1 (RFB/RLB/RB1)"
+        else:
+            numbering = f"{CY}assumed RFB=0 (block 1 not transmitted){C0}"
+        print(f" Blocks per cycle: {CG}{r['period']}{C0}, numbering {numbering}")
+        for blk in range(8):
+            chunk = mem[blk * 16:(blk + 1) * 16]
+            if not (valid >> blk) & 1:
+                print(f" blk {blk}: {CY}not transmitted / not decoded{C0}")
+                continue
+            asciistr = "".join(chr(b) if 32 <= b < 127 else "." for b in chunk)
+            print(f" blk {blk}: {CG}{chunk.hex(' ')}{C0}  |{asciistr}|  x{r['copies'][blk]}")
+
+        if valid & 0x01:
+            b0 = mem[0:16]
+            pac = b0[7] & 1
+            prot = [n for n in range(8) if (b0[8] >> n) & 1]
+            pwd = "hidden (reads as zero)" if pac else b0[0:7].hex(" ")
+            print(f" Block 0: PAC={pac} (password {'required' if pac else 'not required'}), "
+                  f"password {pwd}, write-protected blocks: {prot if prot else 'none'}")
+        if valid & 0x02:
+            b1 = mem[16:32]
+            print(f" Block 1: sync {b1[0:8].hex(' ')}, RFB={b1[14] & 7}, "
+                  f"RLB={b1[15] & 7}, RB1={b1[14] >> 7}")
+
+
+@lf_pcf7931.command("write")
+class LFPCF7931Write(ReaderRequiredUnit):
+    def args_parser(self) -> ArgumentParserNoExit:
+        parser = ArgumentParserNoExit()
+        parser.description = (
+            "Program a PCF7931 (Philips PIT): one byte (--byte/--data) or a whole "
+            "block (--block-data), byte by byte, each verified through the tag's "
+            "read-after-write answer. Bytes already holding the value are skipped."
+        )
+        parser.add_argument("--block", type=int, required=True, metavar="N",
+                            help="target block 0-7")
+        parser.add_argument("--byte", type=int, default=None, metavar="N",
+                            help="target byte 0-15 (with --data)")
+        parser.add_argument("--data", type=str, default=None, metavar="HEX",
+                            help="one byte to write, hex e.g. AA (with --byte)")
+        parser.add_argument("--block-data", type=str, default=None, metavar="HEX32",
+                            help="whole 16-byte block as 32 hex chars")
+        parser.add_argument("--pwd", type=str, default=None, metavar="HEX14",
+                            help="7-byte (56-bit) password as 14 hex chars")
+        parser.add_argument("--force", action="store_true",
+                            help="allow writing block 0 (password, PAC, write protection)")
+        parser.add_argument("--no-skip", action="store_true",
+                            help="program bytes even if they already hold the value")
+        parser.add_argument("--debug", type=str, default=None, metavar="FILE",
+                            help="DEBUG: save the envelope of each programming session to FILE")
+        return parser
+
+    def _read(self, tries: int = 1):
+        for _ in range(tries):
+            try:
+                return self.cmd.pcf7931_read()
+            except UnexpectedResponseError:
+                pass
+        return None
+
+    def on_exec(self, args: argparse.Namespace):
+        if not (0 <= args.block <= 7):
+            print(f"{CR}--block must be 0-7{C0}")
+            return
+        pwd = None
+        if args.pwd:
+            try:
+                pwd = bytes.fromhex(args.pwd.replace(" ", ""))
+            except ValueError:
+                print(f"{CR}Invalid --pwd, expected hex{C0}")
+                return
+            if len(pwd) != 7:
+                print(f"{CR}--pwd must be exactly 7 bytes (14 hex chars){C0}")
+                return
+
+        # (byte_addr, value) pairs to write
+        if args.block_data is not None:
+            try:
+                blkbytes = bytes.fromhex(args.block_data.replace(" ", ""))
+            except ValueError:
+                print(f"{CR}Invalid --block-data, expected hex{C0}")
+                return
+            if len(blkbytes) != 16:
+                print(f"{CR}--block-data must be exactly 16 bytes (32 hex chars){C0}")
+                return
+            writes = list(enumerate(blkbytes))
+        elif args.byte is not None and args.data is not None:
+            if not (0 <= args.byte <= 15):
+                print(f"{CR}--byte must be 0-15{C0}")
+                return
+            try:
+                writes = [(args.byte, int(args.data, 16) & 0xFF)]
+            except ValueError:
+                print(f"{CR}Invalid --data, expected hex byte{C0}")
+                return
+        else:
+            print(f"{CR}Provide either --byte/--data or --block-data{C0}")
+            return
+
+        if args.block == 0 and not args.force:
+            print(f"{CR}Refusing to write control block 0 without --force{C0}")
+            return
+
+        # Read first: catch protection/password problems and skip bytes that
+        # already hold the value (the EEPROM is rated for only 100 cycles/byte).
+        r = self._read(tries=2)
+        if r is None:
+            print(f"{CR}Could not read the tag; nothing written.{C0}")
+            return
+        if r["block_valid"] & 0x01:
+            b0 = r["mem"][0:16]
+            if (b0[8] >> args.block) & 1:
+                print(f"{CR}Block {args.block} is write-protected (BWP=0x{b0[8]:02x}); "
+                      f"the tag will refuse it.{C0}")
+                return
+            if (b0[7] & 1) and pwd is None:
+                print(f"{CR}The tag requires a password (PAC=1): pass --pwd.{C0}")
+                return
+        current = None
+        if (r["block_valid"] >> args.block) & 1:
+            current = r["mem"][args.block * 16:(args.block + 1) * 16]
+
+        for byte_addr, val in writes:
+            label = f" blk {args.block} byte {byte_addr:2d} <= {val:02x} :"
+            if current is not None and current[byte_addr] == val and not args.no_skip:
+                print(f"{label} already set, skipped")
+                continue
+            res = self.cmd.pcf7931_write(args.block, byte_addr, val, pwd=pwd,
+                                         force=args.force, debug=args.debug is not None)
+            if args.debug:
+                env = self.cmd.pcf7931_capture_raw(last_write=True)
+                path = args.debug if len(writes) == 1 else f"{args.debug}.{byte_addr}"
+                with open(path, "wb") as f:
+                    f.write(env)
+                print(f"   debug: {len(env)} samples from T0 {res['raw_start']} -> {path} "
+                      f"(PMC pulse at T0 {res['pulse_at']}, frame end at T0 {res['tx_end']})")
+            if res["verified"]:
+                print(f"{label} {CG}OK{C0} (tag echoed {res['rb_block'].hex(' ')})")
+                current = res["rb_block"]
+                continue
+            already = current is not None and current[byte_addr] == val
+            if res["rb_block"] is None and not already:
+                # The echo can be missed (a receive glitch): check by reading back.
+                # Pointless if the byte held the value already (--no-skip).
+                rr = self._read()
+                if rr is not None and (rr["block_valid"] >> args.block) & 1:
+                    blk_now = rr["mem"][args.block * 16:(args.block + 1) * 16]
+                    if blk_now[byte_addr] == val:
+                        print(f"{label} {CG}OK{C0} (confirmed by read-back {blk_now.hex(' ')})")
+                        current = blk_now
+                        continue
+            print(f"{label} {CR}NOT VERIFIED{C0}")
+            if res["rb_block"] is not None:
+                print(f"   tag echoed {res['rb_block'].hex(' ')} "
+                      f"{res['rb_offset']} T0 after the frame")
+            else:
+                print("   no read-after-write block: the tag did not enter program mode, "
+                      "or rejected the frame (password, protection, parity)")
+            print(f"   power-up timing: probe {res['first_rise_a']} T0, "
+                  f"write session {res['first_rise_b']} T0")
+            return
+        print(f"{CG}Write complete.{C0}")
 
 
 @lf.command("sniff")
