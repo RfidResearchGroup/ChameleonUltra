@@ -301,6 +301,56 @@ class SlotIndexArgsAndGoUnit(SlotIndexArgsUnit):
             self.cmd.set_active_slot(self.prev_slot_num)
 
 
+class LFEconfigUnit(SlotIndexArgsAndGoUnit):
+    # field abbreviations are printed as "Full Name (ABBR)"
+    FIELD_NAMES = {
+        "FC": "Facility (FC)",
+        "CN": "Card Number (CN)",
+        "IL": "Issue Level (IL)",
+    }
+
+    def print_emu_data(self, tag_type: TagSpecificType, **fields):
+        """
+        Print the emulated data in one line, e.g.
+        slot = 8, tagType = "Viking", ID = "11223344"
+        """
+        fields = {"slot": int(self.slot_num), "tagType": str(tag_type), **fields}
+        items: list[str] = []
+        for k, v in fields.items():
+            name = self.FIELD_NAMES.get(k, k)
+            value = color_string((CY, v))
+            items.append(
+                f'{name} = "{value}"' if isinstance(v, str) else f"{name} = {value}"
+            )
+        print(", ".join(items))
+
+    def check_lf_tag_type(
+        self, *expected: TagSpecificType
+    ) -> Union[TagSpecificType, None]:
+        """
+        Check the LF type of the target slot before reading its emulated data,
+        because the firmware refuses the request when the type does not match.
+        Return the actual type when it matches, otherwise None.
+        """
+        lf_value = self.cmd.get_slot_info()[SlotNumber.to_fw(self.slot_num)]["lf"]
+        if lf_value in expected:
+            return TagSpecificType(lf_value)
+        try:
+            actual = str(TagSpecificType(lf_value))
+        except ValueError:
+            actual = f"Unknown ({lf_value})"
+        slot = int(self.slot_num)
+        msg = f'Slot {slot} LF type is "{actual}", not "{expected[0]}".'
+        print(color_string((CR, msg)) + "\n")
+        hint = f"hw slot type -s {slot} -t {expected[0].name}"
+        print(
+            "You can run the following command to set "
+            f"slot {slot} to default {expected[0]} tag:"
+        )
+        print(f"$ {color_string((CY, hint))}")
+        return None
+
+
 class SenseTypeArgsUnit(DeviceRequiredUnit):
     @staticmethod
     def add_sense_type_args(parser: ArgumentParserNoExit):
@@ -493,7 +543,8 @@ class LFEMIdArgsUnit(DeviceRequiredUnit):
     def before_exec(self, args: argparse.Namespace):
         if not super().before_exec(args):
             return False
-        if args.id is None or not re.match(
+        # id is only optional for econfig, where omitting it means readback
+        if args.id is not None and not re.match(
             r"^([a-fA-F0-9]{10}|[a-fA-F0-9]{26})$", args.id
         ):
             raise ArgsParserError("ID must include 10 or 26 HEX symbols")
@@ -746,7 +797,8 @@ class LFVikingIdArgsUnit(DeviceRequiredUnit):
     def before_exec(self, args: argparse.Namespace):
         if not super().before_exec(args):
             return False
-        if args.id is None or not re.match(r"^[a-fA-F0-9]{8}$", args.id):
+        # id is only optional for econfig, where omitting it means readback
+        if args.id is not None and not re.match(r"^[a-fA-F0-9]{8}$", args.id):
             raise ArgsParserError("ID must include 8 HEX symbols")
         return True
 
@@ -772,7 +824,8 @@ class LFJablotronIdArgsUnit(DeviceRequiredUnit):
     def before_exec(self, args: argparse.Namespace):
         if not super().before_exec(args):
             return False
-        if args.id is None or not re.match(r"^[a-fA-F0-9]{10}$", args.id):
+        # id is only optional for econfig, where omitting it means readback
+        if args.id is not None and not re.match(r"^[a-fA-F0-9]{10}$", args.id):
             raise ArgsParserError("ID must include 10 HEX symbols (5 bytes)")
         return True
 
@@ -6058,13 +6111,19 @@ class LFHIDProxWriteT55xx(LFHIDIdArgsUnit, ReaderRequiredUnit):
 
 
 @lf_hid_prox.command("econfig")
-class LFHIDProxEconfig(SlotIndexArgsAndGoUnit, LFHIDIdArgsUnit):
+class LFHIDProxEconfig(LFEconfigUnit, LFHIDIdArgsUnit):
     def args_parser(self) -> ArgumentParserNoExit:
         parser = ArgumentParserNoExit()
-        parser.description = "Set emulated hidprox card id"
+        parser.description = "Get/Set emulated hidprox card id"
         self.add_slot_args(parser)
         self.add_card_arg(parser)
         return parser
+
+    def before_exec(self, args: argparse.Namespace):
+        optional = (args.format, args.fc, args.il, args.oem)
+        if args.cn is None and any(x is not None for x in optional):
+            raise ArgsParserError("--cn is required to set the emulated card")
+        return super().before_exec(args)
 
     def on_exec(self, args: argparse.Namespace):
         if args.cn is not None:
@@ -6092,19 +6151,20 @@ class LFHIDProxEconfig(SlotIndexArgsAndGoUnit, LFHIDIdArgsUnit):
                 args.oem,
             )
             self.cmd.hidprox_set_emu_id(id)
-            print(" - SET hidprox tag id success.")
-        else:
+            print(f" - {color_string((CG, 'Set HIDProx emulator success.'))}")
+
+        # read back the emulated data to confirm
+        if tag_type := self.check_lf_tag_type(TagSpecificType.HIDProx):
             (format, fc, cn1, cn2, il, oem) = self.cmd.hidprox_get_emu_id()
-            cn = (cn1 << 32) + cn2
-            print(" - GET hidprox tag id success.")
-            print(f" - HIDProx/{HIDFormat(format)}")
+            fields = {"format": HIDFormat(format).name}
             if fc > 0:
-                print(f"   FC: {color_string((CG, fc))}")
+                fields["FC"] = fc
+            fields["CN"] = (cn1 << 32) + cn2
             if il > 0:
-                print(f"   IL: {color_string((CG, il))}")
+                fields["IL"] = il
             if oem > 0:
-                print(f"   OEM: {color_string((CG, oem))}")
-            print(f"   CN: {color_string((CG, cn))}")
+                fields["OEM"] = oem
+            self.print_emu_data(tag_type, **fields)
 
 
 @lf_ioprox.command("read")
@@ -6158,25 +6218,26 @@ class LFIOProxWriteT55xx(LFIOProxIdArgsUnit, ReaderRequiredUnit):
 
 
 @lf_ioprox.command("econfig")
-class LFIOProxEconfig(SlotIndexArgsAndGoUnit, LFIOProxIdArgsUnit):
+class LFIOProxEconfig(LFEconfigUnit, LFIOProxIdArgsUnit):
     def args_parser(self) -> ArgumentParserNoExit:
         parser = ArgumentParserNoExit()
-        parser.description = "Set/Get emulated ioProx card id (stored in slot)"
+        parser.description = "Get/Set emulated ioProx card id"
         self.add_slot_args(parser)
         self.add_card_arg(
             parser, required=False
-        )  # SET when --cn or --raw present; GET otherwise
+        )  # SET when --cn or --raw8 present; GET otherwise
         return parser
 
-    def on_exec(self, args: argparse.Namespace):
-        do_set = (
-            (args.cn is not None)
-            or (args.raw8 is not None)
-            or (args.fc is not None)
-            or (args.ver is not None)
-        )
+    def before_exec(self, args: argparse.Namespace):
+        if args.cn is None and args.raw8 is None:
+            if args.ver is not None or args.fc is not None:
+                raise ArgsParserError(
+                    "--cn or --raw8 is required to set the emulated card"
+                )
+        return super().before_exec(args)
 
-        if do_set:
+    def on_exec(self, args: argparse.Namespace):
+        if args.cn is not None or args.raw8 is not None:
             # warn if slot isn't ioProx
             slotinfo = self.cmd.get_slot_info()
             selected = SlotNumber.from_fw(self.cmd.get_active_slot())
@@ -6194,7 +6255,7 @@ class LFIOProxEconfig(SlotIndexArgsAndGoUnit, LFIOProxIdArgsUnit):
                 raw8 = self.parse_raw8(args.raw8)
                 ver, fc, cn, raw8, *futureuse = self.cmd.ioprox_decode_raw(raw8)
             else:
-                res = self.cmd.ioprox_compose_id(args.ver, args.fc, args.cn)
+                res = self.cmd.ioprox_compose_id(ver, fc, cn)
                 raw8 = res[3]
 
             payload16 = struct.pack(
@@ -6202,21 +6263,14 @@ class LFIOProxEconfig(SlotIndexArgsAndGoUnit, LFIOProxIdArgsUnit):
             )
 
             self.cmd.ioprox_set_emu_id(payload16)
+            print(f" - {color_string((CG, 'Set ioProx emulator success.'))}")
 
-            print("ioProx XSF format")
-            print(f"   Version: {color_string((CG, ver))}")
-            print(f"   Facility: {color_string((CG, f'{fc} [0x{fc:02X}]'))}")
-            print(f"   ID: {color_string((CY, cn))}")
-            print(f"   Raw: {color_string((CY, raw8.hex().upper()))}")
-
-        else:
-            # GET
+        # read back the emulated data to confirm
+        if tag_type := self.check_lf_tag_type(TagSpecificType.ioProx):
             ver, fc, cn, raw8, *futureuse = self.cmd.ioprox_get_emu_id()
-            print("ioProx XSF format")
-            print(f"   Version: {color_string((CG, ver))}")
-            print(f"   Facility: {color_string((CG, f'{fc} [0x{fc:02X}]'))}")
-            print(f"   ID: {color_string((CY, cn))}")
-            print(f"   Raw: {color_string((CY, raw8.hex().upper()))}")
+            self.print_emu_data(
+                tag_type, version=ver, FC=fc, CN=cn, raw=raw8.hex().upper()
+            )
 
 
 def jablotron_card_id(raw_bytes: bytes) -> int:
@@ -6398,10 +6452,10 @@ class LFPacWriteT55xx(LFPacIdArgsUnit, ReaderRequiredUnit):
 
 
 @lf_pac.command("econfig")
-class LFPacEconfig(SlotIndexArgsAndGoUnit, LFPacIdArgsUnit):
+class LFPacEconfig(LFEconfigUnit, LFPacIdArgsUnit):
     def args_parser(self) -> ArgumentParserNoExit:
         parser = ArgumentParserNoExit()
-        parser.description = "Set emulated PAC/Stanley card ID"
+        parser.description = "Get/Set emulated PAC/Stanley card ID"
         self.add_slot_args(parser)
         self.add_card_arg(parser)
         return parser
@@ -6414,15 +6468,14 @@ class LFPacEconfig(SlotIndexArgsAndGoUnit, LFPacIdArgsUnit):
             if lf_tag_type != TagSpecificType.PAC:
                 print(f"{color_string((CR, 'WARNING'))}: Slot type not set to PAC.")
             self.cmd.pac_set_emu_id(bytes.fromhex(args.id))
-            print(" - Set PAC/Stanley tag id success.")
-        else:
+            print(f" - {color_string((CG, 'Set PAC/Stanley emulator success.'))}")
+
+        # read back the emulated data to confirm
+        if tag_type := self.check_lf_tag_type(TagSpecificType.PAC):
             response = self.cmd.pac_get_emu_id()
-            card_id_ascii = "".join(
-                chr(b) if 0x20 <= b < 0x7F else "." for b in response
-            )
-            raw = pac_encode_raw(response)
-            print(" - Get PAC/Stanley tag id success.")
-            print(f"CN: {card_id_ascii} | Raw: {raw.hex().upper()}")
+            cn = "".join(chr(b) if 0x20 <= b < 0x7F else "." for b in response)
+            raw = pac_encode_raw(response).hex().upper()
+            self.print_emu_data(tag_type, CN=cn, raw=raw)
 
 
 @lf_viking.command("read")
@@ -6466,7 +6519,7 @@ class LFIdteckWriteT55xx(LFIdteckIdArgsUnit, ReaderRequiredUnit):
 
 
 @lf_idteck.command("econfig")
-class LFIdteckEconfig(SlotIndexArgsAndGoUnit, LFIdteckIdArgsUnit):
+class LFIdteckEconfig(LFEconfigUnit, LFIdteckIdArgsUnit):
     def args_parser(self) -> ArgumentParserNoExit:
         parser = ArgumentParserNoExit()
         parser.description = (
@@ -6488,29 +6541,17 @@ class LFIdteckEconfig(SlotIndexArgsAndGoUnit, LFIdteckIdArgsUnit):
                     f"Set it with: hw slot type -s <n> -t IDTECK"
                 )
             self.cmd.idteck_set_emu_id(bytes.fromhex(args.id))
-            print(f" - IDTECK emu id set to {args.id.upper()}.")
-        else:
+            print(f" - {color_string((CG, 'Set IDTECK emulator success.'))}")
+
+        # read back the emulated data to confirm
+        if tag_type := self.check_lf_tag_type(TagSpecificType.IDTECK):
             response = self.cmd.idteck_get_emu_id()
             info = _idteck_frame_info(response)
-            print(f" - IDTECK emu id: {response.hex().upper()}")
-            print(
-                f"   Preamble : {info['preamble_hex']}"
-                + (
-                    ""
-                    if info["preamble_valid"]
-                    else f"  {color_string((CR, '(not IDTK)'))}"
-                )
-            )
-            print(f"   Payload  : {info['payload_hex']}")
-            print(f"   Card ID  : {info['card_id']} (0x{info['card_id']:06X})")
-            chk_tag = (
-                color_string((CG, "ok"))
-                if info["checksum_valid"]
-                else color_string((CY, "mismatch"))
-            )
-            print(
-                f"   Checksum : 0x{info['checksum']:02X} (expected 0x{info['checksum_expected']:02X}, {chk_tag})"
-            )
+            fields = {"ID": response.hex().upper(), "CN": info["card_id"]}
+            if not info["preamble_valid"]:
+                fields["preamble"] = "invalid"
+            fields["checksum"] = "ok" if info["checksum_valid"] else "mismatch"
+            self.print_emu_data(tag_type, **fields)
 
 
 @lf.command("clone")
@@ -6927,7 +6968,10 @@ class HWSlotList(DeviceRequiredUnit):
                 if current != slot:
                     self.cmd.set_active_slot(slot)
                     current = slot
-                if lf_tag_type == TagSpecificType.EM410X:
+                if lf_tag_type in (
+                    TagSpecificType.EM410X,
+                    TagSpecificType.EM410X_ELECTRA,
+                ):
                     id = self.cmd.em410x_get_emu_id()
                     print(f"      {'ID:':40}{color_string((CY, id.hex().upper()))}")
                 if lf_tag_type == TagSpecificType.HIDProx:
@@ -7136,10 +7180,10 @@ class HWSlotDisable(SlotIndexArgsUnit, SenseTypeArgsUnit):
 
 
 @lf_em_410x.command("econfig")
-class LFEM410xEconfig(SlotIndexArgsAndGoUnit, LFEMIdArgsUnit):
+class LFEM410xEconfig(LFEconfigUnit, LFEMIdArgsUnit):
     def args_parser(self) -> ArgumentParserNoExit:
         parser = ArgumentParserNoExit()
-        parser.description = "Set emulated em410x card id"
+        parser.description = "Get/Set emulated em410x card id"
         self.add_slot_args(parser)
         self.add_card_arg(parser)
         return parser
@@ -7147,18 +7191,21 @@ class LFEM410xEconfig(SlotIndexArgsAndGoUnit, LFEMIdArgsUnit):
     def on_exec(self, args: argparse.Namespace):
         if args.id is not None:
             self.cmd.em410x_set_emu_id(bytes.fromhex(args.id))
-            print(" - Set em410x tag id success.")
-        else:
+            print(f" - {color_string((CG, 'Set EM410X emulator success.'))}")
+
+        # read back the emulated data to confirm
+        if tag_type := self.check_lf_tag_type(
+            TagSpecificType.EM410X, TagSpecificType.EM410X_ELECTRA
+        ):
             response = self.cmd.em410x_get_emu_id()
-            print(" - Get em410x tag id success.")
-            print(f"ID: {response.hex()}")
+            self.print_emu_data(tag_type, ID=response.hex().upper())
 
 
 @lf_viking.command("econfig")
-class LFVikingEconfig(SlotIndexArgsAndGoUnit, LFVikingIdArgsUnit):
+class LFVikingEconfig(LFEconfigUnit, LFVikingIdArgsUnit):
     def args_parser(self) -> ArgumentParserNoExit:
         parser = ArgumentParserNoExit()
-        parser.description = "Set emulated Viking card id"
+        parser.description = "Get/Set emulated Viking card id"
         self.add_slot_args(parser)
         self.add_card_arg(parser)
         return parser
@@ -7171,11 +7218,12 @@ class LFVikingEconfig(SlotIndexArgsAndGoUnit, LFVikingIdArgsUnit):
             if lf_tag_type != TagSpecificType.Viking:
                 print(f"{color_string((CR, 'WARNING'))}: Slot type not set to Viking.")
             self.cmd.viking_set_emu_id(bytes.fromhex(args.id))
-            print(" - Set Viking tag id success.")
-        else:
+            print(f" - {color_string((CG, 'Set Viking emulator success.'))}")
+
+        # read back the emulated data to confirm
+        if tag_type := self.check_lf_tag_type(TagSpecificType.Viking):
             response = self.cmd.viking_get_emu_id()
-            print(" - Get Viking tag id success.")
-            print(f"ID: {response.hex().upper()}")
+            self.print_emu_data(tag_type, ID=response.hex().upper())
 
 
 @lf_jablotron.command("read")
@@ -7262,10 +7310,10 @@ class LFJablotronWriteT55xx(LFJablotronIdArgsUnit, ReaderRequiredUnit):
 
 
 @lf_jablotron.command("econfig")
-class LFJablotronEconfig(SlotIndexArgsAndGoUnit, LFJablotronIdArgsUnit):
+class LFJablotronEconfig(LFEconfigUnit, LFJablotronIdArgsUnit):
     def args_parser(self) -> ArgumentParserNoExit:
         parser = ArgumentParserNoExit()
-        parser.description = "Set emulated Jablotron card id"
+        parser.description = "Get/Set emulated Jablotron card id"
         self.add_slot_args(parser)
         self.add_card_arg(parser)
         return parser
@@ -7280,13 +7328,14 @@ class LFJablotronEconfig(SlotIndexArgsAndGoUnit, LFJablotronIdArgsUnit):
                     f"{color_string((CR, 'WARNING'))}: Slot type not set to Jablotron."
                 )
             self.cmd.jablotron_set_emu_id(bytes.fromhex(args.id))
-            print(" - Set Jablotron tag id success.")
-        else:
+            print(f" - {color_string((CG, 'Set Jablotron emulator success.'))}")
+
+        # read back the emulated data to confirm
+        if tag_type := self.check_lf_tag_type(TagSpecificType.Jablotron):
             response = self.cmd.jablotron_get_emu_id()
-            card_id = jablotron_card_id(response)
-            print(" - Get Jablotron tag id success.")
-            print(f"ID: {response.hex().upper()}")
-            print(f"Card: {card_id}")
+            self.print_emu_data(
+                tag_type, ID=response.hex().upper(), CN=jablotron_card_id(response)
+            )
 
 
 @hw_slot.command("nick")
