@@ -881,6 +881,93 @@ class ChameleonCMD:
         return resp
 
     @expect_response(Status.LF_TAG_OK)
+    def pcf7931_read(self):
+        """
+        Read a PCF7931 (Philips PIT) transponder.
+
+        Response payload:
+          block_valid 1 byte    — bit n set => block n was decoded
+          mem         128 bytes — the 8x16-byte memory image
+          period      1 byte    — blocks per transmission cycle
+          flags       1 byte    — bit0: numbered from block 1, bit1: numbering assumed
+          copies      8 bytes   — agreeing decoded copies behind each block
+
+        :return: dict with keys block_valid, mem, period, flags, copies
+        """
+        resp = self.device.send_cmd_sync(Command.PCF7931_READ, timeout=5)
+        if resp.status == Status.LF_TAG_OK:
+            d = bytes(resp.data)
+            resp.parsed = {
+                "block_valid": d[0],
+                "mem": d[1:129],
+                "period": d[129],
+                "flags": d[130],
+                "copies": list(d[131:139]),
+            }
+        return resp
+
+    def pcf7931_capture_raw(self, last_write: bool = False) -> bytes:
+        """
+        DEBUG: fetch a raw 8-bit envelope capture (one sample per carrier
+        period), in chunks.
+
+        :param last_write: False = power the tag and capture after power-up,
+                           True = the capture kept by the last debug write
+        :return: the captured samples
+        """
+        out = bytearray()
+        while True:
+            payload = struct.pack("!BHB", 0x01, len(out), 1 if last_write else 0)
+            resp = self.device.send_cmd_sync(Command.PCF7931_READ, payload, timeout=5)
+            if resp.status != Status.LF_TAG_OK or not resp.data:
+                break
+            out += bytes(resp.data)
+        return bytes(out)
+
+    @expect_response(Status.LF_TAG_OK)
+    def pcf7931_write(self, block: int, byte_addr: int, data: int,
+                      pwd: bytes = None, force: bool = False, debug: bool = False):
+        """
+        Program one byte of a PCF7931 (bytewise mode) and verify it.
+
+        The tag answers a successful programming cycle with the block it just
+        wrote; the firmware decodes that block and checks the new byte.
+
+        :param block: target block 0-7
+        :param byte_addr: target byte within the block 0-15
+        :param data: byte value to write
+        :param pwd: 7-byte (56-bit) password, LSB-first per byte; None for no password
+        :param force: allow writing block 0 (password, PAC, write protection)
+        :param debug: keep an envelope capture of the session (fetch it with
+                      pcf7931_capture_raw(last_write=True))
+        :return: dict with keys verified, rb_block (bytes or None),
+                 first_rise_a, first_rise_b, rb_offset, pulse_at, tx_end, raw_start
+        """
+        use_pwd = pwd is not None
+        if use_pwd and len(pwd) != 7:
+            raise ValueError("PCF7931 password must be exactly 7 bytes")
+        flags = (0x01 if use_pwd else 0) | (0x02 if force else 0) | (0x04 if debug else 0)
+        pwd_bytes = bytes(pwd) if use_pwd else bytes(7)
+        payload = struct.pack("!BBBB", block & 0xFF, byte_addr & 0xFF,
+                              data & 0xFF, flags) + pwd_bytes
+        resp = self.device.send_cmd_sync(Command.PCF7931_WRITE, payload, timeout=5)
+        if resp.status == Status.LF_TAG_OK:
+            verified, rb_valid = resp.data[0], resp.data[1]
+            rb_block = bytes(resp.data[2:18])
+            fra, frb, off, pulse, tx_end, raw_start = struct.unpack("!HHHHHH", resp.data[18:30])
+            resp.parsed = {
+                "verified": bool(verified),
+                "rb_block": rb_block if rb_valid else None,
+                "first_rise_a": fra,
+                "first_rise_b": frb,
+                "rb_offset": off,
+                "pulse_at": pulse,
+                "tx_end": tx_end,
+                "raw_start": raw_start,
+            }
+        return resp
+
+    @expect_response(Status.LF_TAG_OK)
     def viking_scan(self):
         """
         Read the card number of Viking.

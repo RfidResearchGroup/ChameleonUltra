@@ -2228,6 +2228,94 @@ static data_frame_tx_t *cmd_processor_lf_sniff(uint16_t cmd, uint16_t status, ui
     return data_frame_make(cmd, STATUS_LF_TAG_OK, (uint16_t)outlen, sniff_buf);
 }
 
+#define PCF7931_READ_RAW        0x01    /* debug: [0x01][offset u16 BE][source] -> raw envelope chunk */
+
+#define PCF7931_WRITE_PWD       0x01    /* send the password                     */
+#define PCF7931_WRITE_FORCE     0x02    /* allow block 0                         */
+#define PCF7931_WRITE_DEBUG     0x04    /* keep an envelope capture of the write */
+
+static data_frame_tx_t *cmd_processor_pcf7931_read(uint16_t cmd, uint16_t status, uint16_t length, uint8_t *data) {
+    if (length > 0) {
+        if (length != 4 || data[0] != PCF7931_READ_RAW) {
+            return data_frame_make(cmd, STATUS_PAR_ERR, 0, NULL);
+        }
+        static uint8_t chunk[2048];
+        uint16_t offset = ((uint16_t)data[1] << 8) | data[2];
+        uint16_t n = pcf7931_capture_raw(chunk, sizeof(chunk), offset, data[3]);
+        return data_frame_make(cmd, STATUS_LF_TAG_OK, n, chunk);
+    }
+    static pcf7931_data_t tag;
+    status = scan_pcf7931(&tag);
+    if (status != STATUS_LF_TAG_OK) {
+        return data_frame_make(cmd, status, 0, NULL);
+    }
+    struct {
+        uint8_t block_valid;
+        uint8_t mem[PCF7931_MEM_SIZE];
+        uint8_t period;
+        uint8_t flags;
+        uint8_t copies[PCF7931_BLOCK_COUNT];
+    } PACKED payload;
+    payload.block_valid = tag.block_valid;
+    memcpy(payload.mem, tag.mem, PCF7931_MEM_SIZE);
+    payload.period = tag.period;
+    payload.flags  = tag.flags;
+    memcpy(payload.copies, tag.copies, PCF7931_BLOCK_COUNT);
+    return data_frame_make(cmd, STATUS_LF_TAG_OK, sizeof(payload), (uint8_t *)&payload);
+}
+
+static data_frame_tx_t *cmd_processor_pcf7931_write(uint16_t cmd, uint16_t status, uint16_t length, uint8_t *data) {
+    typedef struct {
+        uint8_t block;                     /* target block 0-7                 */
+        uint8_t byte_addr;                 /* target byte 0-15                 */
+        uint8_t data;                      /* byte value to write              */
+        uint8_t flags;                     /* PCF7931_WRITE_*                  */
+        uint8_t pwd[PCF7931_PASSWORD_LEN]; /* 56-bit password                  */
+    } PACKED payload_t;
+
+    if (length < sizeof(payload_t)) {
+        return data_frame_make(cmd, STATUS_PAR_ERR, 0, NULL);
+    }
+    payload_t *p = (payload_t *)data;
+
+    if (p->block >= PCF7931_BLOCK_COUNT || p->byte_addr >= PCF7931_BLOCK_SIZE) {
+        return data_frame_make(cmd, STATUS_PAR_ERR, 0, NULL);
+    }
+    /* Block 0 holds the password, PAC and the irreversible BWP bits. */
+    if (p->block == 0 && !(p->flags & PCF7931_WRITE_FORCE)) {
+        return data_frame_make(cmd, STATUS_PAR_ERR, 0, NULL);
+    }
+
+    pcf7931_write_result_t res;
+    status = pcf7931_write_byte(p->block, p->byte_addr, p->data, p->pwd,
+                                (p->flags & PCF7931_WRITE_PWD) != 0,
+                                (p->flags & PCF7931_WRITE_DEBUG) != 0, &res);
+    if (status != STATUS_LF_TAG_OK) {
+        return data_frame_make(cmd, status, 0, NULL);
+    }
+    struct {
+        uint8_t  verified;
+        uint8_t  rb_valid;
+        uint8_t  rb_block[PCF7931_BLOCK_SIZE];
+        uint16_t first_rise_a;
+        uint16_t first_rise_b;
+        uint16_t rb_offset;
+        uint16_t pulse_at;
+        uint16_t tx_end;
+        uint16_t raw_start;
+    } PACKED reply;
+    reply.verified     = res.verified ? 1 : 0;
+    reply.rb_valid     = res.rb_valid ? 1 : 0;
+    memcpy(reply.rb_block, res.rb_block, PCF7931_BLOCK_SIZE);
+    reply.first_rise_a = U16HTONS(res.first_rise_a);
+    reply.first_rise_b = U16HTONS(res.first_rise_b);
+    reply.rb_offset    = U16HTONS(res.rb_offset);
+    reply.pulse_at     = U16HTONS(res.pulse_at);
+    reply.tx_end       = U16HTONS(res.tx_end);
+    reply.raw_start    = U16HTONS(res.raw_start);
+    return data_frame_make(cmd, STATUS_LF_TAG_OK, sizeof(reply), (uint8_t *)&reply);
+}
+
 /* ========================================================================
  * HF14A AUTH TRACE — full anticoll + Crypto1 auth flow, every frame returned.
  *
@@ -3318,6 +3406,8 @@ static cmd_data_map_t m_data_cmd_map[] = {
     {    DATA_CMD_IOPROX_COMPOSE_ID,            NULL,                        cmd_processor_ioprox_compose_id,             NULL                   },
     {    DATA_CMD_EM4X05_SCAN,                  before_reader_run,           cmd_processor_em4x05_scan,                   NULL                   },
     {    DATA_CMD_LF_SNIFF,                     before_reader_run,           cmd_processor_lf_sniff,                      NULL                   },
+    {    DATA_CMD_PCF7931_READ,                 before_reader_run,           cmd_processor_pcf7931_read,                  NULL                   },
+    {    DATA_CMD_PCF7931_WRITE,                before_reader_run,           cmd_processor_pcf7931_write,                 NULL                   },
     {    DATA_CMD_HF14A_SNIFF,                  NULL,                        cmd_processor_hf14a_sniff,                   NULL                   },
     {    DATA_CMD_HF14A_AUTH_TRACE,             before_hf_reader_run,        cmd_processor_hf14a_auth_trace,              after_hf_reader_run    },
 

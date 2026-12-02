@@ -3,6 +3,7 @@ All notable changes to this project will be documented in this file.
 This project uses the changelog in accordance with [keepchangelog](http://keepachangelog.com/). Please use this to write notable changes, which is not the same as git commit log...
 
 ## [unreleased][unreleased]
+ - Added PCF7931 (Philips PIT) LF support (Ultra only). `lf pcf7931 read` decodes the tag's cyclic CDP transmission on-device, majority-votes each block over the repeated cycles and numbers blocks from block 1's RFB/RLB/RB1, also decoding PAC and the write-protection bits. `lf pcf7931 write` programs bytes (password-authenticated, bytewise) with the field waveform played by the PWM hardware at carrier-period resolution and the PMC pulse timed from the tag's measured power-up timing; each byte is verified through the tag's read-after-write answer. Block 0 requires `--force`, write-protected blocks and a missing password are refused up front, and bytes that already hold the value are skipped (the EEPROM is rated for 100 cycles per byte).
  - Fix reset when BLE bonds are deleted while connected (@mfcarroll)
  - Fixed ISO14443-4 (T=CL) tag emulation silently truncating any received command of 32+ bytes (e.g. an EMV GPO with a full PDOL): `nfc_tag_14a_unwrap_frame` returned the data-bit count as `uint8_t`, wrapping it mod 256 (@whitewhidow)
 
