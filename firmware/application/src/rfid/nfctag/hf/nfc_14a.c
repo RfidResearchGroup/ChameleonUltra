@@ -383,11 +383,20 @@ void nfc_tag_14a_data_process(uint8_t *p_data) {
         // We may receive a Wupa or REQA instruction, or other special instructions
         bool isREQA = (p_data[0] == NFC_TAG_14A_CMD_REQA);
         bool isWUPA = (p_data[0] == NFC_TAG_14A_CMD_WUPA);
+        // Some protected readers send a selected card 50(7), 40(7), REQA, then a SELECT without anticollision.
+        // An original chip drops to idle on the malformed HALT and answers the REQA, but then misses the SELECT:
+        // the reader puts a short RF pause right after the ATQA, which resets the chip to idle. A card that
+        // answers that SELECT is treated as a clone. The NFCT cannot detect the pause, so we track the probe.
+        if (szDataBits == 7 && p_data[0] == NFC_TAG_14A_CMD_HALT && m_tag_state_14a != NFC_TAG_STATE_14A_HALTED) {
+            m_tag_state_14a = NFC_TAG_STATE_14A_HALT_PROBE;
+            return;
+        }
         // The trigger conditions are: REQA response in non -Halt mode
         // Temporary through: Wupa response in non -choice state, no matter what state is in the state, you can use the Wupa instruction to wake up
         if ((szDataBits == 7) && ((isREQA && m_tag_state_14a != NFC_TAG_STATE_14A_HALTED) || isWUPA)) {
+            bool afterProbe = (m_tag_state_14a == NFC_TAG_STATE_14A_HALT_PROBE);
             // Received 7-bit command (REQA or WUPA) while the tag is active — reset state machine
-            if (m_tag_state_14a != NFC_TAG_STATE_14A_IDLE && m_tag_state_14a != NFC_TAG_STATE_14A_HALTED) {
+            if (m_tag_state_14a != NFC_TAG_STATE_14A_IDLE && m_tag_state_14a != NFC_TAG_STATE_14A_HALTED && !afterProbe) {
                 m_tag_state_14a = NFC_TAG_STATE_14A_IDLE;
                 return;
             }
@@ -397,8 +406,9 @@ void nfc_tag_14a_data_process(uint8_t *p_data) {
             }
             // Only in the case that can provide anti -collision resources,
             if (auto_coll_res != NULL) {
-                // The status machine is set to the preparation state, and the next operation is to enter the card selection link
-                m_tag_state_14a = NFC_TAG_STATE_14A_READY;
+                // The status machine is set to the preparation state, and the next operation is to enter the card selection link.
+                // After a HALT probe stay idle instead, as an original chip does after the reader's RF pause.
+                m_tag_state_14a = afterProbe ? NFC_TAG_STATE_14A_IDLE : NFC_TAG_STATE_14A_READY;
                 if (!m_sniff_passive) {
                     // After receiving the WUPA or REQA instruction, we need to reply to ATQA
                     nfc_tag_14a_tx_bytes(auto_coll_res->atqa, 2, false);
@@ -427,6 +437,11 @@ void nfc_tag_14a_data_process(uint8_t *p_data) {
         // If you do not handle any tasks in the idle state and the dormant state, let the news from the stars go with the wind ~
         case NFC_TAG_STATE_14A_IDLE:
         case NFC_TAG_STATE_14A_HALTED: {
+            break;
+        }
+        // A byte frame instead of REQA/WUPA ends the HALT probe, without a reply
+        case NFC_TAG_STATE_14A_HALT_PROBE: {
+            m_tag_state_14a = NFC_TAG_STATE_14A_IDLE;
             break;
         }
         // Preparation status, processing news related to anti -collision
