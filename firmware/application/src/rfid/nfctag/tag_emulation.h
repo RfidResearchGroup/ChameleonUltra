@@ -12,7 +12,11 @@
 // Up to eight card slots
 #define TAG_MAX_SLOT_NUM 8
 
+// Written only by tag_emulation_set_emulating().
 extern bool g_is_tag_emulating;
+// Records whether one band (TAG_SENSE_HF or TAG_SENSE_LF) is emulating. g_is_tag_emulating is true while either
+// band is, and sleep_timer_start() won't start the timer while it is.
+void tag_emulation_set_emulating(tag_sense_type_t band, bool emulating);
 
 // Tag data buffer
 typedef struct {
