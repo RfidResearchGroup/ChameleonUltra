@@ -199,6 +199,13 @@ void pcd_14a_reader_init(void) {
 }
 
 /**
+* @brief  : Called while waiting for the card. Does nothing by default; the USB
+*           CCID reader overrides it to keep USB responsive while it polls.
+*/
+__attribute__((weak)) void pcd_14a_reader_wait_hook(void) {
+}
+
+/**
 * @brief  : Reset the card reader
 * @retval : Status value hf_tag_ok, success
 */
@@ -310,6 +317,7 @@ uint8_t pcd_14a_reader_bytes_transfer(uint8_t Command, uint8_t *pIn, uint8_t InL
     do {
         n = read_register_single(ComIrqReg);                // Read the communication interrupt register to determine whether the current IO task is completed!
         not_timeout = NO_TIMEOUT_1MS(g_timeout_auto_timer, g_com_timeout_ms);
+        pcd_14a_reader_wait_hook();
     } while (not_timeout && (!(n & waitFor)));  // Exit conditions: timeout interruption, interrupt with empty command commands
     // NRF_LOG_INFO("N = %02x\n", n);
 
@@ -547,6 +555,7 @@ uint8_t pcd_14a_reader_bytes_transfer_flags(uint8_t Command, uint8_t *pIn, uint8
     do {
         n = read_register_single(ComIrqReg);                // Read the communication interrupt register to determine whether the current IO task is completed!
         not_timeout = NO_TIMEOUT_1MS(g_timeout_auto_timer, g_com_timeout_ms);
+        pcd_14a_reader_wait_hook();
     } while (not_timeout && (!(n & waitFor)));  // Exit conditions: timeout interruption, interrupt with empty command commands
     // NRF_LOG_INFO("N = %02x\n", n);
 
