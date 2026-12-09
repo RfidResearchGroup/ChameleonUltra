@@ -408,7 +408,10 @@ uint8_t nfc_tag_mf1_get_prng_type(void) {
 void nfc_tag_mf1_random_nonce(uint8_t nonce[4], bool isNested) {
     uint8_t prng_type = m_tag_information->config.prng_type;
     if (isNested && m_tag_information->config.nested_static_nonce) {
-        // FM11RF08S: constant nested nonce -> repeating encrypted nonce
+        // FM11RF08S profile: the nested nonce is a fixed value, so the
+        // *encrypted* nonce a reader observes repeats between sessions. That
+        // holds because the nested encryption is derived only from the sector
+        // key, the UID and this nonce, never from the previous session state.
         nonce[0] = 0x01;
         nonce[1] = 0x02;
         nonce[2] = 0x03;
