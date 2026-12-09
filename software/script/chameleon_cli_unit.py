@@ -7755,7 +7755,8 @@ class HWSettingsUsbCcid(DeviceRequiredUnit):
             "Show or configure the USB smart card reader (CCID). When enabled, the "
             "Chameleon switches to reader mode while connected to a computer and "
             "works as a PC/SC reader for ISO14443-4A (T=CL) smart cards, e.g. ID or EMV "
-            "cards. Off by default; enabling takes effect at the next USB connection."
+            "cards, and MIFARE Classic / Ultralight memory cards. Off by default; enabling "
+            "takes effect at the next USB connection."
         )
         set_group = parser.add_mutually_exclusive_group()
         set_group.add_argument(
