@@ -1,0 +1,889 @@
+#include <string.h>
+
+#include "usb_ccid.h"
+#include "usb_main.h"
+
+#include "app_usbd.h"
+#include "app_usbd_core.h"
+#include "app_usbd_class_base.h"
+#include "app_usbd_descriptor.h"
+#include "nrf_drv_usbd.h"
+
+#if defined(PROJECT_CHAMELEON_ULTRA)
+
+#include "rfid_main.h"
+#include "settings.h"
+#include "rc522.h"
+#include "bsp_time.h"
+#include "bsp_delay.h"
+#include "bsp_wdt.h"
+
+#define NRF_LOG_MODULE_NAME usb_ccid
+#include "nrf_log.h"
+NRF_LOG_MODULE_REGISTER();
+
+/* ------------------------------------------------------------------------ */
+/* USB class                                                                */
+/* ------------------------------------------------------------------------ */
+
+#define CCID_INTERFACE          2               // CDC ACM uses interfaces 0 and 1
+#define CCID_EPIN               NRF_DRV_USBD_EPIN3
+#define CCID_EPOUT              NRF_DRV_USBD_EPOUT3
+#define CCID_EPINT              NRF_DRV_USBD_EPIN4
+
+#define CCID_HDR                10
+#define CCID_MAX_DATA           (3072 - CCID_HDR)
+#define CCID_MAX_MSG            (CCID_HDR + CCID_MAX_DATA)
+
+// CCID 1.1 message types (section 6)
+#define PC_TO_RDR_SET_PARAMETERS        0x61
+#define PC_TO_RDR_ICC_POWER_ON          0x62
+#define PC_TO_RDR_ICC_POWER_OFF         0x63
+#define PC_TO_RDR_GET_SLOT_STATUS       0x65
+#define PC_TO_RDR_SECURE                0x69
+#define PC_TO_RDR_T0_APDU               0x6A
+#define PC_TO_RDR_ESCAPE                0x6B
+#define PC_TO_RDR_GET_PARAMETERS        0x6C
+#define PC_TO_RDR_RESET_PARAMETERS      0x6D
+#define PC_TO_RDR_ICC_CLOCK             0x6E
+#define PC_TO_RDR_XFR_BLOCK             0x6F
+#define PC_TO_RDR_ABORT                 0x72
+#define PC_TO_RDR_SET_DATA_RATE         0x73
+#define RDR_TO_PC_DATA_BLOCK            0x80
+#define RDR_TO_PC_SLOT_STATUS           0x81
+#define RDR_TO_PC_PARAMETERS            0x82
+#define RDR_TO_PC_ESCAPE                0x83
+#define RDR_TO_PC_DATA_RATE             0x84
+#define RDR_TO_PC_NOTIFY_SLOT_CHANGE    0x50
+#define CCID_REQ_ABORT                  0x01    // class request on EP0
+
+// bStatus: bmCommandStatus (bits 6-7) | bmICCStatus (bits 0-1)
+#define CCID_CMD_OK                     0x00
+#define CCID_CMD_FAILED                 0x40
+#define CCID_CMD_TIME_EXTENSION         0x80
+#define CCID_ICC_ACTIVE                 0x00
+#define CCID_ICC_INACTIVE               0x01
+#define CCID_ICC_ABSENT                 0x02
+// bError
+#define CCID_ERR_CMD_NOT_SUPPORTED      0x00
+#define CCID_ERR_BAD_SLOT               0x05
+#define CCID_ERR_BAD_LEVEL_PARAMETER    0x08
+#define CCID_ERR_ICC_MUTE               0xFE
+
+// ISO14443-4 (T=CL) block types (PCB)
+#define TCL_I_BLOCK                     0x02
+#define TCL_I_BLOCK_CHAINING            0x12
+#define TCL_R_ACK                       0xA2
+#define TCL_R_NAK                       0xB2
+#define TCL_S_DESELECT                  0xC2
+#define TCL_S_WTX                       0xF2
+
+APP_USBD_CLASS_FORWARD(app_usbd_ccid);
+
+typedef struct {
+    uint8_t none;
+} app_usbd_ccid_inst_t;
+
+typedef struct {
+    uint8_t none;
+} app_usbd_ccid_ctx_t;
+
+APP_USBD_CLASS_TYPEDEF(app_usbd_ccid,
+                       ((0, NRF_DRV_USBD_EPIN3, NRF_DRV_USBD_EPOUT3, NRF_DRV_USBD_EPIN4)),
+                       app_usbd_ccid_inst_t inst;,
+                       app_usbd_ccid_ctx_t ctx;);
+
+static ret_code_t ccid_event_handler(app_usbd_class_inst_t const *p_inst, app_usbd_complex_evt_t const *p_event);
+static bool ccid_feed_descriptors(app_usbd_class_descriptor_ctx_t *p_ctx, app_usbd_class_inst_t const *p_inst,
+                                  uint8_t *p_buff, size_t max_size);
+
+static const app_usbd_class_methods_t m_ccid_methods = {
+    .event_handler    = ccid_event_handler,
+    .feed_descriptors = ccid_feed_descriptors,
+};
+
+APP_USBD_CLASS_INST_GLOBAL_DEF(m_app_ccid,
+                               app_usbd_ccid,
+                               &m_ccid_methods,
+                               ((CCID_INTERFACE, CCID_EPIN, CCID_EPOUT, CCID_EPINT)),
+                               (.inst = { .none = 0 }));
+
+// Interface + CCID class descriptor + 3 endpoints
+static const uint8_t m_ccid_desc_tail[] = {
+    /* CCID class descriptor (CCID 1.1, section 5.1) */
+    0x36, 0x21,             // bLength, bDescriptorType
+    0x10, 0x01,             // bcdCCID 1.10
+    0x00,                   // bMaxSlotIndex
+    0x07,                   // bVoltageSupport 5V/3V/1.8V
+    0x03, 0x00, 0x00, 0x00, // dwProtocols T=0, T=1
+    0xFC, 0x0D, 0x00, 0x00, // dwDefaultClock 3580 kHz
+    0xFC, 0x0D, 0x00, 0x00, // dwMaximumClock
+    0x00,                   // bNumClockSupported
+    0x10, 0x9E, 0x01, 0x00, // dwDataRate 106 kbps
+    0x10, 0x9E, 0x01, 0x00, // dwMaxDataRate
+    0x00,                   // bNumDataRatesSupported
+    0xFE, 0x00, 0x00, 0x00, // dwMaxIFSD
+    0x00, 0x00, 0x00, 0x00, // dwSynchProtocols
+    0x00, 0x00, 0x00, 0x00, // dwMechanical
+    0xBA, 0x00, 0x04, 0x00, // dwFeatures: automatic params/voltage/clock/baud/PPS, short+extended APDU level
+    (uint8_t)(CCID_MAX_MSG & 0xFF), (uint8_t)((CCID_MAX_MSG >> 8) & 0xFF), 0x00, 0x00, // dwMaxCCIDMessageLength
+    0xFF,                   // bClassGetResponse: echo
+    0xFF,                   // bClassEnvelope: echo
+    0x00, 0x00,             // wLcdLayout: none
+    0x00,                   // bPINSupport: none
+    0x01,                   // bMaxCCIDBusySlots
+    /* Bulk IN */
+    0x07, APP_USBD_DESCRIPTOR_ENDPOINT, CCID_EPIN, APP_USBD_DESCRIPTOR_EP_ATTR_TYPE_BULK, NRF_DRV_USBD_EPSIZE, 0x00, 0x00,
+    /* Bulk OUT */
+    0x07, APP_USBD_DESCRIPTOR_ENDPOINT, CCID_EPOUT, APP_USBD_DESCRIPTOR_EP_ATTR_TYPE_BULK, NRF_DRV_USBD_EPSIZE, 0x00, 0x00,
+    /* Interrupt IN: RDR_to_PC_NotifySlotChange, polled every 16 ms */
+    0x07, APP_USBD_DESCRIPTOR_ENDPOINT, CCID_EPINT, APP_USBD_DESCRIPTOR_EP_ATTR_TYPE_INTERRUPT, 0x08, 0x00, 0x10,
+};
+
+static bool ccid_feed_descriptors(app_usbd_class_descriptor_ctx_t *p_ctx, app_usbd_class_inst_t const *p_inst,
+                                  uint8_t *p_buff, size_t max_size) {
+    static app_usbd_class_iface_conf_t const *p_iface = NULL;
+    static size_t i = 0;
+    p_iface = app_usbd_class_iface_get(p_inst, 0);
+
+    APP_USBD_CLASS_DESCRIPTOR_BEGIN(p_ctx, p_buff, max_size)
+    APP_USBD_CLASS_DESCRIPTOR_WRITE(0x09);                                   // bLength
+    APP_USBD_CLASS_DESCRIPTOR_WRITE(APP_USBD_DESCRIPTOR_INTERFACE);          // bDescriptorType
+    APP_USBD_CLASS_DESCRIPTOR_WRITE(app_usbd_class_iface_number_get(p_iface)); // bInterfaceNumber
+    APP_USBD_CLASS_DESCRIPTOR_WRITE(0x00);                                   // bAlternateSetting
+    APP_USBD_CLASS_DESCRIPTOR_WRITE(0x03);                                   // bNumEndpoints
+    APP_USBD_CLASS_DESCRIPTOR_WRITE(0x0B);                                   // bInterfaceClass: Smart Card
+    APP_USBD_CLASS_DESCRIPTOR_WRITE(0x00);                                   // bInterfaceSubClass
+    APP_USBD_CLASS_DESCRIPTOR_WRITE(0x00);                                   // bInterfaceProtocol
+    APP_USBD_CLASS_DESCRIPTOR_WRITE(0x00);                                   // iInterface
+    for (i = 0; i < sizeof(m_ccid_desc_tail); i++) {
+        APP_USBD_CLASS_DESCRIPTOR_WRITE(m_ccid_desc_tail[i]);
+    }
+    APP_USBD_CLASS_DESCRIPTOR_END();
+}
+
+/* ------------------------------------------------------------------------ */
+/* State                                                                    */
+/* ------------------------------------------------------------------------ */
+
+static uint8_t m_pkt[NRF_DRV_USBD_EPSIZE];
+static uint8_t m_rx[CCID_MAX_MSG];
+static uint8_t m_tx[CCID_MAX_MSG];
+static uint8_t m_ext[CCID_HDR];          // time extension message
+static uint8_t m_notify[2];
+static volatile size_t m_rx_len;
+static volatile bool m_msg_ready;
+static volatile bool m_out_armed;
+static volatile bool m_in_busy;
+static volatile bool m_int_busy;
+static volatile bool m_notify_pending;
+
+static bool m_was_configured;
+static bool m_entered_reader;            // we switched to reader mode, so we switch back
+static bool m_paused;                    // host selected emulator mode over CDC
+static bool m_present;                   // ISO14443-4 card in the field
+static bool m_active;                    // card powered (selected + RATS) for the host
+
+static autotimer *m_poll_timer;
+static autotimer *m_cmd_timer;           // time since last reader command over CDC/BLE
+static bool m_cmd_recent;
+
+static picc_14a_tag_t m_tag;
+static uint8_t m_atr[32];
+static uint8_t m_atr_len;
+static uint8_t m_blk;                    // T=CL block number of our next I-block
+static uint8_t m_send_chunk;             // INF bytes per I-block we send
+static uint16_t m_fwt_ms;
+static uint8_t m_cur_seq;
+static uint8_t m_presence_fails;
+
+#define POLL_INTERVAL_MS        400     // looking for a card
+#define POLL_PRESENT_MS         2000    // card present but not used by the host
+#define PRESENCE_INTERVAL_MS    1000
+#define CMD_QUIET_MS            3000
+
+/* ------------------------------------------------------------------------ */
+/* USB transfers                                                            */
+/* ------------------------------------------------------------------------ */
+
+static void ccid_arm_out(void) {
+    if (m_out_armed || m_msg_ready) {
+        return;
+    }
+    NRF_DRV_USBD_TRANSFER_OUT(transfer, m_pkt, sizeof(m_pkt));
+    if (app_usbd_ep_transfer(CCID_EPOUT, &transfer) == NRF_SUCCESS) {
+        m_out_armed = true;
+    }
+}
+
+static void ccid_out_done(bool ok) {
+    m_out_armed = false;
+    if (!ok) {
+        m_rx_len = 0;
+        return;
+    }
+    size_t size = 0;
+    if (nrf_drv_usbd_ep_status_get(CCID_EPOUT, &size) != NRF_USBD_EP_OK) {
+        size = 0;
+    }
+    if (m_rx_len + size > sizeof(m_rx)) {
+        NRF_LOG_INFO("CCID: message too long, dropped");
+        m_rx_len = 0;
+    } else {
+        memcpy(m_rx + m_rx_len, m_pkt, size);
+        m_rx_len += size;
+    }
+    if (m_rx_len >= CCID_HDR) {
+        uint32_t total = CCID_HDR + (m_rx[1] | (m_rx[2] << 8) | (m_rx[3] << 16) | ((uint32_t)m_rx[4] << 24));
+        if (m_rx_len >= total) {
+            m_msg_ready = true;
+            return;
+        }
+        if (size < NRF_DRV_USBD_EPSIZE) {   // short packet but message incomplete
+            m_rx_len = 0;
+        }
+    }
+    // next transfer is set up from the main loop (usb_ccid_process)
+}
+
+static void ccid_usb_reset(void) {
+    m_out_armed = false;
+    m_in_busy = false;
+    m_int_busy = false;
+    m_msg_ready = false;
+    m_rx_len = 0;
+}
+
+static ret_code_t ccid_event_handler(app_usbd_class_inst_t const *p_inst, app_usbd_complex_evt_t const *p_event) {
+    switch (p_event->app_evt.type) {
+        case APP_USBD_EVT_DRV_RESET:
+        case APP_USBD_EVT_STOPPED:
+            ccid_usb_reset();
+            return NRF_SUCCESS;
+
+        case APP_USBD_EVT_DRV_SETUP: {
+            app_usbd_setup_evt_t const *p_setup = (app_usbd_setup_evt_t const *)p_event;
+            if (app_usbd_setup_req_typ(p_setup->setup.bmRequestType) == APP_USBD_SETUP_REQTYPE_CLASS &&
+                    p_setup->setup.bRequest == CCID_REQ_ABORT) {
+                return NRF_SUCCESS;
+            }
+            return NRF_ERROR_NOT_SUPPORTED;
+        }
+
+        case APP_USBD_EVT_DRV_EPTRANSFER: {
+            nrf_drv_usbd_ep_t ep = p_event->drv_evt.data.eptransfer.ep;
+            bool ok = p_event->drv_evt.data.eptransfer.status == NRF_USBD_EP_OK;
+            if (ep == CCID_EPOUT) {
+                if (p_event->drv_evt.data.eptransfer.status == NRF_USBD_EP_WAITING) {
+                    // Data arrived before a transfer was set up: not an error.
+                    // The main loop sets up the next transfer (keeps a partly
+                    // received message).
+                    m_out_armed = false;
+                } else {
+                    ccid_out_done(ok);
+                }
+            } else if (ep == CCID_EPIN) {
+                m_in_busy = false;
+            } else if (ep == CCID_EPINT) {
+                m_int_busy = false;
+            } else {
+                return NRF_ERROR_NOT_SUPPORTED;
+            }
+            return NRF_SUCCESS;
+        }
+
+        case APP_USBD_EVT_INST_APPEND:
+        case APP_USBD_EVT_INST_REMOVE:
+        case APP_USBD_EVT_STARTED:
+        case APP_USBD_EVT_DRV_SUSPEND:
+        case APP_USBD_EVT_DRV_RESUME:
+        case APP_USBD_EVT_DRV_SOF:
+            return NRF_SUCCESS;
+
+        default:
+            return NRF_ERROR_NOT_SUPPORTED;
+    }
+}
+
+static autotimer *m_wait_timer;
+
+static bool ccid_wait_in_idle(uint32_t timeout_ms) {
+    if (!m_in_busy) {
+        return true;
+    }
+    bsp_set_timer(m_wait_timer, 0);
+    while (m_in_busy && NO_TIMEOUT_1MS(m_wait_timer, timeout_ms)) {
+        while (app_usbd_event_queue_process());
+        bsp_wdt_feed();
+    }
+    return !m_in_busy;
+}
+
+static void ccid_send(const uint8_t *buf, size_t len) {
+    if (!ccid_wait_in_idle(2000)) {
+        NRF_LOG_INFO("CCID: IN endpoint stuck");
+        return;
+    }
+    // nrfx's ZLP feeder always appends a zero-length packet. The host must only
+    // get one when the message ends exactly on a full packet.
+    NRF_DRV_USBD_TRANSFER_IN_FLAGS(transfer, buf, len,
+                                   (len % NRF_DRV_USBD_EPSIZE) == 0 ? NRF_DRV_USBD_TRANSFER_ZLP_FLAG : 0);
+    m_in_busy = true;
+    if (app_usbd_ep_transfer(CCID_EPIN, &transfer) != NRF_SUCCESS) {
+        m_in_busy = false;
+    }
+}
+
+static void ccid_notify_send(void) {
+    if (m_int_busy) {
+        m_notify_pending = true;
+        return;
+    }
+    m_notify[0] = RDR_TO_PC_NOTIFY_SLOT_CHANGE;
+    m_notify[1] = (m_present ? 0x01 : 0x00) | 0x02;  // slot 0: card present, state changed
+    NRF_DRV_USBD_TRANSFER_IN(transfer, m_notify, sizeof(m_notify));
+    m_int_busy = true;
+    m_notify_pending = false;
+    if (app_usbd_ep_transfer(CCID_EPINT, &transfer) != NRF_SUCCESS) {
+        m_int_busy = false;
+        m_notify_pending = true;
+    }
+}
+
+static void set_present(bool present) {
+    if (present != m_present) {
+        m_present = present;
+        NRF_LOG_INFO("CCID: card %s", present ? "present" : "removed");
+        ccid_notify_send();
+    }
+}
+
+/* ------------------------------------------------------------------------ */
+/* ISO14443-4 (T=CL)                                                       */
+/* ------------------------------------------------------------------------ */
+
+// While the CCID code uses the reader, keep processing USB events (CDC port
+// open/close, serial data) so the serial interface stays as responsive as
+// without CCID. Not used for reader commands that come in over CDC/BLE.
+static bool m_pump_usb;
+
+void pcd_14a_reader_wait_hook(void) {
+    if (m_pump_usb) {
+        while (app_usbd_event_queue_process());
+    }
+}
+
+static void delay_pumping(uint32_t ms) {
+    for (uint32_t i = 0; i < ms * 10; i++) {
+        bsp_delay_us(100);
+        pcd_14a_reader_wait_hook();
+    }
+    bsp_wdt_feed();
+}
+
+static uint8_t m_frame_tx[DEF_FIFO_LENGTH];
+static uint8_t m_frame_rx[DEF_FIFO_LENGTH + 2];
+
+static autotimer *m_field_timer;        // time since the field was switched off
+static bool m_field_was_on;
+
+static void field_off(void) {
+    pcd_14a_reader_antenna_off();
+    if (m_field_was_on && m_field_timer) {
+        bsp_set_timer(m_field_timer, 0);
+    }
+    m_field_was_on = false;
+}
+
+static bool scan_card(void) {
+    // The card only resets if the field was really off for a few ms. Polling
+    // switches the field off right before the host's IccPowerOn may arrive.
+    pcd_14a_reader_antenna_off();
+    if (m_field_was_on || !m_field_timer || NO_TIMEOUT_1MS(m_field_timer, 10)) {
+        delay_pumping(8);
+    }
+    pcd_14a_reader_antenna_on();
+    m_field_was_on = true;
+    delay_pumping(5);
+    if (pcd_14a_reader_scan_auto(&m_tag) != STATUS_HF_TAG_OK) {
+        return false;
+    }
+    return (m_tag.sak & 0x20) && m_tag.ats_len >= 1;
+}
+
+static void card_deactivate(void) {
+    if (m_active) {
+        m_frame_tx[0] = TCL_S_DESELECT;
+        uint16_t rx_len = 0;
+        pcd_14a_reader_raw_cmd(false, true, true, false, true, true, 50, 8, m_frame_tx, m_frame_rx, &rx_len, sizeof(m_frame_rx) * 8);
+    }
+    m_active = false;
+    field_off();
+}
+
+static bool card_activate(void) {
+    static const uint16_t fsc_table[] = { 16, 24, 32, 40, 48, 64, 96, 128, 256 };
+    if (!scan_card()) {
+        field_off();
+        return false;
+    }
+    // Parse ATS: TL T0 [TA] [TB] [TC] historical bytes
+    const uint8_t *ats = m_tag.ats;
+    uint8_t tl = ats[0] <= m_tag.ats_len ? ats[0] : m_tag.ats_len;
+    uint8_t fsci = 2, fwi = 4, idx = 1;
+    if (tl > 1) {
+        uint8_t t0 = ats[1];
+        fsci = t0 & 0x0F;
+        idx = 2;
+        if (t0 & 0x10) {
+            idx++;
+        }
+        if (t0 & 0x20) {
+            if (idx < tl) {
+                fwi = ats[idx] >> 4;
+            }
+            idx++;
+        }
+        if (t0 & 0x40) {
+            idx++;
+        }
+    }
+    if (fsci > 8) {
+        fsci = 8;
+    }
+    if (fwi > 14) {
+        fwi = 4;
+    }
+    uint16_t fsc = fsc_table[fsci];
+    m_send_chunk = (fsc - 3) < 48 ? (fsc - 3) : 48;   // PCB + CRC, RC522 FIFO is 64 bytes
+    uint32_t fwt_us = 302UL << fwi;
+    uint32_t to = fwt_us / 1000 * 2 + 50;
+    m_fwt_ms = to > 5000 ? 5000 : (uint16_t)to;
+
+    // ATR for a contactless ISO14443-4A card (PC/SC part 3, 3.1.3.2.3.1)
+    uint8_t hist_len = idx < tl ? tl - idx : 0;
+    if (hist_len > 15) {
+        hist_len = 15;
+    }
+    m_atr[0] = 0x3B;
+    m_atr[1] = 0x80 | hist_len;
+    m_atr[2] = 0x80;
+    m_atr[3] = 0x01;
+    memcpy(&m_atr[4], &ats[idx], hist_len);
+    uint8_t tck = 0;
+    for (uint8_t i = 1; i < 4 + hist_len; i++) {
+        tck ^= m_atr[i];
+    }
+    m_atr[4 + hist_len] = tck;
+    m_atr_len = 5 + hist_len;
+
+    m_blk = 0;
+    m_presence_fails = 0;
+    return true;
+}
+
+static void ccid_time_extension(uint8_t mult) {
+    m_ext[0] = RDR_TO_PC_DATA_BLOCK;
+    memset(&m_ext[1], 0, 4);
+    m_ext[5] = 0;
+    m_ext[6] = m_cur_seq;
+    m_ext[7] = CCID_CMD_TIME_EXTENSION | CCID_ICC_ACTIVE;
+    m_ext[8] = mult ? mult : 1;
+    m_ext[9] = 0;
+    ccid_send(m_ext, sizeof(m_ext));
+}
+
+// Send one block, answer S(WTX) requests, return the card's block length (0 = error)
+static uint16_t frame_exchange(const uint8_t *tx, uint8_t tx_len, bool from_host) {
+    uint16_t timeout = m_fwt_ms;
+    memcpy(m_frame_tx, tx, tx_len);
+    for (;;) {
+        uint16_t rx_len = 0;
+        bsp_wdt_feed();
+        uint8_t st = pcd_14a_reader_raw_cmd(false, true, true, false, true, true, timeout,
+                                            tx_len * 8, m_frame_tx, m_frame_rx, &rx_len, sizeof(m_frame_rx) * 8);
+        if (st != STATUS_HF_TAG_OK || rx_len == 0) {
+            return 0;
+        }
+        if ((m_frame_rx[0] & 0xF7) == TCL_S_WTX && rx_len >= 2) {   // waiting time extension request
+            uint8_t wtxm = m_frame_rx[1] & 0x3F;
+            if (from_host) {
+                ccid_time_extension(wtxm);
+            }
+            m_frame_tx[0] = m_frame_rx[0];
+            m_frame_tx[1] = m_frame_rx[1];
+            tx_len = 2;
+            uint32_t t = (uint32_t)m_fwt_ms * (wtxm ? wtxm : 1);
+            timeout = t > 10000 ? 10000 : (uint16_t)t;
+            continue;
+        }
+        return rx_len;
+    }
+}
+
+// APDU exchange with chaining in both directions. Returns response length or -1.
+static int32_t card_transceive(const uint8_t *apdu, uint32_t apdu_len, uint8_t *resp, uint32_t resp_max) {
+    uint8_t block[DEF_FIFO_LENGTH];
+    uint32_t off = 0;
+    uint16_t rx_len = 0;
+
+    do {
+        uint32_t n = apdu_len - off;
+        bool last = n <= m_send_chunk;
+        if (!last) {
+            n = m_send_chunk;
+        }
+        block[0] = (last ? TCL_I_BLOCK : TCL_I_BLOCK_CHAINING) | m_blk;
+        memcpy(&block[1], apdu + off, n);
+        rx_len = frame_exchange(block, n + 1, true);
+        if (rx_len == 0) {
+            return -1;
+        }
+        off += n;
+        if (!last) {
+            if ((m_frame_rx[0] & 0xF6) != TCL_R_ACK) {
+                return -1;
+            }
+            m_blk ^= 1;
+        }
+    } while (off < apdu_len);
+
+    uint32_t out = 0;
+    for (;;) {
+        if ((m_frame_rx[0] & 0xE2) != TCL_I_BLOCK) {
+            return -1;
+        }
+        uint16_t inf = rx_len - 1;
+        if (out + inf > resp_max) {
+            return -1;
+        }
+        memcpy(resp + out, &m_frame_rx[1], inf);
+        out += inf;
+        m_blk = (m_frame_rx[0] & 1) ^ 1;
+        if (!(m_frame_rx[0] & 0x10)) {
+            return (int32_t)out;
+        }
+        block[0] = TCL_R_ACK | m_blk;            // next chained block please
+        rx_len = frame_exchange(block, 1, true);
+        if (rx_len == 0) {
+            return -1;
+        }
+    }
+}
+
+// T=CL presence check with R(NAK); the card answers R(ACK)
+static bool card_still_there(void) {
+    uint8_t block[1] = { TCL_R_NAK | m_blk };
+    uint16_t rx_len = frame_exchange(block, 1, false);
+    return rx_len >= 1 && (m_frame_rx[0] & 0xF6) == TCL_R_ACK;
+}
+
+/* ------------------------------------------------------------------------ */
+/* CCID messages                                                            */
+/* ------------------------------------------------------------------------ */
+
+static uint8_t icc_status(void) {
+    return m_active ? CCID_ICC_ACTIVE : (m_present ? CCID_ICC_INACTIVE : CCID_ICC_ABSENT);
+}
+
+static void reply(uint8_t type, uint8_t seq, uint8_t status, uint8_t error, uint8_t specific, uint32_t len) {
+    m_tx[0] = type;
+    m_tx[1] = len & 0xFF;
+    m_tx[2] = (len >> 8) & 0xFF;
+    m_tx[3] = (len >> 16) & 0xFF;
+    m_tx[4] = (len >> 24) & 0xFF;
+    m_tx[5] = 0;
+    m_tx[6] = seq;
+    m_tx[7] = status | icc_status();
+    m_tx[8] = error;
+    m_tx[9] = specific;
+    ccid_send(m_tx, CCID_HDR + len);
+}
+
+// Message type of the reply to a command (CCID 1.1, table 6.1-1)
+static uint8_t reply_type(uint8_t cmd) {
+    switch (cmd) {
+        case PC_TO_RDR_ICC_POWER_ON:
+        case PC_TO_RDR_XFR_BLOCK:
+        case PC_TO_RDR_SECURE:
+        case PC_TO_RDR_T0_APDU:
+            return RDR_TO_PC_DATA_BLOCK;
+        case PC_TO_RDR_SET_PARAMETERS:
+        case PC_TO_RDR_GET_PARAMETERS:
+        case PC_TO_RDR_RESET_PARAMETERS:
+            return RDR_TO_PC_PARAMETERS;
+        case PC_TO_RDR_ESCAPE:
+            return RDR_TO_PC_ESCAPE;
+        case PC_TO_RDR_SET_DATA_RATE:
+            return RDR_TO_PC_DATA_RATE;
+        default:
+            return RDR_TO_PC_SLOT_STATUS;
+    }
+}
+
+static bool reader_available(void) {
+    return !m_paused && settings_get_usb_ccid_enable() && get_device_mode() == DEVICE_MODE_READER;
+}
+
+static void handle_message(void) {
+    uint8_t type = m_rx[0];
+    uint32_t len = m_rx[1] | (m_rx[2] << 8) | (m_rx[3] << 16) | ((uint32_t)m_rx[4] << 24);
+    uint8_t slot = m_rx[5];
+    uint8_t seq = m_rx[6];
+    m_cur_seq = seq;
+
+    if (slot != 0) {
+        reply(reply_type(type), seq, CCID_CMD_FAILED, CCID_ERR_BAD_SLOT, 0, 0);
+        return;
+    }
+
+    switch (type) {
+        case PC_TO_RDR_ICC_POWER_ON:
+            if (m_active) {
+                card_deactivate();
+            }
+            if (!reader_available() || !card_activate()) {
+                set_present(false);
+                reply(RDR_TO_PC_DATA_BLOCK, seq, CCID_CMD_FAILED, CCID_ERR_ICC_MUTE, 0, 0);
+                break;
+            }
+            m_active = true;
+            set_present(true);
+            NRF_LOG_INFO("CCID: card powered");
+            memcpy(&m_tx[CCID_HDR], m_atr, m_atr_len);
+            reply(RDR_TO_PC_DATA_BLOCK, seq, CCID_CMD_OK, 0, 0, m_atr_len);
+            break;
+
+        case PC_TO_RDR_ICC_POWER_OFF:
+            card_deactivate();
+            reply(RDR_TO_PC_SLOT_STATUS, seq, CCID_CMD_OK, 0, 0, 0);
+            break;
+
+        case PC_TO_RDR_GET_SLOT_STATUS:
+        case PC_TO_RDR_ICC_CLOCK:
+        case PC_TO_RDR_ABORT:
+            reply(RDR_TO_PC_SLOT_STATUS, seq, CCID_CMD_OK, 0, 0, 0);
+            break;
+
+        case PC_TO_RDR_XFR_BLOCK: {
+            uint16_t level = m_rx[8] | (m_rx[9] << 8);
+            if (!m_active) {
+                reply(RDR_TO_PC_DATA_BLOCK, seq, CCID_CMD_FAILED, CCID_ERR_ICC_MUTE, 0, 0);
+                break;
+            }
+            if (level != 0 || len == 0) {   // no APDU chaining at CCID level
+                reply(RDR_TO_PC_DATA_BLOCK, seq, CCID_CMD_FAILED, CCID_ERR_BAD_LEVEL_PARAMETER, 0, 0);
+                break;
+            }
+            // Contactless cards behind the Chameleon's antenna answer slowly
+            // (30-100 ms per frame). Ask the host to wait before starting.
+            ccid_time_extension(0x10);
+            int32_t n = card_transceive(&m_rx[CCID_HDR], len, &m_tx[CCID_HDR], CCID_MAX_DATA);
+            if (n < 0) {
+                NRF_LOG_INFO("CCID: card lost");
+                m_active = false;
+                field_off();
+                set_present(false);
+                reply(RDR_TO_PC_DATA_BLOCK, seq, CCID_CMD_FAILED, CCID_ERR_ICC_MUTE, 0, 0);
+                break;
+            }
+            reply(RDR_TO_PC_DATA_BLOCK, seq, CCID_CMD_OK, 0, 0, (uint32_t)n);
+            break;
+        }
+
+        case PC_TO_RDR_SET_PARAMETERS:
+        case PC_TO_RDR_GET_PARAMETERS:
+        case PC_TO_RDR_RESET_PARAMETERS: {
+            // T=1 defaults; the contactless link does not use them
+            static const uint8_t t1[] = { 0x11, 0x10, 0x00, 0x45, 0x00, 0xFE, 0x00 };
+            memcpy(&m_tx[CCID_HDR], t1, sizeof(t1));
+            reply(RDR_TO_PC_PARAMETERS, seq, CCID_CMD_OK, 0, 0x01 /* T=1 */, sizeof(t1));
+            break;
+        }
+
+        default:
+            reply(reply_type(type), seq, CCID_CMD_FAILED, CCID_ERR_CMD_NOT_SUPPORTED, 0, 0);
+            break;
+    }
+}
+
+/* ------------------------------------------------------------------------ */
+/* Main loop                                                                */
+/* ------------------------------------------------------------------------ */
+
+static void on_configured(void) {
+    m_was_configured = true;
+    NRF_LOG_INFO("CCID: host configured device");
+    bsp_set_timer(m_poll_timer, POLL_INTERVAL_MS + 1);   // poll at once
+}
+
+// Follow the "USB CCID" setting (hw settings ccid / GUI): switch to reader mode
+// while enabled, give the device back to tag emulation when disabled.
+static void update_mode(void) {
+    if (!settings_get_usb_ccid_enable()) {
+        if (m_active) {
+            card_deactivate();
+        }
+        if (m_entered_reader) {
+            field_off();
+            if (get_device_mode() == DEVICE_MODE_READER) {
+                tag_mode_enter();
+            }
+            m_entered_reader = false;
+        }
+        set_present(false);
+        return;
+    }
+    if (!m_paused && !m_entered_reader && get_device_mode() != DEVICE_MODE_READER) {
+        reader_mode_enter();
+        m_entered_reader = true;
+        bsp_set_timer(m_poll_timer, POLL_INTERVAL_MS + 1);   // poll at once
+    }
+}
+
+static void on_unconfigured(void) {
+    m_was_configured = false;
+    NRF_LOG_INFO("CCID: host gone");
+    m_active = false;
+    m_present = false;
+    if (m_entered_reader && get_device_mode() == DEVICE_MODE_READER) {
+        field_off();
+        tag_mode_enter();
+    }
+    m_entered_reader = false;
+    m_paused = false;
+}
+
+static void poll_card(void) {
+    if (!reader_available()) {
+        m_active = false;
+        set_present(false);
+        return;
+    }
+    if (m_cmd_recent) {
+        if (NO_TIMEOUT_1MS(m_cmd_timer, CMD_QUIET_MS)) {
+            return;     // CLI or bridge is using the reader
+        }
+        m_cmd_recent = false;
+    }
+    if (m_active) {
+        if (!NO_TIMEOUT_1MS(m_poll_timer, PRESENCE_INTERVAL_MS)) {
+            bsp_set_timer(m_poll_timer, 0);
+            if (card_still_there()) {
+                m_presence_fails = 0;
+            } else if (++m_presence_fails >= 2) {
+                NRF_LOG_INFO("CCID: card removed");
+                m_active = false;
+                field_off();
+                set_present(false);
+            }
+        }
+        return;
+    }
+    if (is_usb_working()) {
+        return;     // a CLI/app has the serial port open: leave the reader to it
+    }
+    if (!NO_TIMEOUT_1MS(m_poll_timer, m_present ? POLL_PRESENT_MS : POLL_INTERVAL_MS)) {
+        bsp_set_timer(m_poll_timer, 0);
+        bool found = scan_card();
+        field_off();
+        set_present(found);
+    }
+}
+
+static bool m_appended;     // CCID interface is part of the USB configuration
+
+void usb_ccid_init(void) {
+    // The interface is only offered when the setting is on, so the USB device
+    // stays exactly as before for everybody else. Enabling it therefore takes
+    // effect at the next USB connection; disabling it takes effect at once.
+    if (!settings_get_usb_ccid_enable()) {
+        return;
+    }
+    ret_code_t ret = app_usbd_class_append(&m_app_ccid.base);
+    APP_ERROR_CHECK(ret);
+    m_appended = true;
+}
+
+static void usb_ccid_process_configured(void);
+
+void usb_ccid_process(void) {
+    if (!m_appended) {
+        return;
+    }
+    if (m_poll_timer == NULL) {
+        m_poll_timer = bsp_obtain_timer(0);
+        m_cmd_timer = bsp_obtain_timer(0);
+        m_wait_timer = bsp_obtain_timer(0);
+        m_field_timer = bsp_obtain_timer(0);
+    }
+    bool configured = app_usbd_core_state_get() == APP_USBD_STATE_Configured;
+    if (!configured) {
+        if (m_was_configured) {
+            on_unconfigured();
+        }
+        return;
+    }
+    ccid_arm_out();                     // be ready for host messages at once
+    m_pump_usb = true;
+    usb_ccid_process_configured();
+    m_pump_usb = false;
+}
+
+static void usb_ccid_process_configured(void) {
+    if (!m_was_configured) {
+        on_configured();
+        return;                         // answer messages first, poll later
+    }
+    if (!m_msg_ready) {
+        update_mode();
+    }
+    if (m_msg_ready) {
+        if (m_in_busy) {
+            // A new command while our last reply is still unread: the host has
+            // given up on it. Drop it, or the host would read it as the answer
+            // to this command (sequence mismatch).
+            nrf_drv_usbd_ep_abort(CCID_EPIN);
+            m_in_busy = false;
+        }
+        handle_message();
+        m_rx_len = 0;
+        m_msg_ready = false;
+        ccid_arm_out();
+        return;
+    }
+    if (m_notify_pending) {
+        ccid_notify_send();
+    }
+    poll_card();
+    ccid_arm_out();
+}
+
+void usb_ccid_note_reader_command(uint16_t cmd) {
+    if (cmd < 2000 || cmd >= 4000) {
+        return;         // not a reader command
+    }
+    if (m_poll_timer == NULL) {
+        return;
+    }
+    m_active = false;   // the CLI will change the RF state; the host has to power on again
+    m_cmd_recent = true;
+    bsp_set_timer(m_cmd_timer, 0);
+}
+
+void usb_ccid_mode_changed_by_host(bool reader_mode) {
+    m_paused = !reader_mode;
+    if (!reader_mode) {
+        m_active = false;
+        m_entered_reader = false;
+    }
+}
+
+#else   // Chameleon Lite has no reader
+
+void usb_ccid_init(void) {}
+void usb_ccid_process(void) {}
+void usb_ccid_note_reader_command(uint16_t cmd) { (void)cmd; }
+void usb_ccid_mode_changed_by_host(bool reader_mode) { (void)reader_mode; }
+
+#endif

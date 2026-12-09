@@ -37,6 +37,7 @@ NRF_LOG_MODULE_REGISTER();
 #include "hex_utils.h"
 #include "rfid_main.h"
 #include "syssleep.h"
+#include "usb_ccid.h"
 #include "tag_emulation.h"
 #include "usb_main.h"
 #include "rgb_marquee.h"
@@ -1192,6 +1193,8 @@ int main(void) {
         while (NRF_LOG_PROCESS());
         // USB event process
         while (app_usbd_event_queue_process());
+        // USB CCID reader (card polling and PC/SC messages)
+        usb_ccid_process();
         // WDT refresh
         bsp_wdt_feed();
         // No task to process, system sleep enter.

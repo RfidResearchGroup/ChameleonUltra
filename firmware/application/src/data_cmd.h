@@ -51,6 +51,8 @@
 #define DATA_CMD_GET_LONG_PRESS_THRESHOLD       (1041)
 #define DATA_CMD_SET_LONG_PRESS_THRESHOLD       (1042)
 #define DATA_CMD_GET_BATTERY_INFO_EX            (1043)
+#define DATA_CMD_GET_USB_CCID_ENABLE            (1044)  /* USB smart card reader (CCID) on/off */
+#define DATA_CMD_SET_USB_CCID_ENABLE            (1045)
 
 //
 // ******************************************************************
