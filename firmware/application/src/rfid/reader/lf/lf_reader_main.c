@@ -37,9 +37,12 @@ uint8_t scan_em410x(uint8_t *uid) {
 
 /**
  * Search HID Prox tag
+ * @param data 20 bytes, the slot layout in hidprox.h
+ * @param any_format if true, also return a card that no format matches, as format 0. If false, return only a card
+ *                   that a format matches (format_hint's format, if format_hint is not 0).
  */
-uint8_t scan_hidprox(uint8_t *data, uint8_t format_hint) {
-    if (hidprox_read(data, format_hint, g_timeout_readem_ms)) {
+uint8_t scan_hidprox(uint8_t *data, uint8_t format_hint, bool any_format) {
+    if (hidprox_read(data, format_hint, any_format, g_timeout_readem_ms)) {
         return STATUS_LF_TAG_OK;
     }
     return STATUS_LF_TAG_NO_FOUND;
@@ -176,21 +179,11 @@ uint8_t write_em410x_electra_to_t55xx(uint8_t *uid, uint8_t *new_passwd, uint8_t
 }
 
 /**
- * Write hidprox card data to t55xx
+ * Write a HID Prox payload to t55xx
  */
-uint8_t write_hidprox_to_t55xx(uint8_t format, uint32_t fc, uint64_t cn, uint32_t il, uint32_t oem, uint8_t *new_passwd, uint8_t *old_passwds, uint8_t old_passwd_count) {
-    wiegand_card_t card = {
-        .format = format,
-        .card_number = cn,
-        .facility_code = fc,
-        .issue_level = il,
-        .oem = oem,
-    };
+uint8_t write_hidprox_to_t55xx(uint64_t raw, uint8_t *new_passwd, uint8_t *old_passwds, uint8_t old_passwd_count) {
     uint32_t blks[7] = {0x00};
-    uint8_t blk_count = hidprox_t55xx_writer(&card, blks);
-    if (blk_count == 0) {
-        return STATUS_PAR_ERR;
-    }
+    uint8_t blk_count = hidprox_t55xx_writer(raw, blks);
     return write_t55xx(blks, blk_count, new_passwd, old_passwds, old_passwd_count);
 }
 

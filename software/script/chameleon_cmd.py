@@ -13,6 +13,20 @@ CURRENT_VERSION_SETTINGS = 7
 new_key = b"\x20\x20\x66\x66"
 old_keys = [b"\x51\x24\x36\x48", b"\x19\x92\x04\x27"]
 
+# The payload's length in bits: the Manchester-decoded bits after the preamble of HID Prox's 96-bit frame
+HIDPROX_RAW_BITS = 44
+
+
+def parse_hidprox_raw(data: bytes):
+    """
+    Parse the reply of HIDPROX_SCAN_RAW or HIDPROX_GET_EMU_RAW: the fields (13 bytes), the bit count, the payload.
+
+    :return: (format, fc, cn, il, oem, bits, raw)
+    """
+    format, fc, cn1, cn2, il, oem, bits = struct.unpack(">BIBIBHB", data[:14])
+    raw = int.from_bytes(data[14 : 14 + (bits + 7) // 8], "big")
+    return (format, fc, (cn1 << 32) | cn2, il, oem, bits, raw)
+
 
 class ChameleonCMD:
     """
@@ -784,6 +798,38 @@ class ChameleonCMD:
         return resp
 
     @expect_response(Status.LF_TAG_OK)
+    def hidprox_scan_raw(self, format: int):
+        """
+        Read a HID Prox card's raw payload and the fields it decodes to.
+
+        :param format: the format to decode the payload under, or 0 for the first format that matches the payload.
+        :return: (format, fc, cn, il, oem, bits, raw). format is 0 if no format matches the payload.
+        """
+        resp = self.device.send_cmd_sync(
+            Command.HIDPROX_SCAN_RAW, struct.pack("!B", format)
+        )
+        if resp.status == Status.LF_TAG_OK:
+            resp.parsed = parse_hidprox_raw(resp.data)
+        return resp
+
+    @expect_response(Status.LF_TAG_OK)
+    def hidprox_raw_write_to_t55xx(self, raw: int):
+        """
+        Write a HID Prox raw payload into T55XX.
+
+        :param raw: the 44-bit payload
+        :return:
+        """
+        data = struct.pack(
+            f"!B6s4s{4 * len(old_keys)}s",
+            HIDPROX_RAW_BITS,
+            raw.to_bytes(6, "big"),
+            new_key,
+            b"".join(old_keys),
+        )
+        return self.device.send_cmd_sync(Command.HIDPROX_RAW_WRITE_TO_T55XX, data)
+
+    @expect_response(Status.LF_TAG_OK)
     def hidprox_write_to_t55xx(self, id_bytes: bytes):
         """
         Write HID Prox card number into T55XX.
@@ -1184,6 +1230,30 @@ class ChameleonCMD:
         resp = self.device.send_cmd_sync(Command.HIDPROX_GET_EMU_ID)
         if resp.status == Status.SUCCESS:
             resp.parsed = struct.unpack(">BIBIBH", resp.data[:13])
+        return resp
+
+    @expect_response(Status.SUCCESS)
+    def hidprox_set_emu_raw(self, raw: int, format: int = 0):
+        """
+        Set the HID Prox payload that the slot emulates.
+
+        :param raw: the 44-bit payload
+        :param format: the format to display the card in, or 0 for the first format that matches.
+        :return:
+        """
+        data = struct.pack("!BB6s", format, HIDPROX_RAW_BITS, raw.to_bytes(6, "big"))
+        return self.device.send_cmd_sync(Command.HIDPROX_SET_EMU_RAW, data)
+
+    @expect_response(Status.SUCCESS)
+    def hidprox_get_emu_raw(self):
+        """
+        Get the HID Prox payload that the slot emulates, and the fields it decodes to.
+
+        :return: (format, fc, cn, il, oem, bits, raw). bits is 0 if the slot holds no payload.
+        """
+        resp = self.device.send_cmd_sync(Command.HIDPROX_GET_EMU_RAW)
+        if resp.status == Status.SUCCESS:
+            resp.parsed = parse_hidprox_raw(resp.data)
         return resp
 
     @expect_response(Status.SUCCESS)
