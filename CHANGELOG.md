@@ -3,6 +3,8 @@ All notable changes to this project will be documented in this file.
 This project uses the changelog in accordance with [keepchangelog](http://keepachangelog.com/). Please use this to write notable changes, which is not the same as git commit log...
 
 ## [unreleased][unreleased]
+ - Added an optional USB smart card reader (CCID) interface for the Ultra: with `hw settings ccid -e` the Chameleon works as a PC/SC reader for ISO14443-4A (T=CL) smart cards while connected to a computer, e.g. for the German eID with AusweisApp or EMV cards. Off by default; new commands `GET_USB_CCID_ENABLE` (1044) and `SET_USB_CCID_ENABLE` (1045) (@mumi)
+ - USB CCID reader: added PC/SC part 3 pseudo-APDUs, `FF CA` (UID, historical bytes) for all cards and MIFARE Classic / Ultralight storage card access (`FF 82` load key, `FF 86` authenticate, `FF B0` read, `FF D6` write) with the standard storage card ATR (@mumi)
  - Fix reset when BLE bonds are deleted while connected (@mfcarroll)
  - Fixed ISO14443-4 (T=CL) tag emulation silently truncating any received command of 32+ bytes (e.g. an EMV GPO with a full PDOL): `nfc_tag_14a_unwrap_frame` returned the data-bit count as `uint8_t`, wrapping it mod 256 (@whitewhidow)
 
