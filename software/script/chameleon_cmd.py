@@ -2043,6 +2043,23 @@ class ChameleonCMD:
         return self.device.send_cmd_sync(Command.SET_BLE_PAIRING_ENABLE, data)
 
     @expect_response(Status.SUCCESS)
+    def get_usb_ccid_enable(self):
+        """
+        Is the USB smart card reader (CCID) enabled?
+
+        :return: True if the Chameleon acts as a PC/SC reader while connected to a computer
+        """
+        resp = self.device.send_cmd_sync(Command.GET_USB_CCID_ENABLE)
+        if resp.status == Status.SUCCESS:
+            (resp.parsed,) = struct.unpack("!?", resp.data)
+        return resp
+
+    @expect_response(Status.SUCCESS)
+    def set_usb_ccid_enable(self, enabled: bool):
+        data = struct.pack("!B", enabled)
+        return self.device.send_cmd_sync(Command.SET_USB_CCID_ENABLE, data)
+
+    @expect_response(Status.SUCCESS)
     def mf1_get_field_off_do_reset(self):
         resp = self.device.send_cmd_sync(Command.MF1_GET_FIELD_OFF_DO_RESET)
         if resp.status == Status.SUCCESS:

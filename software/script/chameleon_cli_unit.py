@@ -7747,6 +7747,49 @@ class HWBlePair(DeviceRequiredUnit):
             print(color_string((CY, "Do not forget to store your settings in flash!")))
 
 
+@hw_settings.command("ccid")
+class HWSettingsUsbCcid(DeviceRequiredUnit):
+    def args_parser(self) -> ArgumentParserNoExit:
+        parser = ArgumentParserNoExit()
+        parser.description = (
+            "Show or configure the USB smart card reader (CCID). When enabled, the "
+            "Chameleon switches to reader mode while connected to a computer and "
+            "works as a PC/SC reader for ISO14443-4A (T=CL) smart cards, e.g. ID or EMV "
+            "cards. Off by default; enabling takes effect at the next USB connection."
+        )
+        set_group = parser.add_mutually_exclusive_group()
+        set_group.add_argument(
+            "-e", "--enable", action="store_true", help="Enable the USB CCID reader"
+        )
+        set_group.add_argument(
+            "-d", "--disable", action="store_true", help="Disable the USB CCID reader"
+        )
+        return parser
+
+    def on_exec(self, args: argparse.Namespace):
+        is_enabled = self.cmd.get_usb_ccid_enable()
+        enabled_str = color_string((CG, "Enabled"))
+        disabled_str = color_string((CR, "Disabled"))
+
+        if not args.enable and not args.disable:
+            print(f" - USB CCID reader: {enabled_str if is_enabled else disabled_str}")
+        elif args.enable:
+            if is_enabled:
+                print(color_string((CY, "USB CCID reader is already enabled.")))
+                return
+            self.cmd.set_usb_ccid_enable(True)
+            print(f" - Successfully change USB CCID reader to {enabled_str}.")
+            print(color_string((CY, "Do not forget to store your settings in flash!")))
+            print(color_string((CY, "Reconnect the USB cable afterwards to activate the reader.")))
+        elif args.disable:
+            if not is_enabled:
+                print(color_string((CY, "USB CCID reader is already disabled.")))
+                return
+            self.cmd.set_usb_ccid_enable(False)
+            print(f" - Successfully change USB CCID reader to {disabled_str}.")
+            print(color_string((CY, "Do not forget to store your settings in flash!")))
+
+
 @hw_settings.command("longpressthreshold")
 class HWSettingsLongPressThreshold(DeviceRequiredUnit):
     def args_parser(self) -> ArgumentParserNoExit:
