@@ -427,7 +427,7 @@ static bool scan_card(void) {
     }
     pcd_14a_reader_antenna_on();
     m_field_was_on = true;
-    delay_pumping(5);
+    delay_pumping(10);                      // larger chips (e.g. EMV cards) need time to power up
     if (pcd_14a_reader_scan_auto(&m_tag) != STATUS_HF_TAG_OK) {
         return false;
     }
