@@ -9,9 +9,10 @@
  *
  * Off by default, enabled with the "USB CCID" setting (hw settings ccid).
  * When enabled and a USB host has configured the device, the Chameleon switches
- * to reader mode and offers an ISO14443-4A (T=CL) contactless reader to the
- * host's PC/SC stack, next to the existing CDC serial port. Unplugging, or only
- * charging, restores tag emulation as before.
+ * to reader mode and offers a contactless reader to the host's PC/SC stack,
+ * next to the existing CDC serial port: ISO14443-4A (T=CL) smart cards such
+ * as ID or EMV cards, and MIFARE Classic / Ultralight memory cards through
+ * PC/SC part 3 pseudo-APDUs. Unplugging, or only charging, restores tag emulation as before.
  */
 
 // Append the CCID class to app_usbd. Call after app_usbd_init().

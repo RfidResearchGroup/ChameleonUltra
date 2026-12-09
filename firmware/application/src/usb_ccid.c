@@ -181,14 +181,24 @@ static volatile bool m_notify_pending;
 static bool m_was_configured;
 static bool m_entered_reader;            // we switched to reader mode, so we switch back
 static bool m_paused;                    // host selected emulator mode over CDC
-static bool m_present;                   // ISO14443-4 card in the field
+static bool m_present;                   // supported card in the field
 static bool m_active;                    // card powered (selected + RATS) for the host
 
 static autotimer *m_poll_timer;
 static autotimer *m_cmd_timer;           // time since last reader command over CDC/BLE
 static bool m_cmd_recent;
 
+typedef enum {
+    CARD_NONE,
+    CARD_ISO14443_4,            // ISO14443-4 (T=CL) smart card, APDUs go to the card
+    CARD_MIFARE_CLASSIC,        // storage cards: the reader answers PC/SC
+    CARD_MIFARE_ULTRALIGHT,     // pseudo-APDUs (PC/SC part 3) itself
+} card_kind_t;
+
 static picc_14a_tag_t m_tag;
+static card_kind_t m_kind;
+static uint8_t m_hist_idx;               // historical bytes in m_tag.ats (ISO14443-4)
+static uint8_t m_hist_len;
 static uint8_t m_atr[32];
 static uint8_t m_atr_len;
 static uint8_t m_blk;                    // T=CL block number of our next I-block
@@ -395,6 +405,19 @@ static void field_off(void) {
     m_field_was_on = false;
 }
 
+static card_kind_t classify_card(const picc_14a_tag_t *tag) {
+    if ((tag->sak & 0x20) && tag->ats_len >= 1) {
+        return CARD_ISO14443_4;
+    }
+    if (tag->sak & 0x08) {
+        return CARD_MIFARE_CLASSIC;
+    }
+    if (tag->sak == 0x00) {
+        return CARD_MIFARE_ULTRALIGHT;
+    }
+    return CARD_NONE;
+}
+
 static bool scan_card(void) {
     // The card only resets if the field was really off for a few ms. Polling
     // switches the field off right before the host's IccPowerOn may arrive.
@@ -408,11 +431,13 @@ static bool scan_card(void) {
     if (pcd_14a_reader_scan_auto(&m_tag) != STATUS_HF_TAG_OK) {
         return false;
     }
-    return (m_tag.sak & 0x20) && m_tag.ats_len >= 1;
+    m_kind = classify_card(&m_tag);
+    return m_kind != CARD_NONE;
 }
 
 static void card_deactivate(void) {
-    if (m_active) {
+    pcd_14a_reader_mf1_unauth();
+    if (m_active && m_kind == CARD_ISO14443_4) {
         m_frame_tx[0] = TCL_S_DESELECT;
         uint16_t rx_len = 0;
         pcd_14a_reader_raw_cmd(false, true, true, false, true, true, 50, 8, m_frame_tx, m_frame_rx, &rx_len, sizeof(m_frame_rx) * 8);
@@ -421,11 +446,20 @@ static void card_deactivate(void) {
     field_off();
 }
 
+static void storage_card_reset_state(void);
+static void build_storage_card_atr(void);
+
 static bool card_activate(void) {
     static const uint16_t fsc_table[] = { 16, 24, 32, 40, 48, 64, 96, 128, 256 };
     if (!scan_card()) {
         field_off();
         return false;
+    }
+    m_presence_fails = 0;
+    if (m_kind != CARD_ISO14443_4) {
+        storage_card_reset_state();
+        build_storage_card_atr();
+        return true;
     }
     // Parse ATS: TL T0 [TA] [TB] [TC] historical bytes
     const uint8_t *ats = m_tag.ats;
@@ -465,6 +499,8 @@ static bool card_activate(void) {
     if (hist_len > 15) {
         hist_len = 15;
     }
+    m_hist_idx = idx;
+    m_hist_len = hist_len;
     m_atr[0] = 0x3B;
     m_atr[1] = 0x80 | hist_len;
     m_atr[2] = 0x80;
@@ -478,7 +514,6 @@ static bool card_activate(void) {
     m_atr_len = 5 + hist_len;
 
     m_blk = 0;
-    m_presence_fails = 0;
     return true;
 }
 
@@ -571,11 +606,308 @@ static int32_t card_transceive(const uint8_t *apdu, uint32_t apdu_len, uint8_t *
     }
 }
 
+static bool storage_card_still_there(void);
+
 // T=CL presence check with R(NAK); the card answers R(ACK)
 static bool card_still_there(void) {
+    if (m_kind != CARD_ISO14443_4) {
+        return storage_card_still_there();
+    }
     uint8_t block[1] = { TCL_R_NAK | m_blk };
     uint16_t rx_len = frame_exchange(block, 1, false);
     return rx_len >= 1 && (m_frame_rx[0] & 0xF6) == TCL_R_ACK;
+}
+
+/* ------------------------------------------------------------------------ */
+/* PC/SC part 3: UID and storage cards                                      */
+/* ------------------------------------------------------------------------ */
+
+// Pseudo-APDUs with CLA FF are answered by the reader (PC/SC part 3, 3.2.2):
+// GET DATA (UID / historical bytes) for all cards, and LOAD KEYS, GENERAL
+// AUTHENTICATE, READ BINARY, UPDATE BINARY for MIFARE Classic and Ultralight.
+#define PCSC_CLA                        0xFF
+#define PCSC_INS_GET_DATA               0xCA
+#define PCSC_INS_LOAD_KEYS              0x82
+#define PCSC_INS_GENERAL_AUTHENTICATE   0x86
+#define PCSC_INS_AUTHENTICATE_OBSOLETE  0x88
+#define PCSC_INS_READ_BINARY            0xB0
+#define PCSC_INS_UPDATE_BINARY          0xD6
+
+#define PCSC_KEY_TYPE_A                 0x60
+#define PCSC_KEY_TYPE_B                 0x61
+#define PCSC_KEY_SLOTS                  2
+
+#define SW_OK                           0x9000
+#define SW_WARNING_FAILED               0x6300  // operation failed
+#define SW_WRONG_LENGTH                 0x6700
+#define SW_INCOMPATIBLE                 0x6981  // command incompatible with the card
+#define SW_SECURITY_NOT_SATISFIED       0x6982  // block not authenticated
+#define SW_NOT_ALLOWED                  0x6986  // key not loaded
+#define SW_FUNC_NOT_SUPPORTED           0x6A81
+#define SW_WRONG_P1P2                   0x6B00
+#define SW_WRONG_LE                     0x6C00  // | correct length
+#define SW_INS_NOT_SUPPORTED            0x6D00
+#define SW_CLA_NOT_SUPPORTED            0x6E00
+
+#define MF_BLOCK_SIZE                   16
+#define MF_UL_PAGE_SIZE                 4
+
+static uint8_t m_keys[PCSC_KEY_SLOTS][6];
+static bool m_key_loaded[PCSC_KEY_SLOTS];
+static bool m_mf_authenticated;
+static uint8_t m_mf_auth_sector;
+static bool m_mf_reselect;               // card left the selected state, select again
+
+static int32_t sw_append(uint8_t *out, uint32_t n, uint16_t sw) {
+    out[n] = sw >> 8;
+    out[n + 1] = sw & 0xFF;
+    return (int32_t)n + 2;
+}
+
+static void storage_card_reset_state(void) {
+    m_mf_authenticated = false;
+    m_mf_reselect = false;
+}
+
+// ATR for storage cards (PC/SC part 3, 3.1.3.2.3.2), card names from the
+// PC/SC part 3 supplemental document
+static void build_storage_card_atr(void) {
+    static const uint8_t prefix[] = {
+        0x3B, 0x8F, 0x80, 0x01, 0x80, 0x4F, 0x0C, 0xA0, 0x00, 0x00, 0x03, 0x06,
+    };
+    uint16_t name = 0x0003;                 // MIFARE Ultralight (also NTAG)
+    if (m_kind == CARD_MIFARE_CLASSIC) {
+        if (m_tag.sak == 0x09) {
+            name = 0x0026;                  // MIFARE Mini
+        } else if (m_tag.sak & 0x10) {
+            name = 0x0002;                  // MIFARE Classic 4K
+        } else {
+            name = 0x0001;                  // MIFARE Classic 1K
+        }
+    }
+    memcpy(m_atr, prefix, sizeof(prefix));
+    m_atr[12] = 0x03;                       // standard: ISO14443-A, part 3
+    m_atr[13] = name >> 8;
+    m_atr[14] = name & 0xFF;
+    memset(&m_atr[15], 0, 4);               // RFU
+    uint8_t tck = 0;
+    for (uint8_t i = 1; i < 19; i++) {
+        tck ^= m_atr[i];
+    }
+    m_atr[19] = tck;
+    m_atr_len = 20;
+}
+
+// Bring the card back to the selected (unauthenticated) state: HALT + WUPA,
+// or a field reset if that does not work. Fails if the card is gone.
+static bool storage_card_reselect(void) {
+    uint8_t uid[sizeof(m_tag.uid)];
+    uint8_t uid_len = m_tag.uid_len;
+    memcpy(uid, m_tag.uid, sizeof(uid));
+
+    pcd_14a_reader_mf1_unauth();
+    m_mf_authenticated = false;
+    pcd_14a_reader_halt_tag();
+    if (pcd_14a_reader_fast_select(&m_tag) != STATUS_HF_TAG_OK) {
+        if (!scan_card() || m_tag.uid_len != uid_len || memcmp(m_tag.uid, uid, uid_len) != 0) {
+            return false;
+        }
+    }
+    m_mf_reselect = false;
+    return true;
+}
+
+// Presence check while the host holds the card. An authenticated MIFARE
+// Classic card is not touched: selecting it again would end the session.
+static bool storage_card_still_there(void) {
+    if (m_mf_authenticated) {
+        return true;
+    }
+    return storage_card_reselect();
+}
+
+static uint8_t mf_sector_of_block(uint8_t block) {
+    return block < 128 ? block / 4 : 32 + (block - 128) / 16;
+}
+
+static int32_t storage_card_authenticate(uint8_t *out, uint8_t block, uint8_t key_type, uint8_t key_slot) {
+    if (m_kind != CARD_MIFARE_CLASSIC) {
+        return sw_append(out, 0, SW_INCOMPATIBLE);
+    }
+    if (key_slot >= PCSC_KEY_SLOTS || !m_key_loaded[key_slot]) {
+        return sw_append(out, 0, SW_NOT_ALLOWED);
+    }
+    if (key_type == 0x0A) {                 // some applications use 0x0A/0x0B
+        key_type = PCSC_KEY_TYPE_A;
+    } else if (key_type == 0x0B) {
+        key_type = PCSC_KEY_TYPE_B;
+    }
+    if (key_type != PCSC_KEY_TYPE_A && key_type != PCSC_KEY_TYPE_B) {
+        return sw_append(out, 0, SW_WRONG_P1P2);
+    }
+    if ((m_mf_authenticated || m_mf_reselect) && !storage_card_reselect()) {
+        return -1;
+    }
+    if (pcd_14a_reader_mf1_auth(&m_tag, key_type, block, m_keys[key_slot]) != STATUS_HF_TAG_OK) {
+        m_mf_authenticated = false;
+        m_mf_reselect = true;               // a failed authentication halts the card
+        return sw_append(out, 0, SW_WARNING_FAILED);
+    }
+    m_mf_authenticated = true;
+    m_mf_auth_sector = mf_sector_of_block(block);
+    return sw_append(out, 0, SW_OK);
+}
+
+static int32_t storage_card_read(uint8_t *out, uint8_t block, uint16_t le) {
+    if (le == 0 || le == 256) {
+        le = MF_BLOCK_SIZE;
+    }
+    if (le > MF_BLOCK_SIZE) {
+        return sw_append(out, 0, SW_WRONG_LE | MF_BLOCK_SIZE);
+    }
+    if (m_kind == CARD_MIFARE_CLASSIC) {
+        if (!m_mf_authenticated || m_mf_auth_sector != mf_sector_of_block(block)) {
+            return sw_append(out, 0, SW_SECURITY_NOT_SATISFIED);
+        }
+    } else if (m_mf_reselect && !storage_card_reselect()) {
+        return -1;
+    }
+    // MIFARE Classic: one block; Ultralight: four pages starting at "block"
+    if (pcd_14a_reader_mf1_read(block, out) != STATUS_HF_TAG_OK) {
+        m_mf_authenticated = false;
+        m_mf_reselect = true;
+        return sw_append(out, 0, SW_WARNING_FAILED);
+    }
+    return sw_append(out, le, SW_OK);
+}
+
+static int32_t storage_card_write(uint8_t *out, uint8_t block, const uint8_t *data, uint8_t lc) {
+    if (m_kind == CARD_MIFARE_CLASSIC) {
+        if (lc != MF_BLOCK_SIZE) {
+            return sw_append(out, 0, SW_WRONG_LENGTH);
+        }
+        if (!m_mf_authenticated || m_mf_auth_sector != mf_sector_of_block(block)) {
+            return sw_append(out, 0, SW_SECURITY_NOT_SATISFIED);
+        }
+        if (pcd_14a_reader_mf1_write(block, (uint8_t *)data) != STATUS_HF_TAG_OK) {
+            m_mf_authenticated = false;
+            m_mf_reselect = true;
+            return sw_append(out, 0, SW_WARNING_FAILED);
+        }
+        return sw_append(out, 0, SW_OK);
+    }
+    // Ultralight: one page, or four pages for a full 16-byte block
+    if (lc != MF_UL_PAGE_SIZE && lc != MF_BLOCK_SIZE) {
+        return sw_append(out, 0, SW_WRONG_LENGTH);
+    }
+    if (m_mf_reselect && !storage_card_reselect()) {
+        return -1;
+    }
+    for (uint8_t i = 0; i < lc / MF_UL_PAGE_SIZE; i++) {
+        uint8_t page[MF_UL_PAGE_SIZE];
+        memcpy(page, &data[i * MF_UL_PAGE_SIZE], MF_UL_PAGE_SIZE);
+        if (pcd_14a_reader_mf0_ult_write_page(block + i, page) != STATUS_HF_TAG_OK) {
+            m_mf_reselect = true;
+            return sw_append(out, 0, SW_WARNING_FAILED);
+        }
+    }
+    return sw_append(out, 0, SW_OK);
+}
+
+static int32_t pcsc_get_data(uint8_t *out, uint8_t p1, uint8_t p2, uint16_t le) {
+    const uint8_t *data;
+    uint8_t n;
+    if (p2 != 0x00) {
+        return sw_append(out, 0, SW_WRONG_P1P2);
+    }
+    if (p1 == 0x00) {                       // UID
+        data = m_tag.uid;
+        n = m_tag.uid_len;
+    } else if (p1 == 0x01 && m_kind == CARD_ISO14443_4) {   // ATS historical bytes
+        data = &m_tag.ats[m_hist_idx];
+        n = m_hist_len;
+    } else {
+        return sw_append(out, 0, SW_FUNC_NOT_SUPPORTED);
+    }
+    if (le != 0 && le != 256 && le < n) {
+        return sw_append(out, 0, SW_WRONG_LE | n);
+    }
+    memcpy(out, data, n);
+    return sw_append(out, n, SW_OK);
+}
+
+// Handle an APDU with CLA FF. Returns the response length, or -1 if the card is gone.
+static int32_t pcsc_pseudo_apdu(const uint8_t *apdu, uint32_t len, uint8_t *out) {
+    uint8_t ins = apdu[1];
+    uint8_t p1 = apdu[2];
+    uint8_t p2 = apdu[3];
+
+    // Obsolete AUTHENTICATE: FF 88 00 block key_type key_slot (no Lc)
+    if (ins == PCSC_INS_AUTHENTICATE_OBSOLETE) {
+        if (len != 6) {
+            return sw_append(out, 0, SW_WRONG_LENGTH);
+        }
+        return storage_card_authenticate(out, p2, apdu[4], apdu[5]);
+    }
+
+    // Short APDU: header [Lc data] [Le]
+    uint8_t lc = 0;
+    const uint8_t *data = NULL;
+    uint16_t le = 0;
+    if (len == 5) {
+        le = apdu[4] ? apdu[4] : 256;
+    } else if (len > 5) {
+        lc = apdu[4];
+        data = &apdu[5];
+        if (len == 6u + lc) {
+            le = apdu[5 + lc] ? apdu[5 + lc] : 256;
+        } else if (len != 5u + lc) {
+            return sw_append(out, 0, SW_WRONG_LENGTH);
+        }
+    }
+
+    switch (ins) {
+        case PCSC_INS_GET_DATA:
+            return pcsc_get_data(out, p1, p2, le);
+
+        case PCSC_INS_LOAD_KEYS:            // keys are kept in RAM only
+            if (lc != 6) {
+                return sw_append(out, 0, SW_WRONG_LENGTH);
+            }
+            if (p2 >= PCSC_KEY_SLOTS) {
+                return sw_append(out, 0, SW_WRONG_P1P2);
+            }
+            memcpy(m_keys[p2], data, 6);
+            m_key_loaded[p2] = true;
+            return sw_append(out, 0, SW_OK);
+
+        case PCSC_INS_GENERAL_AUTHENTICATE: // data: 01 00 block key_type key_slot
+            if (lc != 5 || data[0] != 0x01 || data[1] != 0x00) {
+                return sw_append(out, 0, SW_WRONG_LENGTH);
+            }
+            return storage_card_authenticate(out, data[2], data[3], data[4]);
+
+        case PCSC_INS_READ_BINARY:
+            if (m_kind == CARD_ISO14443_4) {
+                return sw_append(out, 0, SW_INCOMPATIBLE);
+            }
+            if (p1 != 0x00) {
+                return sw_append(out, 0, SW_WRONG_P1P2);
+            }
+            return storage_card_read(out, p2, le);
+
+        case PCSC_INS_UPDATE_BINARY:
+            if (m_kind == CARD_ISO14443_4) {
+                return sw_append(out, 0, SW_INCOMPATIBLE);
+            }
+            if (p1 != 0x00 || data == NULL) {
+                return sw_append(out, 0, data == NULL ? SW_WRONG_LENGTH : SW_WRONG_P1P2);
+            }
+            return storage_card_write(out, p2, data, lc);
+
+        default:
+            return sw_append(out, 0, SW_INS_NOT_SUPPORTED);
+    }
 }
 
 /* ------------------------------------------------------------------------ */
@@ -675,10 +1007,19 @@ static void handle_message(void) {
                 reply(RDR_TO_PC_DATA_BLOCK, seq, CCID_CMD_FAILED, CCID_ERR_BAD_LEVEL_PARAMETER, 0, 0);
                 break;
             }
-            // Contactless cards behind the Chameleon's antenna answer slowly
-            // (30-100 ms per frame). Ask the host to wait before starting.
-            ccid_time_extension(0x10);
-            int32_t n = card_transceive(&m_rx[CCID_HDR], len, &m_tx[CCID_HDR], CCID_MAX_DATA);
+            const uint8_t *apdu = &m_rx[CCID_HDR];
+            int32_t n;
+            if (len >= 4 && apdu[0] == PCSC_CLA) {
+                // PC/SC part 3 pseudo-APDU: handled by the reader, not the card
+                n = pcsc_pseudo_apdu(apdu, len, &m_tx[CCID_HDR]);
+            } else if (m_kind == CARD_ISO14443_4) {
+                // Contactless cards behind the Chameleon's antenna answer slowly
+                // (30-100 ms per frame). Ask the host to wait before starting.
+                ccid_time_extension(0x10);
+                n = card_transceive(apdu, len, &m_tx[CCID_HDR], CCID_MAX_DATA);
+            } else {
+                n = sw_append(&m_tx[CCID_HDR], 0, SW_CLA_NOT_SUPPORTED);   // storage card: no APDUs
+            }
             if (n < 0) {
                 NRF_LOG_INFO("CCID: card lost");
                 m_active = false;
