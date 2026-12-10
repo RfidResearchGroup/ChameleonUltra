@@ -685,7 +685,9 @@ void nfc_tag_14a_event_callback(nrfx_nfct_evt_t const *p_event) {
             // call sleep_timer_start *after* clearing the HF flag
             sleep_timer_start(SLEEP_DELAY_MS_FIELD_NFC_LOST);
 
-            TAG_FIELD_LED_OFF()
+            if (!g_is_tag_emulating) {
+                TAG_FIELD_LED_OFF()
+            }
             m_tag_state_14a = NFC_TAG_STATE_14A_IDLE;
 
             if (reset_if_field_lost) {
