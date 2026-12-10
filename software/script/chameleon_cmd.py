@@ -1901,7 +1901,7 @@ class ChameleonCMD:
     def get_device_settings(self):
         """
         Get all possible settings
-        For version 6:
+        For version 7:
         settings[0] = SETTINGS_CURRENT_VERSION; // current version
         settings[1] = settings_get_animation_config(); // animation mode
         settings[2] = settings_get_button_press_config('A'); // short A button press mode
@@ -1910,7 +1910,7 @@ class ChameleonCMD:
         settings[5] = settings_get_long_button_press_config('B'); // long B button press mode
         settings[6] = settings_get_ble_pairing_enable(); // does device require pairing
         settings[7:13] = settings_get_ble_pairing_key(); // BLE pairing key
-        settings[13] = sleep_timeout in seconds; // wake timeout after button wakeup
+        settings[13] = sleep_timeout in seconds, None for a 13-byte reply; // wake timeout after button wakeup
         """
         resp = self.device.send_cmd_sync(Command.GET_DEVICE_SETTINGS)
         if resp.status == Status.SUCCESS:
@@ -1933,8 +1933,9 @@ class ChameleonCMD:
                 btn_long_press_B,
                 ble_pairing_enable,
                 ble_pairing_key,
-                sleep_timeout,
-            ) = struct.unpack("!BBBBBBB6sB", resp.data)
+            ) = struct.unpack_from("!BBBBBBB6s", resp.data)
+            # Released firmware, up to v2.3.0, ends the reply after the pairing key (13 bytes)
+            sleep_timeout = resp.data[13] if len(resp.data) > 13 else None
             resp.parsed = {
                 "settings_version": settings_version,
                 "animation_mode": animation_mode,
