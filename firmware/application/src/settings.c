@@ -318,6 +318,14 @@ void settings_set_sleep_timeout(uint8_t seconds) {
     config.sleep_timeout = seconds;
 }
 
+bool settings_get_usb_ccid_enable(void) {
+    return config.usb_ccid_enable;
+}
+
+void settings_set_usb_ccid_enable(bool enable) {
+    config.usb_ccid_enable = enable;
+}
+
 uint16_t settings_get_long_press_threshold(void) {
     return config.long_press_threshold;
 }

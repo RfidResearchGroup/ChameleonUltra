@@ -1,6 +1,7 @@
 #include "usb_main.h"
 #include "syssleep.h"
 #include "dataframe.h"
+#include "usb_ccid.h"
 
 #include "app_usbd.h"
 #include "app_usbd_cdc_acm.h"
@@ -146,6 +147,8 @@ void usb_cdc_init(void) {
     app_usbd_class_inst_t const *class_cdc_acm = app_usbd_cdc_acm_class_inst_get(&m_app_cdc_acm);
     ret = app_usbd_class_append(class_cdc_acm);
     APP_ERROR_CHECK(ret);
+
+    usb_ccid_init();          // CCID smart card reader interface (Ultra only)
 }
 
 void usb_cdc_write(const void *p_buf, uint16_t length) {

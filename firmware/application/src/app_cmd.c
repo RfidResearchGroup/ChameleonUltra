@@ -13,6 +13,7 @@
 #include "tag_persistence.h"
 #include "nrf_pwr_mgmt.h"
 #include "settings.h"
+#include "usb_ccid.h"
 #include "delayed_reset.h"
 #include "netdata.h"
 #if defined(PROJECT_CHAMELEON_ULTRA)
@@ -73,6 +74,7 @@ static data_frame_tx_t *cmd_processor_change_device_mode(uint16_t cmd, uint16_t 
         return data_frame_make(cmd, STATUS_PAR_ERR, 0, NULL);
     }
 
+    usb_ccid_mode_changed_by_host(data[0] == 1);
     if (data[0] == 1) {
 #if defined(PROJECT_CHAMELEON_ULTRA)
         reader_mode_enter();
@@ -250,6 +252,21 @@ static data_frame_tx_t *cmd_processor_set_ble_pairing_enable(uint16_t cmd, uint1
     settings_set_ble_pairing_enable(data[0]);
     return data_frame_make(cmd, STATUS_SUCCESS, 0, NULL);
 }
+
+#if defined(PROJECT_CHAMELEON_ULTRA)
+static data_frame_tx_t *cmd_processor_get_usb_ccid_enable(uint16_t cmd, uint16_t status, uint16_t length, uint8_t *data) {
+    uint8_t is_enable = settings_get_usb_ccid_enable();
+    return data_frame_make(cmd, STATUS_SUCCESS, 1, &is_enable);
+}
+
+static data_frame_tx_t *cmd_processor_set_usb_ccid_enable(uint16_t cmd, uint16_t status, uint16_t length, uint8_t *data) {
+    if (length != 1 || data[0] > 1) {
+        return data_frame_make(cmd, STATUS_PAR_ERR, 0, NULL);
+    }
+    settings_set_usb_ccid_enable(data[0]);
+    return data_frame_make(cmd, STATUS_SUCCESS, 0, NULL);
+}
+#endif
 
 static data_frame_tx_t *cmd_processor_get_long_press_threshold(uint16_t cmd, uint16_t status, uint16_t length, uint8_t *data) {
     // Ignore unused parameters
@@ -3268,6 +3285,9 @@ static cmd_data_map_t m_data_cmd_map[] = {
 
 #if defined(PROJECT_CHAMELEON_ULTRA)
 
+    {    DATA_CMD_GET_USB_CCID_ENABLE,          NULL,                        cmd_processor_get_usb_ccid_enable,           NULL                   },
+    {    DATA_CMD_SET_USB_CCID_ENABLE,          NULL,                        cmd_processor_set_usb_ccid_enable,           NULL                   },
+
     {    DATA_CMD_HF14A_SCAN,                   before_hf_reader_run,        cmd_processor_hf14a_scan,                    after_hf_reader_run    },
     {    DATA_CMD_MF1_DETECT_SUPPORT,           before_hf_reader_run,        cmd_processor_mf1_detect_support,            after_hf_reader_run    },
     {    DATA_CMD_MF1_DETECT_PRNG,              before_hf_reader_run,        cmd_processor_mf1_detect_prng,               after_hf_reader_run    },
@@ -3433,6 +3453,7 @@ static void auto_response_data(data_frame_tx_t *resp) {
  */
 void on_data_frame_received(uint16_t cmd, uint16_t status, uint16_t length, uint8_t *data) {
     data_frame_tx_t *response = NULL;
+    usb_ccid_note_reader_command(cmd);
     bool is_cmd_support = false;
     for (int i = 0; i < ARRAY_SIZE(m_data_cmd_map); i++) {
         if (m_data_cmd_map[i].cmd == cmd) {
