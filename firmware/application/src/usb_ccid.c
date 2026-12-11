@@ -71,6 +71,7 @@ NRF_LOG_MODULE_REGISTER();
 #define CCID_ERR_BAD_SLOT               0x05
 #define CCID_ERR_BAD_LEVEL_PARAMETER    0x08
 #define CCID_ERR_ICC_MUTE               0xFE
+#define CCID_ERR_CMD_ABORTED            0xFF
 
 // ISO14443-4 (T=CL) block types (PCB)
 #define TCL_I_BLOCK                     0x02
@@ -179,6 +180,16 @@ static volatile bool m_out_armed;
 static volatile bool m_in_busy;
 static volatile bool m_int_busy;
 static volatile bool m_notify_pending;
+static volatile bool m_suspended;       // USB bus suspended
+static volatile bool m_resumed;         // USB bus resumed, handled in the main loop
+
+// Abort handshake (CCID 1.1, section 5.3.1): a control ABORT request and a
+// PC_to_RDR_Abort message with the same bSeq, in either order.
+static volatile bool m_abort_ctrl;      // control ABORT received, bulk part missing
+static volatile uint8_t m_abort_ctrl_seq;
+static volatile bool m_abort_bulk;      // PC_to_RDR_Abort received, control part missing
+static volatile uint8_t m_abort_bulk_seq;
+static volatile bool m_abort_reply_due; // both parts received: send RDR_to_PC_SlotStatus
 
 static bool m_was_configured;
 static bool m_entered_reader;            // we switched to reader mode, so we switch back
@@ -264,6 +275,24 @@ static void ccid_usb_reset(void) {
     m_int_busy = false;
     m_msg_ready = false;
     m_rx_len = 0;
+    m_suspended = false;
+    m_resumed = false;
+    m_abort_ctrl = false;
+    m_abort_bulk = false;
+    m_abort_reply_due = false;
+}
+
+static void ccid_abort_request(uint8_t slot, uint8_t seq) {
+    if (slot != 0) {
+        return;
+    }
+    if (m_abort_bulk && m_abort_bulk_seq == seq) {
+        m_abort_bulk = false;
+        m_abort_reply_due = true;           // sent from the main loop
+    } else {
+        m_abort_ctrl = true;
+        m_abort_ctrl_seq = seq;
+    }
 }
 
 static ret_code_t ccid_event_handler(app_usbd_class_inst_t const *p_inst, app_usbd_complex_evt_t const *p_event) {
@@ -277,6 +306,8 @@ static ret_code_t ccid_event_handler(app_usbd_class_inst_t const *p_inst, app_us
             app_usbd_setup_evt_t const *p_setup = (app_usbd_setup_evt_t const *)p_event;
             if (app_usbd_setup_req_typ(p_setup->setup.bmRequestType) == APP_USBD_SETUP_REQTYPE_CLASS &&
                     p_setup->setup.bRequest == CCID_REQ_ABORT) {
+                // wValue: bSeq in the high byte, bSlot in the low byte
+                ccid_abort_request(p_setup->setup.wValue.lb, p_setup->setup.wValue.hb);
                 return NRF_SUCCESS;
             }
             return NRF_ERROR_NOT_SUPPORTED;
@@ -304,11 +335,20 @@ static ret_code_t ccid_event_handler(app_usbd_class_inst_t const *p_inst, app_us
             return NRF_SUCCESS;
         }
 
+        case APP_USBD_EVT_DRV_SUSPEND:
+            m_suspended = true;
+            return NRF_SUCCESS;
+
+        case APP_USBD_EVT_DRV_RESUME:
+            if (m_suspended) {
+                m_suspended = false;
+                m_resumed = true;
+            }
+            return NRF_SUCCESS;
+
         case APP_USBD_EVT_INST_APPEND:
         case APP_USBD_EVT_INST_REMOVE:
         case APP_USBD_EVT_STARTED:
-        case APP_USBD_EVT_DRV_SUSPEND:
-        case APP_USBD_EVT_DRV_RESUME:
         case APP_USBD_EVT_DRV_SOF:
             return NRF_SUCCESS;
 
@@ -925,6 +965,13 @@ static uint8_t icc_status(void) {
 }
 
 static void reply(uint8_t type, uint8_t seq, uint8_t status, uint8_t error, uint8_t specific, uint32_t len) {
+    if (m_abort_ctrl) {
+        // The host aborted the slot: fail everything until PC_to_RDR_Abort arrives
+        status = CCID_CMD_FAILED;
+        error = CCID_ERR_CMD_ABORTED;
+        specific = 0;
+        len = 0;
+    }
     m_tx[0] = type;
     m_tx[1] = len & 0xFF;
     m_tx[2] = (len >> 8) & 0xFF;
@@ -944,7 +991,6 @@ static uint8_t reply_type(uint8_t cmd) {
         case PC_TO_RDR_ICC_POWER_ON:
         case PC_TO_RDR_XFR_BLOCK:
         case PC_TO_RDR_SECURE:
-        case PC_TO_RDR_T0_APDU:
             return RDR_TO_PC_DATA_BLOCK;
         case PC_TO_RDR_SET_PARAMETERS:
         case PC_TO_RDR_GET_PARAMETERS:
@@ -974,6 +1020,10 @@ static void handle_message(void) {
         reply(reply_type(type), seq, CCID_CMD_FAILED, CCID_ERR_BAD_SLOT, 0, 0);
         return;
     }
+    if (m_abort_ctrl && type != PC_TO_RDR_ABORT) {
+        reply(reply_type(type), seq, CCID_CMD_FAILED, CCID_ERR_CMD_ABORTED, 0, 0);
+        return;
+    }
 
     switch (type) {
         case PC_TO_RDR_ICC_POWER_ON:
@@ -997,9 +1047,18 @@ static void handle_message(void) {
             reply(RDR_TO_PC_SLOT_STATUS, seq, CCID_CMD_OK, 0, 0, 0);
             break;
 
+        case PC_TO_RDR_ABORT:
+            if (m_abort_ctrl && m_abort_ctrl_seq == seq) {
+                m_abort_ctrl = false;
+                reply(RDR_TO_PC_SLOT_STATUS, seq, CCID_CMD_OK, 0, 0, 0);
+            } else {
+                m_abort_bulk = true;        // answered when the control ABORT arrives
+                m_abort_bulk_seq = seq;
+            }
+            break;
+
         case PC_TO_RDR_GET_SLOT_STATUS:
         case PC_TO_RDR_ICC_CLOCK:
-        case PC_TO_RDR_ABORT:
             reply(RDR_TO_PC_SLOT_STATUS, seq, CCID_CMD_OK, 0, 0, 0);
             break;
 
@@ -1101,6 +1160,21 @@ static void on_unconfigured(void) {
     m_paused = false;
 }
 
+// CCID 1.1, section 3.3: after a resume the host treats all cards as powered
+// down and expects occupied slots to be reported as newly inserted.
+static void on_resumed(void) {
+    m_resumed = false;
+    // The USB driver aborts all transfers when the bus suspends; an armed OUT
+    // transfer is dropped without an event, so set it up again.
+    nrf_drv_usbd_ep_abort(CCID_EPOUT);
+    m_out_armed = false;
+    m_rx_len = 0;
+    m_msg_ready = false;
+    if (m_present) {
+        ccid_notify_send();
+    }
+}
+
 static void poll_card(void) {
     if (!reader_available()) {
         m_active = false;
@@ -1170,6 +1244,19 @@ void usb_ccid_process(void) {
             on_unconfigured();
         }
         return;
+    }
+    if (m_suspended) {
+        if (m_active) {
+            card_deactivate();          // the host treats cards as powered down
+        }
+        return;
+    }
+    if (m_resumed) {
+        on_resumed();
+    }
+    if (m_abort_reply_due && !m_in_busy) {
+        m_abort_reply_due = false;
+        reply(RDR_TO_PC_SLOT_STATUS, m_abort_bulk_seq, CCID_CMD_OK, 0, 0, 0);
     }
     ccid_arm_out();                     // be ready for host messages at once
     m_pump_usb = true;
