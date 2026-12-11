@@ -18,6 +18,8 @@
 #include "bsp_delay.h"
 #include "bsp_wdt.h"
 
+extern volatile bool m_is_field_on;     // NFC field generator button (app_main.c)
+
 #define NRF_LOG_MODULE_NAME usb_ccid
 #include "nrf_log.h"
 NRF_LOG_MODULE_REGISTER();
@@ -398,6 +400,9 @@ static autotimer *m_field_timer;        // time since the field was switched off
 static bool m_field_was_on;
 
 static void field_off(void) {
+    if (m_is_field_on) {
+        return;         // the field generator button owns the field
+    }
     pcd_14a_reader_antenna_off();
     if (m_field_was_on && m_field_timer) {
         bsp_set_timer(m_field_timer, 0);
@@ -638,6 +643,7 @@ static bool card_still_there(void) {
 #define PCSC_KEY_SLOTS                  2
 
 #define SW_OK                           0x9000
+#define SW_END_OF_DATA                  0x6282  // fewer bytes than Le
 #define SW_WARNING_FAILED               0x6300  // operation failed
 #define SW_WRONG_LENGTH                 0x6700
 #define SW_INCOMPATIBLE                 0x6981  // command incompatible with the card
@@ -833,7 +839,7 @@ static int32_t pcsc_get_data(uint8_t *out, uint8_t p1, uint8_t p2, uint16_t le) 
         return sw_append(out, 0, SW_WRONG_LE | n);
     }
     memcpy(out, data, n);
-    return sw_append(out, n, SW_OK);
+    return sw_append(out, n, (le != 256 && le > n) ? SW_END_OF_DATA : SW_OK);
 }
 
 // Handle an APDU with CLA FF. Returns the response length, or -1 if the card is gone.
@@ -954,7 +960,7 @@ static uint8_t reply_type(uint8_t cmd) {
 }
 
 static bool reader_available(void) {
-    return !m_paused && settings_get_usb_ccid_enable() && get_device_mode() == DEVICE_MODE_READER;
+    return !m_paused && !m_is_field_on && settings_get_usb_ccid_enable() && get_device_mode() == DEVICE_MODE_READER;
 }
 
 static void handle_message(void) {
@@ -1204,10 +1210,14 @@ void usb_ccid_note_reader_command(uint16_t cmd) {
     if (cmd < 2000 || cmd >= 4000) {
         return;         // not a reader command
     }
+    usb_ccid_reader_taken();
+}
+
+void usb_ccid_reader_taken(void) {
     if (m_poll_timer == NULL) {
         return;
     }
-    m_active = false;   // the CLI will change the RF state; the host has to power on again
+    m_active = false;   // the RF state will change; the host has to power on again
     m_cmd_recent = true;
     bsp_set_timer(m_cmd_timer, 0);
 }
@@ -1225,6 +1235,7 @@ void usb_ccid_mode_changed_by_host(bool reader_mode) {
 void usb_ccid_init(void) {}
 void usb_ccid_process(void) {}
 void usb_ccid_note_reader_command(uint16_t cmd) { (void)cmd; }
+void usb_ccid_reader_taken(void) {}
 void usb_ccid_mode_changed_by_host(bool reader_mode) { (void)reader_mode; }
 
 #endif

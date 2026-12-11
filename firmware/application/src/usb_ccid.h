@@ -24,6 +24,9 @@ void usb_ccid_process(void);
 // A CDC/BLE command is about to use the reader: pause polling for a while.
 void usb_ccid_note_reader_command(uint16_t cmd);
 
+// Something else (e.g. a button function) is about to use the reader.
+void usb_ccid_reader_taken(void);
+
 // The host changed the device mode with DATA_CMD_CHANGE_DEVICE_MODE.
 void usb_ccid_mode_changed_by_host(bool reader_mode);
 

@@ -939,6 +939,7 @@ static void btn_fn_copy_hf(uint8_t slot, tag_specific_type_t type) {
 
 // fast detect a 14a tag uid to sim
 static void btn_fn_copy_ic_uid(void) {
+    usb_ccid_reader_taken();
     // get 14a tag res buffer;
     uint8_t slot_now = tag_emulation_get_slot();
     tag_slot_specific_type_t tag_types;
@@ -980,6 +981,7 @@ static void run_button_function_by_settings(settings_button_function_t sbf) {
             btn_fn_copy_ic_uid();
             break;
         case SettingsButtonNfcFieldGenerator:
+            usb_ccid_reader_taken();
             if (!m_is_field_on) {
                 // Initialize reader hardware if not already in reader mode
                 device_mode_t current_mode = get_device_mode();
