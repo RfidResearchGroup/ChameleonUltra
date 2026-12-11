@@ -480,6 +480,8 @@ static bool scan_card(void) {
     return m_kind != CARD_NONE;
 }
 
+static void tcl_chain_reset(void);
+
 static void card_deactivate(void) {
     pcd_14a_reader_mf1_unauth();
     if (m_active && m_kind == CARD_ISO14443_4) {
@@ -488,6 +490,7 @@ static void card_deactivate(void) {
         pcd_14a_reader_raw_cmd(false, true, true, false, true, true, 50, 8, m_frame_tx, m_frame_rx, &rx_len, sizeof(m_frame_rx) * 8);
     }
     m_active = false;
+    tcl_chain_reset();
     field_off();
 }
 
@@ -501,6 +504,7 @@ static bool card_activate(void) {
         return false;
     }
     m_presence_fails = 0;
+    tcl_chain_reset();
     if (m_kind != CARD_ISO14443_4) {
         storage_card_reset_state();
         build_storage_card_atr();
@@ -601,54 +605,153 @@ static uint16_t frame_exchange(const uint8_t *tx, uint8_t tx_len, bool from_host
     }
 }
 
-// APDU exchange with chaining in both directions. Returns response length or -1.
-static int32_t card_transceive(const uint8_t *apdu, uint32_t apdu_len, uint8_t *resp, uint32_t resp_max) {
+// Extended APDUs may not fit in one CCID message. The host then splits them
+// (CCID 1.1, sections 6.1.4 and 6.2.1), and the pieces are passed on to the
+// card as chained I-blocks, so no APDU has to be buffered as a whole.
+static bool m_cmd_chaining;              // the host is sending a command APDU in pieces
+static bool m_rsp_held;                  // m_frame_rx holds a response block not passed on yet
+static uint16_t m_rsp_held_len;
+
+static void tcl_chain_reset(void) {
+    m_cmd_chaining = false;
+    m_rsp_held = false;
+}
+
+// Send data to the card as I-blocks. With more == true the last block is
+// chained as well, as the APDU continues in the next piece. Otherwise the
+// card's first response block is kept in m_frame_rx for tcl_receive().
+static bool tcl_send(const uint8_t *data, uint32_t len, bool more) {
     uint8_t block[DEF_FIFO_LENGTH];
     uint32_t off = 0;
-    uint16_t rx_len = 0;
 
     do {
-        uint32_t n = apdu_len - off;
+        uint32_t n = len - off;
         bool last = n <= m_send_chunk;
         if (!last) {
             n = m_send_chunk;
         }
-        block[0] = (last ? TCL_I_BLOCK : TCL_I_BLOCK_CHAINING) | m_blk;
-        memcpy(&block[1], apdu + off, n);
-        rx_len = frame_exchange(block, n + 1, true);
+        bool chained = !last || more;
+        block[0] = (chained ? TCL_I_BLOCK_CHAINING : TCL_I_BLOCK) | m_blk;
+        memcpy(&block[1], data + off, n);
+        uint16_t rx_len = frame_exchange(block, n + 1, true);
         if (rx_len == 0) {
-            return -1;
+            return false;
         }
         off += n;
-        if (!last) {
+        if (chained) {
             if ((m_frame_rx[0] & 0xF6) != TCL_R_ACK) {
-                return -1;
+                return false;
             }
             m_blk ^= 1;
+        } else {
+            m_rsp_held = true;
+            m_rsp_held_len = rx_len;
         }
-    } while (off < apdu_len);
+    } while (off < len);
+    return true;
+}
 
+// Copy response blocks to resp, starting with the one in m_frame_rx, until
+// the response ends or resp is full. *more tells if the card has more.
+// Returns the length, or -1 if the card is gone.
+static int32_t tcl_receive(uint8_t *resp, uint32_t resp_max, bool *more) {
     uint32_t out = 0;
-    for (;;) {
-        if ((m_frame_rx[0] & 0xE2) != TCL_I_BLOCK) {
-            return -1;
+
+    while (m_rsp_held) {
+        if ((m_frame_rx[0] & 0xE2) != TCL_I_BLOCK || m_rsp_held_len == 0) {
+            break;
         }
-        uint16_t inf = rx_len - 1;
+        uint16_t inf = m_rsp_held_len - 1;
         if (out + inf > resp_max) {
-            return -1;
+            if (out == 0) {
+                break;
+            }
+            *more = true;                   // pass this block on with the next piece
+            return (int32_t)out;
         }
         memcpy(resp + out, &m_frame_rx[1], inf);
         out += inf;
         m_blk = (m_frame_rx[0] & 1) ^ 1;
         if (!(m_frame_rx[0] & 0x10)) {
+            m_rsp_held = false;
+            *more = false;
             return (int32_t)out;
         }
-        block[0] = TCL_R_ACK | m_blk;            // next chained block please
-        rx_len = frame_exchange(block, 1, true);
-        if (rx_len == 0) {
-            return -1;
+        uint8_t ack = TCL_R_ACK | m_blk;    // next chained block please
+        m_rsp_held_len = frame_exchange(&ack, 1, true);
+        if (m_rsp_held_len == 0) {
+            break;
         }
     }
+    m_rsp_held = false;
+    return -1;
+}
+
+// wLevelParameter of PC_to_RDR_XfrBlock and bChainParameter of RDR_to_PC_DataBlock
+#define CCID_CHAIN_NONE                 0x00    // complete APDU
+#define CCID_CHAIN_BEGIN                0x01    // begins, more follows
+#define CCID_CHAIN_END                  0x02    // continues and ends
+#define CCID_CHAIN_CONTINUE             0x03    // continues, more follows
+#define CCID_CHAIN_NEXT                 0x10    // empty, next piece expected
+
+#define XFR_CARD_LOST                   (-1)
+#define XFR_BAD_LEVEL                   (-2)
+
+// One PC_to_RDR_XfrBlock for an ISO14443-4 card. Returns the response length,
+// XFR_CARD_LOST or XFR_BAD_LEVEL; *chain is the bChainParameter of the reply.
+static int32_t tcl_xfr(uint16_t level, const uint8_t *data, uint32_t len, uint8_t *resp, uint8_t *chain) {
+    bool more = false;
+    int32_t n;
+
+    if (m_rsp_held && level != CCID_CHAIN_NEXT) {
+        // The host did not fetch the rest of the last response: read it from
+        // the card, so the card is ready for the next command.
+        do {
+            if (tcl_receive(resp, CCID_MAX_DATA, &more) < 0) {
+                return XFR_CARD_LOST;
+            }
+        } while (more);
+    }
+
+    switch (level) {
+        case CCID_CHAIN_NONE:
+        case CCID_CHAIN_BEGIN:
+            if (m_cmd_chaining || len == 0) {
+                return XFR_BAD_LEVEL;
+            }
+            break;
+        case CCID_CHAIN_CONTINUE:
+        case CCID_CHAIN_END:
+            if (!m_cmd_chaining) {
+                return XFR_BAD_LEVEL;
+            }
+            break;
+        case CCID_CHAIN_NEXT:
+            if (!m_rsp_held || len != 0) {
+                return XFR_BAD_LEVEL;
+            }
+            n = tcl_receive(resp, CCID_MAX_DATA, &more);
+            *chain = more ? CCID_CHAIN_CONTINUE : CCID_CHAIN_END;
+            return n;
+        default:
+            return XFR_BAD_LEVEL;
+    }
+
+    // Contactless cards behind the Chameleon's antenna answer slowly
+    // (30-100 ms per frame). Ask the host to wait before starting.
+    ccid_time_extension(0x10);
+    bool cmd_more = level == CCID_CHAIN_BEGIN || level == CCID_CHAIN_CONTINUE;
+    if (!tcl_send(data, len, cmd_more)) {
+        return XFR_CARD_LOST;
+    }
+    m_cmd_chaining = cmd_more;
+    if (cmd_more) {
+        *chain = CCID_CHAIN_NEXT;
+        return 0;
+    }
+    n = tcl_receive(resp, CCID_MAX_DATA, &more);
+    *chain = more ? CCID_CHAIN_BEGIN : CCID_CHAIN_NONE;
+    return n;
 }
 
 static bool storage_card_still_there(void);
@@ -1068,32 +1171,33 @@ static void handle_message(void) {
                 reply(RDR_TO_PC_DATA_BLOCK, seq, CCID_CMD_FAILED, CCID_ERR_ICC_MUTE, 0, 0);
                 break;
             }
-            if (level != 0 || len == 0) {   // no APDU chaining at CCID level
-                reply(RDR_TO_PC_DATA_BLOCK, seq, CCID_CMD_FAILED, CCID_ERR_BAD_LEVEL_PARAMETER, 0, 0);
-                break;
-            }
             const uint8_t *apdu = &m_rx[CCID_HDR];
+            uint8_t chain = CCID_CHAIN_NONE;
             int32_t n;
-            if (len >= 4 && apdu[0] == PCSC_CLA) {
+            if (m_kind == CARD_ISO14443_4 && !(level == CCID_CHAIN_NONE && len >= 4 && apdu[0] == PCSC_CLA)) {
+                n = tcl_xfr(level, apdu, len, &m_tx[CCID_HDR], &chain);
+            } else if (level != CCID_CHAIN_NONE || len == 0) {
+                n = XFR_BAD_LEVEL;              // pseudo-APDUs are never chained
+            } else if (len >= 4 && apdu[0] == PCSC_CLA) {
                 // PC/SC part 3 pseudo-APDU: handled by the reader, not the card
                 n = pcsc_pseudo_apdu(apdu, len, &m_tx[CCID_HDR]);
-            } else if (m_kind == CARD_ISO14443_4) {
-                // Contactless cards behind the Chameleon's antenna answer slowly
-                // (30-100 ms per frame). Ask the host to wait before starting.
-                ccid_time_extension(0x10);
-                n = card_transceive(apdu, len, &m_tx[CCID_HDR], CCID_MAX_DATA);
             } else {
                 n = sw_append(&m_tx[CCID_HDR], 0, SW_CLA_NOT_SUPPORTED);   // storage card: no APDUs
+            }
+            if (n == XFR_BAD_LEVEL) {
+                reply(RDR_TO_PC_DATA_BLOCK, seq, CCID_CMD_FAILED, CCID_ERR_BAD_LEVEL_PARAMETER, 0, 0);
+                break;
             }
             if (n < 0) {
                 NRF_LOG_INFO("CCID: card lost");
                 m_active = false;
+                tcl_chain_reset();
                 field_off();
                 set_present(false);
                 reply(RDR_TO_PC_DATA_BLOCK, seq, CCID_CMD_FAILED, CCID_ERR_ICC_MUTE, 0, 0);
                 break;
             }
-            reply(RDR_TO_PC_DATA_BLOCK, seq, CCID_CMD_OK, 0, 0, (uint32_t)n);
+            reply(RDR_TO_PC_DATA_BLOCK, seq, CCID_CMD_OK, 0, chain, (uint32_t)n);
             break;
         }
 
@@ -1188,6 +1292,9 @@ static void poll_card(void) {
         m_cmd_recent = false;
     }
     if (m_active) {
+        if (m_cmd_chaining || m_rsp_held) {
+            return;     // the card is in the middle of a chained exchange
+        }
         if (!NO_TIMEOUT_1MS(m_poll_timer, PRESENCE_INTERVAL_MS)) {
             bsp_set_timer(m_poll_timer, 0);
             if (card_still_there()) {
