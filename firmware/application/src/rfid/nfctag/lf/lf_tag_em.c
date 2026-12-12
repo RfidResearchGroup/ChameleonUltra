@@ -430,7 +430,7 @@ bool lf_tag_ioprox_data_factory(uint8_t slot, tag_specific_type_t tag_type) {
 /** @brief Paradox default data. */
 bool lf_tag_paradox_data_factory(uint8_t slot, tag_specific_type_t tag_type) {
     static const uint8_t tag_id[LF_PARADOX_TAG_ID_SIZE] = {
-        0x00, 0x00, 0x40, 0x00, 0x7A, 0xC0
+        0x00, 0x00, 0x40, 0x00, 0x7A, 0xF0
     };
     return lf_tag_data_factory(slot, tag_type, (uint8_t *)tag_id, sizeof(tag_id));
 }

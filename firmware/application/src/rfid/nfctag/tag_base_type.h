@@ -57,8 +57,8 @@ typedef enum {
     TAG_TYPE_IOPROX,
     // Farpointe / Pyramid (FSK2a, RF/50) — read + emulation
     TAG_TYPE_FARPOINTE_PYRAMID,
+    TAG_TYPE_PARADOX = 203,
     // AWID
-    TAG_TYPE_PARADOX,
 
     //////// PSK Tag-Talk-First   300
     // Indala

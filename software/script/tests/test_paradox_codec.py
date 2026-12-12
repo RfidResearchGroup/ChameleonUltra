@@ -124,11 +124,16 @@ static void test_crc_rejection_and_recovery(void) {
     assert(feed_bits(codec, expected_stream, BUFFER_BITS, &sample_index) == 0);
     assert(feed_bits(codec, expected_stream, BUFFER_BITS, &sample_index) == 1);
 
-    /* Flip each protected data or CRC bit while retaining valid Manchester pairs. */
+    /*
+     * Flip each protected data or CRC bit while retaining valid Manchester pairs.
+     * Feed each bad frame twice: two matching frames would confirm a read, so
+     * only the CRC check keeps the repeated bad frame from being reported.
+     */
     for (uint16_t bit = 0; bit < 42; bit++) {
         memcpy(bad_frame, expected_stream, sizeof(bad_frame));
         uint16_t position = 8 + bit * 2;
         bad_frame[position / 8] ^= (uint8_t)(0xC0 >> (position % 8));
+        assert(feed_bits(codec, bad_frame, BUFFER_BITS, &sample_index) == 0);
         assert(feed_bits(codec, bad_frame, BUFFER_BITS, &sample_index) == 0);
         assert(memcmp(paradox.get_data(codec), expected_data, PARADOX_DATA_SIZE) == 0);
     }
