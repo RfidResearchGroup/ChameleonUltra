@@ -92,17 +92,24 @@ const nrf_pwm_sequence_t *pyramid_modulator(pyramid_codec_t *d, uint8_t *buf) {
 // Reader / decoder
 //
 // FSK demod (fsk_feed) yields one raw bit per RF/50 window; bits accumulate in
-// a ring buffer. We scan for the 24-bit Pyramid preamble {0x15 zeros, 1, 0x7
-// zeros, 1} and validate a candidate 128-bit frame three ways before accepting
-// it: 24-bit preamble, odd parity on every 8-bit group (bits 8..127), and a
-// CRC-8/Maxim trailer over the 13 payload bytes. With all three gates a false
-// positive is effectively impossible, so a single frame match is enough.
+// a ring buffer. We scan for the 16-bit frame header (bytes 00 01) and validate
+// a candidate 128-bit frame two more ways before accepting it: odd parity on
+// every 8-bit group (bits 8..127), and a CRC-8/Maxim trailer over the 13
+// payload bytes. With all three gates a false positive is effectively
+// impossible, so a single frame match is enough.
+//
+// The standard 24-bit Pyramid preamble {0x15 zeros, 1, 0x7 zeros, 1} starts
+// with these 16 bits, but not every valid card frame keeps the full preamble,
+// so a check for all 24 bits would drop those. Anchoring on the 16 bits reads
+// every frame that passes the gates below. The shorter anchor stays
+// unambiguous: bytes 1..15 of a frame that passes the parity gate are
+// odd-parity, so they can never be 00, and at a byte boundary 00 01 only
+// occurs where a frame starts.
 // ---------------------------------------------------------------------------
 
-// 24-bit preamble: fifteen 0s, a 1, seven 0s, a 1 (matches Proxmark detectPyramid)
-static const uint8_t PYRAMID_PREAMBLE[24] = {
+// 16-bit frame header: fifteen 0s and a 1, the start of the standard preamble
+static const uint8_t PYRAMID_HEADER[16] = {
     0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1,
-    0, 0, 0, 0, 0, 0, 0, 1,
 };
 
 // Reads n bits MSB-first from bits[off] into an integer.
@@ -170,19 +177,19 @@ static bool pyramid_try_decode(pyramid_codec_t *d, uint16_t idx) {
     return true;
 }
 
-// Scans the bit buffer for a valid frame anchored on the 24-bit preamble.
+// Scans the bit buffer for a valid frame anchored on the frame header.
 static bool pyramid_scan(pyramid_codec_t *d) {
     if (d->bit_len < PYRAMID_RAW_BITS) return false;
 
     for (uint16_t i = 0; (uint16_t)(i + PYRAMID_RAW_BITS) <= d->bit_len; i++) {
-        bool pre_ok = true;
-        for (uint8_t k = 0; k < sizeof(PYRAMID_PREAMBLE); k++) {
-            if ((d->bits[i + k] & 1u) != PYRAMID_PREAMBLE[k]) {
-                pre_ok = false;
+        bool header_ok = true;
+        for (uint8_t k = 0; k < sizeof(PYRAMID_HEADER); k++) {
+            if ((d->bits[i + k] & 1u) != PYRAMID_HEADER[k]) {
+                header_ok = false;
                 break;
             }
         }
-        if (!pre_ok) continue;
+        if (!header_ok) continue;
         if (pyramid_try_decode(d, i)) {
             return true;
         }

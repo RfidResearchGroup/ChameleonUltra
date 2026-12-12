@@ -898,6 +898,33 @@ class LFIdteckIdArgsUnit(DeviceRequiredUnit):
         raise NotImplementedError("Please implement this")
 
 
+class LFPyramidRawArgsUnit(DeviceRequiredUnit):
+    @staticmethod
+    def add_raw_arg(parser: ArgumentParserNoExit, required=False):
+        parser.add_argument(
+            "--raw",
+            type=str,
+            required=required,
+            help="Farpointe/Pyramid tag frame (16 bytes hex)",
+            metavar="<hex>",
+        )
+        return parser
+
+    def before_exec(self, args: argparse.Namespace):
+        if not super().before_exec(args):
+            return False
+        # raw is only optional for econfig, where omitting it means readback
+        if args.raw is not None and not re.match(r"^[a-fA-F0-9]{32}$", args.raw):
+            raise ArgsParserError("Raw frame must include 32 HEX symbols (16 bytes)")
+        return True
+
+    def args_parser(self) -> ArgumentParserNoExit:
+        raise NotImplementedError("Please implement this")
+
+    def on_exec(self, args: argparse.Namespace):
+        raise NotImplementedError("Please implement this")
+
+
 class TagTypeArgsUnit(DeviceRequiredUnit):
     @staticmethod
     def add_type_args(parser: ArgumentParserNoExit):
@@ -7192,6 +7219,20 @@ class LFJablotronRead(ReaderRequiredUnit):
         print(f" Card number:  {color_string((CY, str(card_id)))}")
 
 
+# The standard frame starts with a 24-bit preamble: fifteen 0s, a 1, and the
+# 8 bits 0000 0001 (7 data bits and their parity bit).
+PYRAMID_PREAMBLE = bytes.fromhex("000101")
+
+
+def pyramid_is_standard(raw: bytes) -> bool:
+    """Tell the standard Farpointe/Pyramid frame from any other valid frame.
+
+    The reader also accepts frames which share only the first 16 bits of the
+    preamble. No published layout describes those, so nothing is decoded from them.
+    """
+    return raw[:3] == PYRAMID_PREAMBLE
+
+
 def pyramid_decode(raw: bytes):
     """Decode a 16-byte (128-bit) Farpointe/Pyramid frame.
 
@@ -7199,6 +7240,8 @@ def pyramid_decode(raw: bytes):
     group of bits 8..127 (15 groups -> 105 data bits), find the leading-1
     format sentinel, then read facility code / card number per the detected
     format length. Returns (fmt_len, facility_code_or_None, card_number).
+
+    Only meaningful for a standard frame, see pyramid_is_standard().
     """
     if len(raw) != 16:
         raise ValueError("Pyramid frame must be exactly 16 bytes (128 bits)")
@@ -7232,19 +7275,62 @@ class LFPyramidRead(ReaderRequiredUnit):
     def args_parser(self) -> ArgumentParserNoExit:
         parser = ArgumentParserNoExit()
         parser.description = (
-            "Scan a Farpointe/Pyramid tag and print card number and raw frame"
+            "Scan a Farpointe/Pyramid tag and print its raw frame, and the card "
+            "number of a standard frame"
         )
         return parser
 
     def on_exec(self, args: argparse.Namespace):
         raw = self.cmd.pyramid_scan()
-        fmt_len, fc, card = pyramid_decode(raw)
         print("Farpointe/Pyramid")
-        print(f"   Format length: {color_string((CG, str(fmt_len)))}")
-        if fc is not None:
-            print(f"   Facility:      {color_string((CG, f'{fc} [0x{fc:02X}]'))}")
-        print(f"   Card number:   {color_string((CY, str(card)))}")
+        if not pyramid_is_standard(raw):
+            # No published layout describes such a frame: nothing is decoded from it.
+            print(f"   Layout:        {color_string((CY, 'not the standard one'))}")
+            print(
+                "   The card may carry a MAXSecure code. Facility code and card number"
+            )
+            print(
+                "   are unknown; the raw frame is complete and can be emulated as-is."
+            )
+        else:
+            fmt_len, fc, card = pyramid_decode(raw)
+            print(f"   Format length: {color_string((CG, str(fmt_len)))}")
+            if fc is not None:
+                print(f"   Facility:      {color_string((CG, f'{fc} [0x{fc:02X}]'))}")
+            print(f"   Card number:   {color_string((CY, str(card)))}")
         print(f"   Raw:           {color_string((CY, raw.hex().upper()))}")
+
+
+@lf_pyramid.command("econfig")
+class LFPyramidEconfig(SlotIndexArgsAndGoUnit, LFPyramidRawArgsUnit):
+    def args_parser(self) -> ArgumentParserNoExit:
+        parser = ArgumentParserNoExit()
+        parser.description = (
+            "Get or set the raw Farpointe/Pyramid frame emulated on a slot. "
+            "Provide --raw to set; omit it to read back the current value."
+        )
+        self.add_slot_args(parser)
+        self.add_raw_arg(parser)
+        return parser
+
+    def on_exec(self, args: argparse.Namespace):
+        # The firmware refuses both setting and reading back on a slot of another LF type.
+        slotinfo = self.cmd.get_slot_info()
+        selected = SlotNumber.from_fw(self.cmd.get_active_slot())
+        lf_tag_type = TagSpecificType(slotinfo[selected - 1]["lf"])
+        if lf_tag_type != TagSpecificType.Pyramid:
+            print(
+                f"{color_string((CR, 'WARNING'))}: Slot LF type is not Pyramid. "
+                f"Set it with: hw slot type -s <n> -t Pyramid"
+            )
+        if args.raw is not None:
+            self.cmd.pyramid_set_emu_id(bytes.fromhex(args.raw))
+            print(f" - Pyramid emu frame set to {args.raw.upper()}.")
+        else:
+            response = self.cmd.pyramid_get_emu_id()
+            print(f" - Pyramid emu frame: {response.hex().upper()}")
+            if not pyramid_is_standard(response):
+                print(" - Not the standard frame: the card may carry a MAXSecure code.")
 
 
 @lf_jablotron.command("write")

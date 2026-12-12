@@ -957,6 +957,27 @@ class ChameleonCMD:
             resp.parsed = resp.data[:16]
         return resp
 
+    @expect_response(Status.SUCCESS)
+    def pyramid_set_emu_id(self, id: bytes):
+        """
+        Set the Farpointe/Pyramid frame emulated on the active slot.
+
+        :param id: 16-byte (128-bit) frame, as returned by pyramid_scan()
+        """
+        if len(id) != 16:
+            raise ValueError("The id bytes length must equal 16")
+        return self.device.send_cmd_sync(Command.PYRAMID_SET_EMU_ID, id)
+
+    @expect_response(Status.SUCCESS)
+    def pyramid_get_emu_id(self):
+        """
+        Get the Farpointe/Pyramid frame emulated on the active slot.
+        """
+        resp = self.device.send_cmd_sync(Command.PYRAMID_GET_EMU_ID)
+        if resp.status == Status.SUCCESS:
+            resp.parsed = resp.data[:16]
+        return resp
+
     @expect_response(Status.LF_TAG_OK)
     def jablotron_write_to_t55xx(self, id_bytes: bytes):
         """
