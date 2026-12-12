@@ -123,7 +123,7 @@
 #define DATA_CMD_PYRAMID_SCAN                   (3021)
 #define DATA_CMD_PARADOX_SCAN                   (3022)
 #define DATA_CMD_PARADOX_WRITE_TO_T55XX         (3023)
-// Provisional ID: 3033-3036 are claimed by open PRs.
+// Provisional ID: 3035 and 3036 are claimed by an open PR.
 #define DATA_CMD_LF_T55XX_WRITE_FEATURES        (3029)
 
 // Optional trailing byte on the *_WRITE_TO_T55XX commands, after the old keys.
