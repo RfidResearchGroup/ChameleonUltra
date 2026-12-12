@@ -10,11 +10,14 @@
 // CRC) is stored verbatim as 16 bytes and replayed by the modulator; no
 // encoding is performed on-device.
 //
-// Reading: ADC samples are FSK-demodulated to a raw bitstream, the 24-bit
-// preamble {0x15, 1, 0x7, 1} is located, then odd parity (every 8th bit) and a
-// CRC-8/Maxim trailer are validated. The 16-byte frame recovered on a valid
-// read matches the emulation layout, so a read result can be written straight
-// into a slot. Card number / format length are decoded host-side by the CLI.
+// Reading: ADC samples are FSK-demodulated to a raw bitstream, the 16-bit
+// frame header {0x15, 1} (bytes 00 01) is located, then odd parity (every 8th
+// bit) and a CRC-8/Maxim trailer are validated. The header is the start of the
+// standard 24-bit preamble; frames which do not carry the preamble in full are
+// read as well, and stored and emulated like any other frame.
+// The 16-byte frame recovered on a valid read matches the emulation layout, so
+// a read result can be written straight into a slot. Card number / format
+// length are decoded host-side by the CLI.
 
 #define PYRAMID_DATA_SIZE 16   // 128-bit frame, MSB-first
 #define PYRAMID_RAW_BITS 128
