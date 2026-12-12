@@ -6317,15 +6317,16 @@ class LFParadoxRead(ReaderRequiredUnit):
 
 
 @lf_paradox.command("write")
-class LFParadoxWriteT55xx(LFParadoxIdArgsUnit, ReaderRequiredUnit):
+class LFParadoxWriteT55xx(LFParadoxIdArgsUnit, T55xxPasswordArgsUnit, ReaderRequiredUnit):
     def args_parser(self) -> ArgumentParserNoExit:
         parser = ArgumentParserNoExit()
         parser.description = "Write Paradox card data to t55xx"
-        return self.add_card_arg(parser, required=True)
+        self.add_card_arg(parser, required=True)
+        return self.add_password_arg(parser)
 
     def on_exec(self, args: argparse.Namespace):
         id_hex = args.id
-        write_and_verify_paradox(self.cmd, bytes.fromhex(id_hex))
+        write_and_verify_paradox(self.cmd, bytes.fromhex(id_hex), **self.t55xx_keys(args))
 
 
 @lf_paradox.command("econfig")
@@ -6436,13 +6437,14 @@ def paradox_wire_payload(raw_bytes: bytes) -> bytes:
     return bytes(raw_bytes[:5]) + bytes((raw_bytes[5] & 0xF0,))
 
 
-def write_and_verify_paradox(cmd: chameleon_cmd.ChameleonCMD, id_bytes: bytes) -> bool:
+def write_and_verify_paradox(
+    cmd: chameleon_cmd.ChameleonCMD,
+    id_bytes: bytes,
+    password: Union[bytes, None] = None,
+    current_password: Union[bytes, None] = None,
+) -> bool:
     """Write once, then read the T55xx once and compare its transmitted bits."""
-    print(
-        " WARNING: T55xx write enables password mode with password "
-        f"{chameleon_cmd.new_key.hex().upper()}."
-    )
-    cmd.paradox_write_to_t55xx(id_bytes)
+    cmd.paradox_write_to_t55xx(id_bytes, password, current_password)
     print(f" - Paradox ID write command sent: {id_bytes.hex().upper()}")
     response = cmd.paradox_scan_response()
     if response.status == Status.LF_TAG_NO_FOUND:
@@ -6942,7 +6944,7 @@ class LFT55xxClone(T55xxPasswordArgsUnit, ReaderRequiredUnit):
                     "--id must be exactly 12 hex characters for paradox"
                 )
             id_bytes = bytes.fromhex(args.id)
-            write_and_verify_paradox(self.cmd, id_bytes)
+            write_and_verify_paradox(self.cmd, id_bytes, **keys)
 
         elif t == "pac":
             if args.id is None:

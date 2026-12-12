@@ -906,16 +906,22 @@ class ChameleonCMD:
         return self.paradox_scan_response()
 
     @expect_response(Status.LF_TAG_OK)
-    def paradox_write_to_t55xx(self, id_bytes: bytes):
-        """Write six-byte Paradox data using project T55XX password sequence.
+    def paradox_write_to_t55xx(
+        self,
+        id_bytes: bytes,
+        password: Union[bytes, None] = None,
+        current_password: Union[bytes, None] = None,
+    ):
+        """Write six-byte Paradox data into T55XX.
 
-        Firmware tries configured legacy passwords, sets configured new password,
-        then sends config/data writes. T5577 has no write acknowledgement; read
-        the tag back to verify its contents.
+        T5577 has no write acknowledgement; read the tag back to verify its contents.
+
+        :param password: 4-byte T55xx password to set; None (default) sets no password
+        :param current_password: 4-byte password the tag is protected with now, if known
         """
         if len(id_bytes) != 6:
             raise ValueError("The Paradox id bytes length must equal 6")
-        data = struct.pack(f'!6s4s{4 * len(old_keys)}s', id_bytes, new_key, b''.join(old_keys))
+        data = id_bytes + self._t55xx_key_tail(password, current_password)
         return self.device.send_cmd_sync(Command.PARADOX_WRITE_TO_T55XX, data)
 
     @expect_response(Status.LF_TAG_OK)
