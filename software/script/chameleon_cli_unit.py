@@ -7782,7 +7782,7 @@ class HWBleAdvertising(DeviceRequiredUnit):
 
     def args_parser(self) -> ArgumentParserNoExit:
         parser = ArgumentParserNoExit()
-        parser.description = "Show or configure BLE advertising (disable for USB-only mode)"
+        parser.description = "Show or configure BLE advertising (disable for USB-only mode; only USB can turn it back on)"
         set_group = parser.add_mutually_exclusive_group()
         set_group.add_argument(
             "-e", "--enable", action="store_true", help="Enable BLE advertising"
@@ -7800,7 +7800,7 @@ class HWBleAdvertising(DeviceRequiredUnit):
         except UnexpectedResponseError:
             print(color_string((CR, "BLE advertising can only be changed while connected over USB.")))
             return
-        print(f" - Successfully change ble advertising to {target_str}.")
+        print(f" - Changed BLE advertising to {target_str}.")
         print(color_string((CY, "Do not forget to store your settings in flash!")))
 
     def on_exec(self, args: argparse.Namespace):

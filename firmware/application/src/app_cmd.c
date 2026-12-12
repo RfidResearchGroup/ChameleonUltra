@@ -138,8 +138,13 @@ static data_frame_tx_t *cmd_processor_save_settings(uint16_t cmd, uint16_t statu
 }
 
 static data_frame_tx_t *cmd_processor_reset_settings(uint16_t cmd, uint16_t status, uint16_t length, uint8_t *data) {
+    bool ble_advertising_was_enabled = settings_get_ble_advertising_enable();
     settings_init_config();
     status = settings_save_config();
+    // The reset turns BLE advertising back on: start it now rather than at the next wake.
+    if (!ble_advertising_was_enabled) {
+        advertising_start(false);
+    }
     return data_frame_make(cmd, status, 0, NULL);
 }
 
