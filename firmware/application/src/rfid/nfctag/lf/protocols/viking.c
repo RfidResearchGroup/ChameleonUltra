@@ -43,6 +43,10 @@ nrf_pwm_sequence_t const m_viking_pwm_seq = {
 
 typedef struct {
     uint8_t data[VIKING_DATA_SIZE];
+    // The XOR checksum misses two flips in the same bit position of any two bytes.
+    // Report a read only after two separate frames decode to the same value.
+    uint8_t candidate[VIKING_DATA_SIZE];
+    bool has_candidate;
     uint64_t raw;
     uint8_t raw_length;
     manchester *modem;
@@ -100,6 +104,7 @@ static uint8_t *viking_get_data(viking_codec *d) {
 
 static void viking_decoder_start(viking_codec *d, uint8_t format) {
     memset(d->data, 0, VIKING_DATA_SIZE);
+    d->has_candidate = false;
     d->raw = 0;
     d->raw_length = 0;
     manchester_reset(d->modem);
@@ -140,9 +145,19 @@ static bool viking_decode_feed(viking_codec *d, bool bit) {
         return false;
     }
 
-    // Only a frame that passes the checksum writes the card number.
-    memcpy(d->data, data, VIKING_DATA_SIZE);
-    return true;
+    if (d->has_candidate && memcmp(d->candidate, data, VIKING_DATA_SIZE) == 0) {
+        // Only a frame that passes the checksum writes the card number.
+        memcpy(d->data, data, VIKING_DATA_SIZE);
+        return true;
+    }
+
+    // Keep this frame as the candidate and drop its bits.
+    // The confirming frame then comes later, from new bits.
+    memcpy(d->candidate, data, VIKING_DATA_SIZE);
+    d->has_candidate = true;
+    d->raw = 0;
+    d->raw_length = 0;
+    return false;
 }
 
 static bool viking_decoder_feed(viking_codec *d, uint16_t interval) {
