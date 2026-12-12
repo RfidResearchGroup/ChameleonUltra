@@ -3,6 +3,7 @@ All notable changes to this project will be documented in this file.
 This project uses the changelog in accordance with [keepchangelog](http://keepachangelog.com/). Please use this to write notable changes, which is not the same as git commit log...
 
 ## [unreleased][unreleased]
+ - Added Paradox LF support for reading, emulation, and T55xx cloning. Reads validate CRC before accepting a frame. T55xx writes warn before enabling password mode and verify the result with one read-back attempt. (@ryodeushii)
  - Fix HID Prox copies to keep the card number of a card whose format is ambiguous (@mfcarroll)
  - Fix HID Prox reads to confirm each card with a second identical frame (@mfcarroll)
  - Fix HID Prox T5577 writes and slot settings to refuse fields that don't fit their format (@mfcarroll)
