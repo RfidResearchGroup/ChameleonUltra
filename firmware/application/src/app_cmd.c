@@ -971,13 +971,13 @@ static data_frame_tx_t *cmd_processor_paradox_write_to_t55xx(uint16_t cmd, uint1
     } PACKED payload_t;
     payload_t *payload = (payload_t *)data;
 
-    if (length < sizeof(payload_t) ||
-        (length - offsetof(payload_t, old_keys)) % sizeof(payload->old_keys) != 0) {
+    uint8_t old_key_count;
+    bool use_passwd;
+    if (!parse_t55xx_write_keys(data, length, offsetof(payload_t, old_keys), &old_key_count, &use_passwd)) {
         return data_frame_make(cmd, STATUS_PAR_ERR, 0, NULL);
     }
 
-    uint8_t old_cnt = (length - offsetof(payload_t, old_keys)) / sizeof(payload->old_keys);
-    status = write_paradox_to_t55xx(payload->card_data, payload->new_key, payload->old_keys, old_cnt);
+    status = write_paradox_to_t55xx(payload->card_data, payload->new_key, payload->old_keys, old_key_count, use_passwd);
     return data_frame_make(cmd, status, 0, NULL);
 }
 
