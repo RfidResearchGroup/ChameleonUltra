@@ -131,13 +131,18 @@ static bool viking_decode_feed(viking_codec *d, bool bit) {
 
     // Validate CRC
     uint8_t crc = 0x5A;
+    uint8_t data[VIKING_DATA_SIZE];
     for (int i = 0; i < VIKING_DATA_SIZE; i++) {
-        uint8_t data = (d->raw >> ((i + 1) * 8)) & 0xff;
-        crc ^= data;
-        d->data[VIKING_DATA_SIZE - i - 1] |= data;
+        data[VIKING_DATA_SIZE - i - 1] = (d->raw >> ((i + 1) * 8)) & 0xff;
+        crc ^= data[VIKING_DATA_SIZE - i - 1];
+    }
+    if (crc != (d->raw & 0xff)) {
+        return false;
     }
 
-    return crc == (d->raw & 0xff);
+    // Only a frame that passes the checksum writes the card number.
+    memcpy(d->data, data, VIKING_DATA_SIZE);
+    return true;
 }
 
 static bool viking_decoder_feed(viking_codec *d, uint16_t interval) {
