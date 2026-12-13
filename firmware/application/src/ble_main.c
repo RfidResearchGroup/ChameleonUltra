@@ -641,19 +641,21 @@ void advertising_stop(void) {
     sd_ble_gap_adv_stop(m_advertising.adv_handle);
 }
 
-/**@brief Stop advertising if it is running and nothing is connected. Returns true if it was stopped.
+/**@brief Stop advertising if it is enabled, running and nothing is connected. Returns true if it was stopped.
  */
 bool advertising_pause(void) {
-    if (g_is_ble_connected || m_advertising.adv_mode_current == BLE_ADV_MODE_IDLE) {
+    if (!settings_get_ble_advertising_enable() || g_is_ble_connected ||
+        m_advertising.adv_mode_current == BLE_ADV_MODE_IDLE) {
         return false;
     }
     return sd_ble_gap_adv_stop(m_advertising.adv_handle) == NRF_SUCCESS;
 }
 
 /**@brief Restart advertising stopped by advertising_pause(). Logs a failure instead of asserting.
+ * Like advertising_start(), it leaves advertising off in USB-only mode.
  */
 void advertising_resume(void) {
-    if (g_is_ble_connected) {
+    if (!settings_get_ble_advertising_enable() || g_is_ble_connected) {
         return;
     }
     if (settings_get_ble_pairing_enable_first_load()) {
