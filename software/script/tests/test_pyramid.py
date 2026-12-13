@@ -206,9 +206,9 @@ class TestPyramidRawEmuFrame(unittest.TestCase):
             )
 
     def test_command_ids(self):
-        # Shared with the Pyramid T55xx clone PR, which introduced them.
-        self.assertEqual(Command.PYRAMID_SET_EMU_ID, 5014)
-        self.assertEqual(Command.PYRAMID_GET_EMU_ID, 5015)
+        # 5014 and 5015 are the Paradox commands; these two were free on main.
+        self.assertEqual(Command.PYRAMID_SET_EMU_ID, 5018)
+        self.assertEqual(Command.PYRAMID_GET_EMU_ID, 5019)
 
 
 class TestPyramidCli(unittest.TestCase):
