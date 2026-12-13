@@ -51,6 +51,8 @@
 #define DATA_CMD_GET_LONG_PRESS_THRESHOLD       (1041)
 #define DATA_CMD_SET_LONG_PRESS_THRESHOLD       (1042)
 #define DATA_CMD_GET_BATTERY_INFO_EX            (1043)
+#define DATA_CMD_GET_BLE_ADVERTISING_ENABLE     (1044)
+#define DATA_CMD_SET_BLE_ADVERTISING_ENABLE     (1045)
 
 //
 // ******************************************************************
@@ -121,6 +123,8 @@
 #define DATA_CMD_JABLOTRON_SCAN                 (3019)
 #define DATA_CMD_JABLOTRON_WRITE_TO_T55XX       (3020)
 #define DATA_CMD_PYRAMID_SCAN                   (3021)
+#define DATA_CMD_PARADOX_SCAN                   (3022)
+#define DATA_CMD_PARADOX_WRITE_TO_T55XX         (3023)
 
 //
 // ******************************************************************
@@ -210,6 +214,8 @@
 #define DATA_CMD_JABLOTRON_GET_EMU_ID           (5011)
 #define DATA_CMD_IDTECK_SET_EMU_ID              (5012)
 #define DATA_CMD_IDTECK_GET_EMU_ID              (5013)
+#define DATA_CMD_PARADOX_SET_EMU_ID             (5014)
+#define DATA_CMD_PARADOX_GET_EMU_ID             (5015)
 #define DATA_CMD_PYRAMID_SET_EMU_ID             (5018)
 #define DATA_CMD_PYRAMID_GET_EMU_ID             (5019)
 
