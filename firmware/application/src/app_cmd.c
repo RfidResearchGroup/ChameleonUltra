@@ -138,8 +138,13 @@ static data_frame_tx_t *cmd_processor_save_settings(uint16_t cmd, uint16_t statu
 }
 
 static data_frame_tx_t *cmd_processor_reset_settings(uint16_t cmd, uint16_t status, uint16_t length, uint8_t *data) {
+    bool ble_advertising_was_enabled = settings_get_ble_advertising_enable();
     settings_init_config();
     status = settings_save_config();
+    // The reset turns BLE advertising back on: start it now rather than at the next wake.
+    if (!ble_advertising_was_enabled) {
+        advertising_start(false);
+    }
     return data_frame_make(cmd, status, 0, NULL);
 }
 
@@ -248,6 +253,37 @@ static data_frame_tx_t *cmd_processor_set_ble_pairing_enable(uint16_t cmd, uint1
         return data_frame_make(cmd, STATUS_PAR_ERR, 0, NULL);
     }
     settings_set_ble_pairing_enable(data[0]);
+    return data_frame_make(cmd, STATUS_SUCCESS, 0, NULL);
+}
+
+static data_frame_tx_t *cmd_processor_get_ble_advertising_enable(uint16_t cmd, uint16_t status, uint16_t length, uint8_t *data) {
+    uint8_t is_enable = settings_get_ble_advertising_enable();
+    return data_frame_make(cmd, STATUS_SUCCESS, 1, &is_enable);
+}
+
+static data_frame_tx_t *cmd_processor_set_ble_advertising_enable(uint16_t cmd, uint16_t status, uint16_t length, uint8_t *data) {
+    if (length != 1 || data[0] > 1) {
+        return data_frame_make(cmd, STATUS_PAR_ERR, 0, NULL);
+    }
+    // This setting can only be changed over USB, so a BLE client can't turn off
+    // the radio it is connected through (and lock itself out).
+    if (!is_usb_working()) {
+        return data_frame_make(cmd, STATUS_DEVICE_MODE_ERROR, 0, NULL);
+    }
+    // Nothing to do if unchanged. Starting advertising again while it is already
+    // running would fail in the SoftDevice and trip APP_ERROR_CHECK.
+    if (data[0] == settings_get_ble_advertising_enable()) {
+        return data_frame_make(cmd, STATUS_SUCCESS, 0, NULL);
+    }
+    settings_set_ble_advertising_enable(data[0]);
+    // Apply the change immediately so it takes effect without a reboot.
+    if (data[0]) {
+        advertising_start(false);
+    } else {
+        advertising_stop();
+        // Tear down any active link so disabling really means USB-only.
+        ble_disconnect();
+    }
     return data_frame_make(cmd, STATUS_SUCCESS, 0, NULL);
 }
 
@@ -913,6 +949,33 @@ static data_frame_tx_t *cmd_processor_ioprox_scan(uint16_t cmd, uint16_t status,
     return data_frame_make(cmd, STATUS_LF_TAG_OK, sizeof(card_data), card_data);
 }
 
+static data_frame_tx_t *cmd_processor_paradox_scan(uint16_t cmd, uint16_t status, uint16_t length, uint8_t *data) {
+    uint8_t card_data[LF_PARADOX_TAG_ID_SIZE] = {0};
+    status = scan_paradox(card_data);
+    if (status != STATUS_LF_TAG_OK) {
+        return data_frame_make(cmd, status, 0, NULL);
+    }
+    return data_frame_make(cmd, STATUS_LF_TAG_OK, sizeof(card_data), card_data);
+}
+
+static data_frame_tx_t *cmd_processor_paradox_write_to_t55xx(uint16_t cmd, uint16_t status, uint16_t length, uint8_t *data) {
+    typedef struct {
+        uint8_t card_data[LF_PARADOX_TAG_ID_SIZE];
+        uint8_t new_key[4];
+        uint8_t old_keys[4];
+    } PACKED payload_t;
+    payload_t *payload = (payload_t *)data;
+
+    if (length < sizeof(payload_t) ||
+        (length - offsetof(payload_t, old_keys)) % sizeof(payload->old_keys) != 0) {
+        return data_frame_make(cmd, STATUS_PAR_ERR, 0, NULL);
+    }
+
+    uint8_t old_cnt = (length - offsetof(payload_t, old_keys)) / sizeof(payload->old_keys);
+    status = write_paradox_to_t55xx(payload->card_data, payload->new_key, payload->old_keys, old_cnt);
+    return data_frame_make(cmd, status, 0, NULL);
+}
+
 static data_frame_tx_t *cmd_processor_ioprox_write_to_t55xx(uint16_t cmd, uint16_t status, uint16_t length, uint8_t *data) {
     typedef struct {
         uint8_t card_data[16];  // ioprox_codec_t->data layout: version, facility code, card number, raw8
@@ -1446,6 +1509,26 @@ static data_frame_tx_t *cmd_processor_ioprox_get_emu_id(uint16_t cmd, uint16_t s
     }
     tag_data_buffer_t *buffer = get_buffer_by_tag_type(TAG_TYPE_IOPROX);
     return data_frame_make(cmd, STATUS_SUCCESS, LF_IOPROX_TAG_ID_SIZE, buffer->buffer);
+}
+
+static data_frame_tx_t *cmd_processor_paradox_set_emu_id(uint16_t cmd, uint16_t status, uint16_t length, uint8_t *data) {
+    if (length != LF_PARADOX_TAG_ID_SIZE) {
+        return data_frame_make(cmd, STATUS_PAR_ERR, 0, NULL);
+    }
+    tag_data_buffer_t *buffer = get_buffer_by_tag_type(TAG_TYPE_PARADOX);
+    memcpy(buffer->buffer, data, LF_PARADOX_TAG_ID_SIZE);
+    tag_emulation_load_by_buffer(TAG_TYPE_PARADOX, false);
+    return data_frame_make(cmd, STATUS_SUCCESS, 0, NULL);
+}
+
+static data_frame_tx_t *cmd_processor_paradox_get_emu_id(uint16_t cmd, uint16_t status, uint16_t length, uint8_t *data) {
+    tag_slot_specific_type_t tag_types;
+    tag_emulation_get_specific_types_by_slot(tag_emulation_get_slot(), &tag_types);
+    if (tag_types.tag_lf != TAG_TYPE_PARADOX) {
+        return data_frame_make(cmd, STATUS_PAR_ERR, 0, data);
+    }
+    tag_data_buffer_t *buffer = get_buffer_by_tag_type(TAG_TYPE_PARADOX);
+    return data_frame_make(cmd, STATUS_SUCCESS, LF_PARADOX_TAG_ID_SIZE, buffer->buffer);
 }
 
 static data_frame_tx_t *cmd_processor_viking_set_emu_id(uint16_t cmd, uint16_t status, uint16_t length, uint8_t *data) {
@@ -3282,6 +3365,8 @@ static cmd_data_map_t m_data_cmd_map[] = {
     {    DATA_CMD_SET_BLE_PAIRING_ENABLE,       NULL,                        cmd_processor_set_ble_pairing_enable,        NULL                   },
     {    DATA_CMD_GET_SLEEP_TIMEOUT,            NULL,                        cmd_processor_get_sleep_timeout,             NULL                   },
     {    DATA_CMD_SET_SLEEP_TIMEOUT,            NULL,                        cmd_processor_set_sleep_timeout,             NULL                   },
+    {    DATA_CMD_GET_BLE_ADVERTISING_ENABLE,   NULL,                        cmd_processor_get_ble_advertising_enable,    NULL                   },
+    {    DATA_CMD_SET_BLE_ADVERTISING_ENABLE,   NULL,                        cmd_processor_set_ble_advertising_enable,    NULL                   },
     {    DATA_CMD_GET_ALL_SLOT_NICKS,           NULL,                        cmd_processor_get_all_slot_nicks,            NULL                   },
     {    DATA_CMD_GET_LONG_PRESS_THRESHOLD,     NULL,                        cmd_processor_get_long_press_threshold,      NULL                   },
     {    DATA_CMD_SET_LONG_PRESS_THRESHOLD,     NULL,                        cmd_processor_set_long_press_threshold,      NULL                   },
@@ -3323,6 +3408,8 @@ static cmd_data_map_t m_data_cmd_map[] = {
     {    DATA_CMD_PAC_WRITE_TO_T55XX,           before_lf_reader_run,        cmd_processor_pac_write_to_t55xx,            after_lf_reader_run    },
     {    DATA_CMD_JABLOTRON_SCAN,               before_lf_reader_run,        cmd_processor_jablotron_scan,                after_lf_reader_run    },
     {    DATA_CMD_JABLOTRON_WRITE_TO_T55XX,     before_lf_reader_run,        cmd_processor_jablotron_write_to_t55xx,      after_lf_reader_run    },
+    {    DATA_CMD_PARADOX_SCAN,                  before_reader_run,           cmd_processor_paradox_scan,                  NULL                   },
+    {    DATA_CMD_PARADOX_WRITE_TO_T55XX,        before_reader_run,           cmd_processor_paradox_write_to_t55xx,         NULL                   },
     {    DATA_CMD_PYRAMID_SCAN,                 before_lf_reader_run,        cmd_processor_pyramid_scan,                  after_lf_reader_run    },
     {    DATA_CMD_IDTECK_WRITE_TO_T55XX,        before_lf_reader_run,        cmd_processor_idteck_write_to_t55xx,         after_lf_reader_run    },
     {    DATA_CMD_LF_T55XX_WRITE,               before_lf_reader_run,        cmd_processor_lf_t55xx_write,                after_lf_reader_run    },
@@ -3398,6 +3485,8 @@ static cmd_data_map_t m_data_cmd_map[] = {
     {    DATA_CMD_PAC_GET_EMU_ID,                 NULL,                      cmd_processor_pac_get_emu_id,                NULL                   },
     {    DATA_CMD_JABLOTRON_SET_EMU_ID,           NULL,                      cmd_processor_jablotron_set_emu_id,          NULL                   },
     {    DATA_CMD_JABLOTRON_GET_EMU_ID,           NULL,                      cmd_processor_jablotron_get_emu_id,          NULL                   },
+    {    DATA_CMD_PARADOX_SET_EMU_ID,             NULL,                      cmd_processor_paradox_set_emu_id,             NULL                   },
+    {    DATA_CMD_PARADOX_GET_EMU_ID,             NULL,                      cmd_processor_paradox_get_emu_id,             NULL                   },
     {    DATA_CMD_IDTECK_SET_EMU_ID,              NULL,                      cmd_processor_idteck_set_emu_id,             NULL                   },
     {    DATA_CMD_IDTECK_GET_EMU_ID,              NULL,                      cmd_processor_idteck_get_emu_id,             NULL                   },
 

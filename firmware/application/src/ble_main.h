@@ -16,6 +16,7 @@ void advertising_start(bool erase_bonds);
 void advertising_stop(void);
 bool advertising_pause(void);
 void advertising_resume(void);
+void ble_disconnect(void);
 void delete_bonds_all(void);
 void nus_data_response(uint8_t *p_data, uint16_t length);
 bool is_nus_working(void);
