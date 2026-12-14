@@ -23,11 +23,22 @@
 #define PYRAMID_RAW_BITS 128
 #define PYRAMID_MAX_BITS 256   // bit ring buffer for the reader (~2 frames)
 
+// T5577: block 0 selects FSK2a at RF/50 with four data blocks; blocks 1..4 hold
+// the frame as it is sent, most significant bit first.
+#define PYRAMID_T55XX_BLOCK_COUNT (5)
+
 typedef struct {
     fsk_t *modem;                   // FSK demodulator (reader path only)
     uint8_t bits[PYRAMID_MAX_BITS]; // recovered raw bitstream
     uint16_t bit_len;
     uint8_t data[PYRAMID_DATA_SIZE];
 } pyramid_codec_t;
+
+/** @brief Lay a 16-byte frame out as the T5577 blocks of a Pyramid card.
+ *  @param frame  The 16-byte frame
+ *  @param blks   Receives PYRAMID_T55XX_BLOCK_COUNT blocks
+ *  @return The number of blocks written to blks
+ */
+uint8_t pyramid_t55xx_writer(const uint8_t *frame, uint32_t *blks);
 
 extern const protocol pyramid;

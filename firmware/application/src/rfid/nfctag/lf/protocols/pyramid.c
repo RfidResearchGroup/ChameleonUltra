@@ -5,6 +5,7 @@
 
 #include "nrf_pwm.h"
 #include "tag_base_type.h"
+#include "t55xx.h"
 
 // FSK2a, RF/50. A stored bit value of 0 is sent as fc/8 (high sub-carrier) and
 // 1 as fc/10. Verified against a real Farpointe tag captured with this device:
@@ -237,3 +238,15 @@ const protocol pyramid = {
         .feed  = (decoder_feed)pyramid_decoder_feed,
     },
 };
+
+// As Proxmark3's lf pyramid clone writes it: the configuration block, then the
+// frame in four words, first bit of the frame in the most significant bit.
+uint8_t pyramid_t55xx_writer(const uint8_t *frame, uint32_t *blks) {
+    blks[0] = T5577_PYRAMID_CONFIG;
+    for (uint8_t block = 0; block < PYRAMID_T55XX_BLOCK_COUNT - 1; block++) {
+        const uint8_t *bytes = frame + block * 4;
+        blks[block + 1] = ((uint32_t)bytes[0] << 24) | ((uint32_t)bytes[1] << 16) |
+                          ((uint32_t)bytes[2] << 8) | (uint32_t)bytes[3];
+    }
+    return PYRAMID_T55XX_BLOCK_COUNT;
+}

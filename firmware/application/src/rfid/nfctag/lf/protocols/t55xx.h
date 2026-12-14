@@ -71,6 +71,13 @@ extern "C" {
     T5577_PWD |                \
     (3 << T5577_MAXBLOCK_SHIFT))
 
+// Pyramid uses FSK2a at RF/50 and four data blocks: the whole 128-bit frame.
+#define T5577_PYRAMID_CONFIG ( \
+    T5577_BITRATE_RF_50 |      \
+    T5577_MODULATION_FSK2a |   \
+    T5577_PWD |                \
+    (4 << T5577_MAXBLOCK_SHIFT))
+
 #define T5577_IOPROX_CONFIG ( \
     T5577_BITRATE_RF_64 |      \
     T5577_MODULATION_FSK2a |   \
