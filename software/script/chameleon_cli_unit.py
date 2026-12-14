@@ -924,31 +924,78 @@ class LFIdteckIdArgsUnit(DeviceRequiredUnit):
         raise NotImplementedError("Please implement this")
 
 
-class LFPyramidRawArgsUnit(DeviceRequiredUnit):
+# The two standard Pyramid formats: the bits of the facility code and of the card number.
+PYRAMID_FORMATS = {26: (8, 16), 35: (17, 16)}
+
+
+class LFPyramidFrameArgsUnit(DeviceRequiredUnit):
+    """The frame of a Pyramid card: given as-is with --raw, or built from --fc and --cn."""
+
     @staticmethod
-    def add_raw_arg(parser: ArgumentParserNoExit, required=False):
+    def add_raw_arg(parser: ArgumentParserNoExit):
         parser.add_argument(
             "--raw",
             type=str,
-            required=required,
-            help="Farpointe/Pyramid tag frame (16 bytes hex)",
+            required=False,
+            help="Farpointe/Pyramid tag frame (16 bytes hex), used as-is",
             metavar="<hex>",
+        )
+        return parser
+
+    @staticmethod
+    def add_fmt_arg(parser: ArgumentParserNoExit):
+        parser.add_argument(
+            "--fmt",
+            type=int,
+            required=False,
+            default=26,
+            choices=sorted(PYRAMID_FORMATS),
+            help="standard format built from --fc and --cn: 26 or 35, default 26",
+            metavar="<int>",
+        )
+        return parser
+
+    @staticmethod
+    def add_frame_args(parser: ArgumentParserNoExit):
+        LFPyramidFrameArgsUnit.add_raw_arg(parser)
+        LFPyramidFrameArgsUnit.add_fmt_arg(parser)
+        parser.add_argument(
+            "--fc", type=int, required=False, help="Facility code", metavar="<int>"
+        )
+        parser.add_argument(
+            "--cn", type=int, required=False, help="Card number", metavar="<int>"
         )
         return parser
 
     def before_exec(self, args: argparse.Namespace):
         if not super().before_exec(args):
             return False
-        # raw is only optional for econfig, where omitting it means readback
-        if args.raw is not None and not re.match(r"^[a-fA-F0-9]{32}$", args.raw):
-            raise ArgsParserError("Raw frame must include 32 HEX symbols (16 bytes)")
+        # Arguments that describe no single frame are refused before anything is sent.
+        self.frame_from_args(args)
         return True
 
-    def args_parser(self) -> ArgumentParserNoExit:
-        raise NotImplementedError("Please implement this")
-
-    def on_exec(self, args: argparse.Namespace):
-        raise NotImplementedError("Please implement this")
+    @staticmethod
+    def frame_from_args(args: argparse.Namespace):
+        """The frame the arguments describe, or None when they describe no frame."""
+        has_numbers = args.fc is not None or args.cn is not None
+        if args.raw is not None and has_numbers:
+            raise ArgsParserError("--raw and --fc/--cn cannot be used together")
+        if args.raw is not None:
+            if not re.match(r"^[a-fA-F0-9]{32}$", args.raw):
+                raise ArgsParserError(
+                    "Raw frame must include 32 HEX symbols (16 bytes)"
+                )
+            return bytes.fromhex(args.raw)
+        if not has_numbers:
+            return None
+        if args.cn is None:
+            raise ArgsParserError("--cn is required with --fc")
+        try:
+            return pyramid_encode(
+                args.fmt, args.fc if args.fc is not None else 0, args.cn
+            )
+        except ValueError as e:
+            raise ArgsParserError(str(e)) from None
 
 
 class TagTypeArgsUnit(DeviceRequiredUnit):
@@ -6445,6 +6492,36 @@ def write_and_verify_paradox(cmd: chameleon_cmd.ChameleonCMD, id_bytes: bytes) -
     return True
 
 
+def write_and_verify_pyramid(cmd: chameleon_cmd.ChameleonCMD, frame: bytes) -> bool:
+    """Write once, then read the T55xx once and compare the frame it sends."""
+    print(
+        " WARNING: T55xx write enables password mode with password "
+        f"{chameleon_cmd.new_key.hex().upper()}."
+    )
+    cmd.pyramid_write_to_t55xx(frame)
+    print(f" - Pyramid frame write command sent: {frame.hex().upper()}")
+    response = cmd.pyramid_scan_response()
+    if response.status == Status.LF_TAG_NO_FOUND:
+        print(" - Pyramid T55xx write submitted; read-back failed: tag not found.")
+        return False
+    if response.status != Status.LF_TAG_OK:
+        try:
+            status_text = str(Status(response.status))
+        except ValueError:
+            status_text = f"unknown status 0x{int(response.status):02X}"
+        raise UnexpectedResponseError(f"Pyramid T55xx read-back failed: {status_text}")
+    readback = response.parsed
+    if not isinstance(readback, bytes) or len(readback) != 16:
+        raise UnexpectedResponseError("Pyramid T55xx read-back returned invalid data")
+    if readback != frame:
+        print(" - Pyramid T55xx write submitted; read-back mismatch.")
+        print(f"   Expected: {frame.hex().upper()}")
+        print(f"   Read-back: {readback.hex().upper()}")
+        return False
+    print(" - Pyramid T55xx write verified: read-back matches the frame.")
+    return True
+
+
 def pac_encode_raw(card_id: bytes) -> bytes:
     """Encode 8-byte card ID to 16-byte T55XX bitstream (128 bits).
 
@@ -6747,17 +6824,28 @@ class LFT55xxClone(ReaderRequiredUnit):
       viking   --id <8 hex>          e.g. --id DEADBEEF
       idteck   --id <16 hex>         e.g. --id 4944544BDEADBEEF
                                       (or 8 hex for payload only; preamble auto-prepended)
+      pyramid  --raw <32 hex>, or --fc <n> --cn <n> (--fmt 35 for a 17-bit facility code)
 
     Only supported on Chameleon Ultra (Lite has no LF writer).
     """
 
-    TYPES = ["em410x", "electra", "hid", "ioprox", "paradox", "pac", "viking", "idteck"]
+    TYPES = [
+        "em410x",
+        "electra",
+        "hid",
+        "ioprox",
+        "paradox",
+        "pac",
+        "viking",
+        "idteck",
+        "pyramid",
+    ]
 
     def args_parser(self) -> ArgumentParserNoExit:
         parser = ArgumentParserNoExit()
         parser.description = (
             "Clone a LF card ID onto a blank T55xx tag.\n"
-            "Supported types: em410x, electra, hid, ioprox, paradox, pac, viking, idteck.\n"
+            "Supported types: em410x, electra, hid, ioprox, paradox, pac, viking, idteck, pyramid.\n"
             "Only supported on Chameleon Ultra (Lite has no LF writer)."
         )
         parser.add_argument(
@@ -6830,6 +6918,9 @@ class LFT55xxClone(ReaderRequiredUnit):
             metavar="HEX",
             help="ioProx raw 8 bytes in hex, e.g. 007854E03A5D65AB",
         )
+        # Pyramid
+        LFPyramidFrameArgsUnit.add_raw_arg(parser)
+        LFPyramidFrameArgsUnit.add_fmt_arg(parser)
         return parser
 
     def on_exec(self, args: argparse.Namespace):
@@ -6913,6 +7004,13 @@ class LFT55xxClone(ReaderRequiredUnit):
             id_bytes = bytes.fromhex(args.id)
             write_and_verify_paradox(self.cmd, id_bytes)
 
+        elif t == "pyramid":
+            frame = LFPyramidFrameArgsUnit.frame_from_args(args)
+            if frame is None:
+                raise ArgsParserError(
+                    "--raw, or --fc and --cn, is required for pyramid"
+                )
+            write_and_verify_pyramid(self.cmd, frame)
         elif t == "pac":
             if args.id is None:
                 raise ArgsParserError("--id is required for pac (8 ASCII characters)")
@@ -7444,6 +7542,56 @@ def pyramid_is_standard(raw: bytes) -> bool:
     return raw[:3] == PYRAMID_PREAMBLE
 
 
+def crc8_maxim(data: bytes) -> int:
+    """CRC-8/Maxim, the trailer of every Pyramid frame (poly 0x31 reflected, init 0x00)."""
+    crc = 0
+    for byte in data:
+        crc ^= byte
+        for _ in range(8):
+            crc = (crc >> 1) ^ 0x8C if crc & 1 else crc >> 1
+    return crc
+
+
+def pyramid_encode(fmt_len: int, facility: int, card: int) -> bytes:
+    """Build the 16-byte (128-bit) frame of a standard Farpointe/Pyramid card.
+
+    A port of Proxmark3's getPyramidBitsEx(), so pyramid_decode() reads the result.
+    The 105 data bits are: zeros, a 1 that sets the format length, then the facility
+    code and the card number between two parity bits. Every 7 data bits get an odd
+    parity bit, and the last byte is a CRC-8/Maxim over bytes 2..14.
+    """
+    fc_bits, cn_bits = PYRAMID_FORMATS[fmt_len]
+    if not 0 <= facility < 1 << fc_bits:
+        raise ValueError(
+            f"Facility code must be 0..{(1 << fc_bits) - 1} for the {fmt_len}-bit format"
+        )
+    if not 0 <= card < 1 << cn_bits:
+        raise ValueError(
+            f"Card number must be 0..{(1 << cn_bits) - 1} for the {fmt_len}-bit format"
+        )
+    fc = [(facility >> i) & 1 for i in range(fc_bits - 1, -1, -1)]
+    cn = [(card >> i) & 1 for i in range(cn_bits - 1, -1, -1)]
+    data = [0] * (71 if fmt_len == 26 else 62) + [1]
+    if fmt_len == 26:
+        data.append(sum(fc + cn[:12]) % 2)  # even parity over the first 12 bits
+        data += fc + cn
+        data.append(1 - sum(cn[4:]) % 2)  # odd parity over the last 12 bits
+    else:
+        data.append(sum(fc) % 2)  # even parity over the facility code
+        data += fc + cn
+        data.append(
+            1 - sum(fc[-1:] + cn) % 2
+        )  # odd; the last facility bit counts twice
+    data += [0] * (98 - len(data))
+    groups = [data[i : i + 7] for i in range(0, 98, 7)]
+    frame = b"\x00" + bytes(
+        (int("".join(map(str, group)), 2) << 1) | (1 - sum(group) % 2)
+        for group in groups
+    )
+    return frame + bytes([crc8_maxim(frame[2:])])
+
+
+
 def pyramid_decode(raw: bytes):
     """Decode a 16-byte (128-bit) Farpointe/Pyramid frame.
 
@@ -7512,16 +7660,34 @@ class LFPyramidRead(ReaderRequiredUnit):
         print(f"   Raw:           {color_string((CY, raw.hex().upper()))}")
 
 
-@lf_pyramid.command("econfig")
-class LFPyramidEconfig(SlotIndexArgsAndGoUnit, LFPyramidRawArgsUnit):
+@lf_pyramid.command("write")
+class LFPyramidWriteT55xx(LFPyramidFrameArgsUnit, ReaderRequiredUnit):
     def args_parser(self) -> ArgumentParserNoExit:
         parser = ArgumentParserNoExit()
         parser.description = (
-            "Get or set the raw Farpointe/Pyramid frame emulated on a slot. "
-            "Provide --raw to set; omit it to read back the current value."
+            "Write a Farpointe/Pyramid tag frame to t55xx, either given with --raw "
+            "or built from --fc and --cn"
+        )
+        self.add_frame_args(parser)
+        return parser
+
+    def on_exec(self, args: argparse.Namespace):
+        frame = self.frame_from_args(args)
+        if frame is None:
+            raise ArgsParserError("Provide --raw, or --fc and --cn")
+        write_and_verify_pyramid(self.cmd, frame)
+
+
+@lf_pyramid.command("econfig")
+class LFPyramidEconfig(SlotIndexArgsAndGoUnit, LFPyramidFrameArgsUnit):
+    def args_parser(self) -> ArgumentParserNoExit:
+        parser = ArgumentParserNoExit()
+        parser.description = (
+            "Get or set the Farpointe/Pyramid frame emulated on a slot, either given "
+            "with --raw or built from --fc and --cn. Omit both to read back the current value."
         )
         self.add_slot_args(parser)
-        self.add_raw_arg(parser)
+        self.add_frame_args(parser)
         return parser
 
     def on_exec(self, args: argparse.Namespace):
@@ -7534,9 +7700,10 @@ class LFPyramidEconfig(SlotIndexArgsAndGoUnit, LFPyramidRawArgsUnit):
                 f"{color_string((CR, 'WARNING'))}: Slot LF type is not Pyramid. "
                 f"Set it with: hw slot type -s <n> -t Pyramid"
             )
-        if args.raw is not None:
-            self.cmd.pyramid_set_emu_id(bytes.fromhex(args.raw))
-            print(f" - Pyramid emu frame set to {args.raw.upper()}.")
+        frame = self.frame_from_args(args)
+        if frame is not None:
+            self.cmd.pyramid_set_emu_id(frame)
+            print(f" - Pyramid emu frame set to {frame.hex().upper()}.")
         else:
             response = self.cmd.pyramid_get_emu_id()
             print(f" - Pyramid emu frame: {response.hex().upper()}")
