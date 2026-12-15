@@ -810,7 +810,8 @@ class ChameleonCMD:
         """
         Write one 32-bit word of an EM4205/EM4305 tag.
 
-        The firmware checks the tag's acknowledgement but does not read the word back.
+        The firmware first checks that an EM4x05 answers, then checks the tag's
+        acknowledgement. It does not read the word back.
 
         :param block: word address, 0..15
         :param word: the 32-bit value

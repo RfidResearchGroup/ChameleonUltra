@@ -185,6 +185,25 @@ bool em4x05_login(uint32_t password) {
     return em4x05_exchange(EM4X05_CMD_LOGIN, 0, password, NULL, EM4X05_READ_TIMEOUT);
 }
 
+bool em4x05_present(void) {
+    uint32_t uid;
+    return em4x05_read_word(EM4X05_BLOCK_UID, &uid, EM4X05_READ_TIMEOUT);
+}
+
+uint8_t em4x05_read_block(uint8_t addr, uint32_t *word, uint32_t password, bool use_password) {
+    if (addr >= EM4X05_BLOCK_COUNT) return STATUS_PAR_ERR;
+    start_lf_125khz_radio();
+    bsp_delay_ms(10);
+    uint8_t status = STATUS_LF_TAG_OK;
+    if ((use_password && !em4x05_login(password)) || !em4x05_read_word(addr, word, EM4X05_READ_TIMEOUT)) {
+        // The tag answers word 1 without LOGIN, so a silent word means read protection
+        // (or word 2, which never answers).
+        status = em4x05_present() ? STATUS_LF_TAG_LOGIN_REQUIRED : STATUS_LF_TAG_NO_FOUND;
+    }
+    stop_lf_125khz_radio();
+    return status;
+}
+
 bool em4x05_write_checked(uint8_t addr, uint32_t word) {
     return em4x05_exchange(EM4X05_CMD_WRITE, addr, word, NULL, EM4X05_READ_TIMEOUT);
 }

@@ -63,9 +63,6 @@ extern "C" {
 #define EM4X05_GAP_ON_US      (18 * 8)   /* field on after a '0' gap      */
 #define EM4X05_BIT_ONE_US     (32 * 8)   /* unmodulated bit period, '1'   */
 
-/* Time the tag needs to program one EEPROM word, with margin. */
-#define EM4X05_WRITE_WAIT_MS  15
-
 #define EM4X05_FRAME_MAX_BITS (6 + 7 + 45)
 
 /* -----------------------------------------------------------------------
@@ -96,12 +93,8 @@ void em4x05_send_login(uint32_t password);
 void em4x05_send_read(uint8_t addr);
 void em4x05_send_write(uint8_t addr, uint32_t word);
 
-/* Raw word write, checked against the tag's acknowledgement. */
+/* Raw word write, checked against the tag's acknowledgement, not read back. */
 uint8_t em4x05_write_word(uint8_t addr, uint32_t word, uint32_t password, bool use_password);
-
-/* Extended clone: mode 0 keeps login protection, 1 clears it, 2 sets a new password. */
-uint8_t em4x05_clone(const uint8_t *uid, uint8_t length, uint32_t password, bool use_password,
-                     uint8_t mode, uint32_t new_password);
 
 /* Clone an EM410x ID onto an EM4205/EM4305 and verify it by reading it back. */
 uint8_t write_em410x_to_em4x05(const uint8_t *uid, uint32_t password, bool use_password);
@@ -113,6 +106,10 @@ uint8_t write_em410x_to_em4x05(const uint8_t *uid, uint32_t password, bool use_p
 /* Read one word. The field must already be on. */
 bool    em4x05_read_word(uint8_t addr, uint32_t *word, uint32_t timeout_ms);
 bool    em4x05_login(uint32_t password);
+/* A valid answer from word 1, which needs no LOGIN. The field must already be on. */
+bool    em4x05_present(void);
+/* Read one word with optional LOGIN; switches the field on and off. */
+uint8_t em4x05_read_block(uint8_t addr, uint32_t *word, uint32_t password, bool use_password);
 bool    em4x05_write_checked(uint8_t addr, uint32_t word);
 bool    em4x05_read(em4x05_data_t *out, uint32_t timeout_ms);
 uint8_t scan_em4x05(em4x05_data_t *out);

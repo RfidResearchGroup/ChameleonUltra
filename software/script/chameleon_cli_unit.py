@@ -8311,6 +8311,8 @@ class LFEm4x05ReadBlock(ReaderRequiredUnit):
     def on_exec(self, args: argparse.Namespace):
         if not 0 <= args.blk <= 15:
             raise ArgsParserError("--blk must be 0..15")
+        if args.blk == 2:
+            raise ArgsParserError("Word 2 holds the password and can never be read")
         word = self.cmd.em4x05_read_word(args.blk, parse_em4x05_password(args.pwd))
         print(f" - Word {args.blk}: {CG}{word:08X}{C0}")
 

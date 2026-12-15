@@ -65,6 +65,8 @@ static struct {
     bool logged_in;
     bool inverted;
     bool corrupt;        // flip one data bit of every READ answer
+    bool absent;         // no tag in the field
+    bool foreign;        // a non-EM4x05 tag: ACK-like pattern after any command, no READ answer
     unsigned writes, logins, reads;
 } tag;
 
@@ -80,7 +82,7 @@ static autotimer timer;
 static unsigned rf_of(uint32_t cfg) { return ((cfg & 0x3F) + 1) * 2; }
 static bool manchester_of(uint32_t cfg) { return ((cfg >> 6) & 0xF) == 1; }
 
-// Manchester signal, same envelope convention as test_lf_em410x_read.c.
+// Manchester signal, as the reader sees the tag's load modulation.
 static void signal_from_bits(const uint8_t *bits, unsigned count, unsigned repeat, unsigned clock) {
     interval_count = interval_index = elapsed_cycles = 0;
     unsigned last_fall = 0;
@@ -188,6 +190,14 @@ static void tag_receive(const uint8_t *bits, unsigned n) {
     pos = 2;
     unsigned cmd = take(bits, &pos, 4);
     assert(((cmd ^ (cmd >> 1) ^ (cmd >> 2) ^ (cmd >> 3)) & 1) == 0);  // even parity
+    if (tag.absent || (tag.foreign && cmd == EM4X05_CMD_READ)) {
+        interval_count = interval_index = 0;
+        return;
+    }
+    if (tag.foreign) {
+        answer_ack(true);
+        return;
+    }
     uint32_t word = 0;
     if (cmd == EM4X05_CMD_LOGIN) {
         assert(n == 6 + 45 && parse_word(bits, &pos, &word));
@@ -336,7 +346,7 @@ int main(void) {
     blank_tag(BLANK_CONFIG, 0);
     assert(write_em410x_to_em4x05(id, 0, false) == STATUS_LF_TAG_OK);
     expect_em410x_clone(id);
-    assert(tag.writes == 4 && tag.logins == 0);
+    assert(tag.writes == 3 && tag.logins == 0);
     uint8_t readback[15] = {0};
     field_on = false;
     assert(em410x_read(readback, 500) && memcmp(readback + 2, id, 5) == 0);
@@ -351,15 +361,33 @@ int main(void) {
     blank_tag(BLANK_CONFIG | EM4X05_CFG_WRITE_LOGIN, 0xCAFEBABE);
     assert(write_em410x_to_em4x05(id, 0, false) == STATUS_CMD_ERR);
     assert(tag.writes == 0 && tag.mem[4] == (BLANK_CONFIG | EM4X05_CFG_WRITE_LOGIN));
-    assert(write_em410x_to_em4x05(id, 0x11111111, true) == STATUS_CMD_ERR);
+    assert(write_em410x_to_em4x05(id, 0x11111111, true) == STATUS_LF_TAG_LOGIN_REQUIRED);
     assert(tag.writes == 0);
     assert(write_em410x_to_em4x05(id, 0xCAFEBABE, true) == STATUS_LF_TAG_OK);
     expect_em410x_clone(id);
 
-    // 4. Raw word write.
+    // 4. Raw word write and read, with the status for each failure.
     assert(em4x05_write_word(16, 0, 0, false) == STATUS_PAR_ERR);
+    assert(em4x05_write_word(7, 0xDEADBEEF, 0x11111111, true) == STATUS_LF_TAG_LOGIN_REQUIRED);
+    assert(em4x05_write_word(7, 0xDEADBEEF, 0, false) == STATUS_CMD_ERR);
+    assert(tag.mem[7] == 0);
     assert(em4x05_write_word(7, 0xDEADBEEF, 0xCAFEBABE, true) == STATUS_LF_TAG_OK);
     assert(tag.mem[7] == 0xDEADBEEF);
+    uint32_t value = 0;
+    assert(em4x05_read_block(7, &value, 0, false) == STATUS_LF_TAG_OK && value == 0xDEADBEEF);
+    assert(em4x05_read_block(16, &value, 0, false) == STATUS_PAR_ERR);
+    assert(em4x05_read_block(EM4X05_BLOCK_PASSWD, &value, 0xCAFEBABE, true) == STATUS_LF_TAG_LOGIN_REQUIRED);
+    tag.absent = true;
+    assert(em4x05_write_word(7, 0, 0, false) == STATUS_LF_TAG_NO_FOUND);
+    assert(em4x05_read_block(7, &value, 0xCAFEBABE, true) == STATUS_LF_TAG_NO_FOUND);
+    assert(write_em410x_to_em4x05(id, 0, false) == STATUS_LF_TAG_NO_FOUND);
+    // A non-EM4x05 tag must not turn its data stream into a write ACK.
+    tag.absent = false;
+    tag.foreign = true;
+    tag.writes = 0;
+    assert(em4x05_write_word(7, 0, 0, false) == STATUS_LF_TAG_NO_FOUND);
+    assert(tag.writes == 0 && tag.mem[7] == 0xDEADBEEF);
+    tag.foreign = false;
 
     // 5. Scan: UID + config at RF/64 and RF/32, chip type from word 0.
     const uint32_t configs[2] = {0x0001805F, EM4X05_CFG_BITRATE(32) | EM4X05_CFG_MANCHESTER | EM4X05_CFG_LWR(6)};
@@ -394,6 +422,14 @@ int main(void) {
     memset(&out, 0, sizeof(out));
     out.password = 0x0BADF00D;
     assert(scan_em4x05(&out) == STATUS_LF_TAG_OK && out.config == (0x0001805F | EM4X05_CFG_READ_LOGIN));
+    assert(em4x05_read_block(EM4X05_BLOCK_CONFIG, &value, 0, false) == STATUS_LF_TAG_LOGIN_REQUIRED);
+    assert(em4x05_read_block(EM4X05_BLOCK_CONFIG, &value, 0x12345678, true) == STATUS_LF_TAG_LOGIN_REQUIRED);
+    assert(em4x05_read_block(EM4X05_BLOCK_CONFIG, &value, 0x0BADF00D, true) == STATUS_LF_TAG_OK);
+    assert(value == (0x0001805F | EM4X05_CFG_READ_LOGIN));
+    assert(write_em410x_to_em4x05(id, 0, false) == STATUS_LF_TAG_LOGIN_REQUIRED && tag.writes == 0);
+    assert(write_em410x_to_em4x05(id, 0x0BADF00D, true) == STATUS_LF_TAG_OK);
+    expect_em410x_clone(id);
+    assert(tag.mem[4] & EM4X05_CFG_READ_LOGIN);
 
     // Explicit command acknowledgements at both supported rates and encodings.
     for (unsigned rf = 32; rf <= 64; rf += 32) {
@@ -423,16 +459,10 @@ int main(void) {
     assert(em4x05_login(0));
     stop_lf_125khz_radio();
     assert(tag.writes == 0);
-    assert(em4x05_clone(id, 5, 0, true, 0, 0) == STATUS_LF_TAG_OK);
+    assert(write_em410x_to_em4x05(id, 0, true) == STATUS_LF_TAG_OK);
     assert(tag.mem[4] & EM4X05_CFG_WRITE_LOGIN);
 
-    // 9. Electra is rejected before anything is written.
-    const uint8_t electra[13] = {0x12, 0x34, 0x56, 0x78, 0x9A, 0xFE, 0xDC, 0xBA, 0x98, 0x76, 0x54, 0x32, 0x10};
-    blank_tag(BLANK_CONFIG, 0);
-    assert(em4x05_clone(electra, 13, 0, true, 2, 0xCAFEBABE) == STATUS_PAR_ERR);
-    assert(tag.writes == 0);
-
-    puts("PASS: EM4x05 Manchester/Bi-phase ACKs, Electra rejected, zero/changed passwords, protection keep/clear, raw write, scan");
+    puts("PASS: EM4x05 Manchester/Bi-phase ACKs, zero password, login protection kept, raw read/write statuses, foreign tag, scan");
     return 0;
 }
 """
