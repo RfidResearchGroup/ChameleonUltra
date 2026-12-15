@@ -770,6 +770,57 @@ class ChameleonCMD:
         raise ValueError("The id bytes length must equal 5 (EM410X) or 13 (Electra)")
 
     @expect_response(Status.LF_TAG_OK)
+    def em410x_write_to_em4x05(
+        self, id_bytes: bytes, current_password: Union[bytes, None] = None
+    ):
+        """
+        Write an EM410X card number into an EM4205/EM4305 tag.
+
+        The firmware reads the ID back and returns CMD_ERR when it does not match.
+        Login protection already set on the tag is kept.
+
+        :param id_bytes: 5-byte EM410X ID
+        :param current_password: 4-byte password the tag is protected with now, if any
+        :return:
+        """
+        if len(id_bytes) != 5:
+            raise ValueError("The id bytes length must equal 5 (EM410X)")
+        data = id_bytes + (current_password or b"")
+        return self.device.send_cmd_sync(
+            Command.EM410X_WRITE_TO_EM4X05, data, timeout=10
+        )
+
+    @expect_response(Status.LF_TAG_OK)
+    def em4x05_read_word(self, block: int, pwd: Union[bytes, None] = None):
+        """
+        Read one 32-bit word of an EM4205/EM4305 tag.
+
+        :param block: word address, 0..15
+        :param pwd: 4-byte password; when given, LOGIN is sent before the read
+        :return: the word as an integer
+        """
+        data = struct.pack("!B", block) + (pwd or b"")
+        resp = self.device.send_cmd_sync(Command.EM4X05_READ_WORD, data)
+        if resp.status == Status.LF_TAG_OK:
+            resp.parsed = struct.unpack("!I", resp.data)[0]
+        return resp
+
+    @expect_response(Status.LF_TAG_OK)
+    def em4x05_write_word(self, block: int, word: int, pwd: Union[bytes, None] = None):
+        """
+        Write one 32-bit word of an EM4205/EM4305 tag.
+
+        The firmware checks the tag's acknowledgement but does not read the word back.
+
+        :param block: word address, 0..15
+        :param word: the 32-bit value
+        :param pwd: 4-byte password; when given, LOGIN is sent before the write
+        :return:
+        """
+        data = struct.pack("!BI", block, word) + (pwd or b"")
+        return self.device.send_cmd_sync(Command.EM4X05_WRITE_WORD, data)
+
+    @expect_response(Status.LF_TAG_OK)
     def hidprox_scan(self, format: int):
         """
         Read the length, facility code and card number of HID Prox.
@@ -890,13 +941,13 @@ class ChameleonCMD:
         Read an EM4x05 or EM4x69 tag (reader-talk-first).
 
         Response payload (14 bytes, big-endian):
-          config    4 bytes  — block 0 configuration word
-          uid       4 bytes  — EM4x05 UID
-          uid_hi    4 bytes  — EM4x69 uid_hi (zero for plain EM4x05)
-          is_em4x69 1 byte   — 1 if a 64-bit EM4x69 UID was read
-          uid_block 1 byte   — block number UID was read from
+          config    4 bytes  - word 4, configuration word
+          uid       4 bytes  - word 1, serial number
+          uid_hi    4 bytes  - always 0 (EM4x69 keeps its serial in word 1 too)
+          is_em4x69 1 byte   - 1 if word 0 reports an EM4469 or EM4369 chip
+          uid_block 1 byte   - block number UID was read from (1)
 
-        :param pwd: 32-bit password for LOGIN (default 0x00000000)
+        :param pwd: 32-bit LOGIN password, used only when the config word is read protected
         :return: parsed tuple (config, uid, uid_hi, is_em4x69, uid_block)
         """
         pwd_bytes = struct.pack("!I", pwd & 0xFFFFFFFF)
