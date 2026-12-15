@@ -3,6 +3,7 @@ All notable changes to this project will be documented in this file.
 This project uses the changelog in accordance with [keepchangelog](http://keepachangelog.com/). Please use this to write notable changes, which is not the same as git commit log...
 
 ## [unreleased][unreleased]
+ - Added EM4205/EM4305 writing: `lf em 410x write --em4x05` clones an EM410x ID, `lf em 4x05 rdbl`/`wrbl` read and write one word. The EM4x05 reader now follows the datasheet frame format, decodes the tag answer with hardware edge timing, and logs in only when the config word is read protected (@dobrozhanskyi)
  - Fix LF Viking reads failing when nothing disturbs the field (@mfcarroll)
  - Fix LF Viking reads sometimes reporting a wrong card number (@mfcarroll)
  - Added Paradox LF support for reading, emulation, and T55xx cloning. Reads validate CRC before accepting a frame. T55xx writes warn before enabling password mode and verify the result with one read-back attempt. (@ryodeushii)
