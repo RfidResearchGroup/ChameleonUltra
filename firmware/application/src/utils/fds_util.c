@@ -1,5 +1,10 @@
 #include "fds_util.h"
 #include "bsp_wdt.h"
+#include "app_util.h"
+#include "fds_internal_defs.h"
+#include "nrf_fstorage.h"
+#include "nrf_fstorage_sd.h"
+#include "nrf_delay.h"
 
 #define NRF_LOG_MODULE_NAME fds_sync
 #include "nrf_log.h"
@@ -17,6 +22,21 @@ static struct {
     bool waiting;       // task waiting done.
     bool ignore_pm;     // ignore peer manager records, defaults to true, set to false by fds_wipe
 } fds_operation_info;
+
+#define FDS_WAIT_TIMEOUT_MS 30000
+
+// Wait for a flag set by an event; feed the WDT since GC can outlast its timeout, reset on timeout
+static void fds_wait_flag(volatile bool *p_done) {
+    for (uint32_t ms = 0; !*p_done; ms++) {
+        if (ms >= FDS_WAIT_TIMEOUT_MS) APP_ERROR_CHECK(NRF_ERROR_TIMEOUT);
+        bsp_wdt_feed();
+        nrf_delay_ms(1);
+    }
+}
+
+static void fds_wait_success(void) {
+    fds_wait_flag(&fds_operation_info.success);
+}
 
 
 /**
@@ -60,17 +80,20 @@ bool fds_read_sync(uint16_t id, uint16_t key, uint16_t *length, uint8_t *buffer)
     if (fds_find_record(id, key, &record_desc)) {
         err_code = fds_record_open(&record_desc, &flash_record);            //Open the record so that it is marked as the open state
         APP_ERROR_CHECK(err_code);
+        bool ret = false;
         if (flash_record.p_header->length_words * 4 <= *length) {        // Read the data in Flash here to the given RAM
             // Make sure that the buffer will not overflow, read this record
             memcpy(buffer, flash_record.p_data, flash_record.p_header->length_words * 4);
             NRF_LOG_INFO("FDS read success.");
             *length = flash_record.p_header->length_words * 4;
-            return true;
+            ret = true;
         } else {
             NRF_LOG_INFO("FDS buffer too small, can't run memcpy, fds size = %d, buffer size = %d", flash_record.p_header->length_words * 4, *length);
         }
-        err_code = fds_record_close(&record_desc);                          // Close the file after the operation is completed
+        // An open record blocks GC of its page, so always close it
+        err_code = fds_record_close(&record_desc);
         APP_ERROR_CHECK(err_code);
+        if (ret) return true;
     }
     //If the correct data is not loaded, this record may not exist
     *length = 0;
@@ -127,9 +150,7 @@ bool fds_write_sync(uint16_t id, uint16_t key, uint16_t length, void *buffer) {
     // CCall the write implementation function without automatic GC
     ret_code_t err_code = fds_write_record_nogc(id, key, data_length_words, buffer);
     if (err_code == NRF_SUCCESS) {
-        while (!fds_operation_info.success) {
-            __NOP();
-        }; // Waiting for operation to complete
+        fds_wait_success();
     } else if (err_code == FDS_ERR_NO_SPACE_IN_FLASH) {   //Make sure there is space to operate, otherwise GC will be required
         // The current error is an error with insufficient space. Maybe we need GC
         NRF_LOG_INFO("FDS no space, gc auto start.");
@@ -140,9 +161,7 @@ bool fds_write_sync(uint16_t id, uint16_t key, uint16_t length, void *buffer) {
         fds_operation_info.success = false;
         err_code = fds_write_record_nogc(id, key, data_length_words, buffer);
         if (err_code == NRF_SUCCESS) {
-            while (!fds_operation_info.success) {
-                __NOP();
-            }; // Waiting for operation to complete
+            fds_wait_success();
         } else if (err_code == FDS_ERR_NO_SPACE_IN_FLASH) {
             //After gc once, I found that there is still no space, so it may be that the developer did not consider the space distribution and caused overflow
             NRF_LOG_ERROR("FDS no space to write.");
@@ -174,9 +193,7 @@ int fds_delete_sync(uint16_t id, uint16_t key) {
         err_code = fds_record_delete(&record_desc);
         APP_ERROR_CHECK(err_code);
         delete_count++;
-        while (!fds_operation_info.success) {
-            __NOP();
-        }; //Waiting for operation to complete
+        fds_wait_success();
     }
     return delete_count;
 }
@@ -263,6 +280,58 @@ static void fds_evt_handler(fds_evt_t const *p_evt) {
     }
 }
 
+static bool fds_page_is_ours(uint32_t const *p_page) {
+    if (p_page[0] == FDS_PAGE_TAG_MAGIC && (p_page[1] == FDS_PAGE_TAG_DATA || p_page[1] == FDS_PAGE_TAG_SWAP)) return true;
+    // Fully erased, or only the magic word written (an interrupted tagging): fds can tag it
+    for (uint32_t w = (p_page[0] == FDS_PAGE_TAG_MAGIC) ? 1 : 0; w < FDS_VIRTUAL_PAGE_SIZE; w++) {
+        if (p_page[w] != 0xFFFFFFFF) return false;
+    }
+    return true;
+}
+
+static volatile bool m_erase_done;
+static volatile bool m_erase_ok;
+
+static void fds_erase_evt_handler(nrf_fstorage_evt_t *p_evt) {
+    m_erase_ok = (p_evt->result == NRF_SUCCESS);
+    m_erase_done = true;
+}
+
+NRF_FSTORAGE_DEF(nrf_fstorage_t m_fds_area) = {
+    .evt_handler = fds_erase_evt_handler,
+};
+
+/**
+ * fds never uses a page in its area that holds other data (e.g. leftovers of an older flash layout),
+ * so erase such pages. fds only picks them up after a reboot.
+ */
+static bool fds_erase_foreign_pages(void) {
+    uint32_t const vpage_bytes = FDS_VIRTUAL_PAGE_SIZE * sizeof(uint32_t);
+    uint32_t end = BOOTLOADER_ADDRESS;
+    if (end == 0xFFFFFFFF) end = NRF_FICR->CODESIZE * NRF_FICR->CODEPAGESIZE;
+    end -= FDS_VIRTUAL_PAGES_RESERVED * vpage_bytes;
+    m_fds_area.start_addr = end - FDS_VIRTUAL_PAGES * vpage_bytes;
+    m_fds_area.end_addr = end;
+    if (nrf_fstorage_init(&m_fds_area, &nrf_fstorage_sd, NULL) != NRF_SUCCESS) return false;
+
+    bool ok = true;
+    for (uint32_t addr = m_fds_area.start_addr; addr < end; addr += vpage_bytes) {
+        if (fds_page_is_ours((uint32_t const *)addr)) continue;
+        NRF_LOG_INFO("Erasing foreign page at %08x", addr);
+        m_erase_done = false;
+        if (nrf_fstorage_erase(&m_fds_area, addr, vpage_bytes / NRF_FICR->CODEPAGESIZE, NULL) != NRF_SUCCESS) {
+            ok = false;
+            break;
+        }
+        fds_wait_flag(&m_erase_done);
+        if (!m_erase_ok) {
+            ok = false;
+            break;
+        }
+    }
+    return ok;
+}
+
 /**
  *Initialize the FDS library of NRF52
  */
@@ -282,9 +351,7 @@ void fds_gc_sync(void) {
     fds_operation_info.success = false;
     ret_code_t err_code = fds_gc();
     APP_ERROR_CHECK(err_code);
-    while (!fds_operation_info.success) {
-        __NOP();
-    };
+    fds_wait_success();
 }
 
 static bool fds_next_record_delete_sync() {
@@ -305,9 +372,7 @@ static bool fds_next_record_delete_sync() {
         return false;
     }
 
-    while (!fds_operation_info.success) {
-        __NOP();
-    }
+    fds_wait_success();
 
     NRF_LOG_INFO("Record id=%08x deleted successfully", fds_operation_info.record_id);
     return true;
@@ -320,5 +385,5 @@ bool fds_wipe(void) {
         bsp_wdt_feed();
     }
     fds_gc_sync();
-    return true;
+    return fds_erase_foreign_pages();
 }
