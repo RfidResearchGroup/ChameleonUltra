@@ -7,6 +7,7 @@ This project uses the changelog in accordance with [keepchangelog](http://keepac
  - Fix LF Viking reads sometimes reporting a wrong card number (@mfcarroll)
  - Added Paradox LF support for reading, emulation, and T55xx cloning. Reads validate CRC before accepting a frame. T55xx writes warn before enabling password mode and verify the result with one read-back attempt. (@ryodeushii)
  - Fix reset when BLE bonds are deleted while connected (@mfcarroll)
+ - Fix MIFARE Classic 4K emulation selecting the trailer access bits for data blocks in large sectors (@jiawku)
  - Fixed ISO14443-4 (T=CL) tag emulation silently truncating any received command of 32+ bytes (e.g. an EMV GPO with a full PDOL): `nfc_tag_14a_unwrap_frame` returned the data-bit count as `uint8_t`, wrapping it mod 256 (@whitewhidow)
  - Added `hw settings bleadv` to turn BLE advertising off for USB-only use (@naaraxi)
 
