@@ -982,6 +982,49 @@ class ChameleonCMD:
             resp.parsed = resp.data[:16]
         return resp
 
+    def pyramid_scan_response(self):
+        """Read a Farpointe/Pyramid tag and return the raw response status, for verification paths."""
+        resp = self.device.send_cmd_sync(Command.PYRAMID_SCAN)
+        if resp.status == Status.LF_TAG_OK:
+            resp.parsed = resp.data[:16]
+        return resp
+
+    @expect_response(Status.SUCCESS)
+    def pyramid_set_emu_id(self, id: bytes):
+        """
+        Set the Farpointe/Pyramid frame emulated on the active slot.
+
+        :param id: 16-byte (128-bit) frame, as returned by pyramid_scan()
+        """
+        if len(id) != 16:
+            raise ValueError("The id bytes length must equal 16")
+        return self.device.send_cmd_sync(Command.PYRAMID_SET_EMU_ID, id)
+
+    @expect_response(Status.SUCCESS)
+    def pyramid_get_emu_id(self):
+        """
+        Get the Farpointe/Pyramid frame emulated on the active slot.
+        """
+        resp = self.device.send_cmd_sync(Command.PYRAMID_GET_EMU_ID)
+        if resp.status == Status.SUCCESS:
+            resp.parsed = resp.data[:16]
+        return resp
+
+    @expect_response(Status.LF_TAG_OK)
+    def pyramid_write_to_t55xx(self, id_bytes: bytes):
+        """Write a 16-byte Farpointe/Pyramid frame to t55xx, using the password sequence of the project.
+
+        Firmware tries the legacy passwords, sets the new password in block 7, then
+        sends the configuration and data writes. T5577 has no write acknowledgement;
+        read the tag back to verify its contents.
+        """
+        if len(id_bytes) != 16:
+            raise ValueError("The Pyramid frame length must equal 16")
+        data = struct.pack(
+            f"!16s4s{4 * len(old_keys)}s", id_bytes, new_key, b"".join(old_keys)
+        )
+        return self.device.send_cmd_sync(Command.PYRAMID_WRITE_TO_T55XX, data)
+
     @expect_response(Status.LF_TAG_OK)
     def jablotron_write_to_t55xx(self, id_bytes: bytes):
         """
