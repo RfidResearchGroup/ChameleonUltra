@@ -1,5 +1,11 @@
 #include "fds_util.h"
 #include "bsp_wdt.h"
+#include "app_util.h"
+#include "fds_internal_defs.h"
+#include "nrf_fstorage.h"
+#include "nrf_fstorage_sd.h"
+#include "nrf_delay.h"
+#include "nrf_sdh_soc.h"
 
 #define NRF_LOG_MODULE_NAME fds_sync
 #include "nrf_log.h"
@@ -13,10 +19,32 @@ static struct {
     uint32_t record_id; // record id, used for sync delete
     uint16_t id;        // file id
     uint16_t key;       // file key
-    bool success;       // task is success
+    volatile bool success; // task is success
     bool waiting;       // task waiting done.
     bool ignore_pm;     // ignore peer manager records, defaults to true, set to false by fds_wipe
 } fds_operation_info;
+
+#define FDS_WAIT_TIMEOUT_MS 30000
+
+// Wait for a page erase to finish; feed the WDT meanwhile, reset on timeout
+static void fds_wait_flag(volatile bool *p_done) {
+    for (uint32_t ms = 0; !*p_done; ms++) {
+        if (ms >= FDS_WAIT_TIMEOUT_MS) APP_ERROR_CHECK(NRF_ERROR_TIMEOUT);
+        bsp_wdt_feed();
+        nrf_delay_ms(1);
+    }
+}
+
+static volatile uint32_t m_flash_progress;
+
+static void flash_progress_handler(uint32_t event, void *context) {
+    UNUSED_PARAMETER(context);
+    if (event == NRF_EVT_FLASH_OPERATION_SUCCESS) {
+        ++m_flash_progress;
+    }
+}
+
+NRF_SDH_SOC_OBSERVER(m_flash_progress_observer, 1, flash_progress_handler, NULL);
 
 
 /**
@@ -57,6 +85,7 @@ bool fds_read_sync(uint16_t id, uint16_t key, uint16_t *length, uint8_t *buffer)
     ret_code_t          err_code;       //The results of the operation
     fds_flash_record_t  flash_record;   // Pointing to the actual information in Flash
     fds_record_desc_t   record_desc;    // Recorded handle
+    bool success = false;
     if (fds_find_record(id, key, &record_desc)) {
         err_code = fds_record_open(&record_desc, &flash_record);            //Open the record so that it is marked as the open state
         APP_ERROR_CHECK(err_code);
@@ -65,16 +94,17 @@ bool fds_read_sync(uint16_t id, uint16_t key, uint16_t *length, uint8_t *buffer)
             memcpy(buffer, flash_record.p_data, flash_record.p_header->length_words * 4);
             NRF_LOG_INFO("FDS read success.");
             *length = flash_record.p_header->length_words * 4;
-            return true;
+            success = true;
         } else {
             NRF_LOG_INFO("FDS buffer too small, can't run memcpy, fds size = %d, buffer size = %d", flash_record.p_header->length_words * 4, *length);
         }
         err_code = fds_record_close(&record_desc);                          // Close the file after the operation is completed
         APP_ERROR_CHECK(err_code);
     }
-    //If the correct data is not loaded, this record may not exist
-    *length = 0;
-    return false;
+    if (!success) {
+        *length = 0;
+    }
+    return success;
 }
 
 /**
@@ -263,6 +293,58 @@ static void fds_evt_handler(fds_evt_t const *p_evt) {
     }
 }
 
+static bool fds_page_is_usable(uint32_t const *p_page) {
+    if (p_page[0] == FDS_PAGE_TAG_MAGIC && (p_page[1] == FDS_PAGE_TAG_DATA || p_page[1] == FDS_PAGE_TAG_SWAP)) return true;
+    // Fully erased, or only the magic word written (an interrupted tagging): fds can tag it
+    for (uint32_t w = (p_page[0] == FDS_PAGE_TAG_MAGIC) ? 1 : 0; w < FDS_VIRTUAL_PAGE_SIZE; w++) {
+        if (p_page[w] != 0xFFFFFFFF) return false;
+    }
+    return true;
+}
+
+static volatile bool m_erase_done;
+static volatile bool m_erase_ok;
+
+static void fds_erase_evt_handler(nrf_fstorage_evt_t *p_evt) {
+    m_erase_ok = (p_evt->result == NRF_SUCCESS);
+    m_erase_done = true;
+}
+
+NRF_FSTORAGE_DEF(nrf_fstorage_t m_fds_area) = {
+    .evt_handler = fds_erase_evt_handler,
+};
+
+/**
+ * fds never uses a page in its area that holds other data (e.g. leftovers of an older flash layout),
+ * so erase such pages. fds only picks them up after a reboot.
+ */
+static bool fds_erase_unusable_pages(void) {
+    uint32_t const vpage_bytes = FDS_VIRTUAL_PAGE_SIZE * sizeof(uint32_t);
+    uint32_t end = BOOTLOADER_ADDRESS;
+    if (end == 0xFFFFFFFF) end = NRF_FICR->CODESIZE * NRF_FICR->CODEPAGESIZE;
+    end -= FDS_VIRTUAL_PAGES_RESERVED * vpage_bytes;
+    m_fds_area.start_addr = end - FDS_VIRTUAL_PAGES * vpage_bytes;
+    m_fds_area.end_addr = end;
+    if (nrf_fstorage_init(&m_fds_area, &nrf_fstorage_sd, NULL) != NRF_SUCCESS) return false;
+
+    bool ok = true;
+    for (uint32_t addr = m_fds_area.start_addr; addr < end; addr += vpage_bytes) {
+        if (fds_page_is_usable((uint32_t const *)addr)) continue;
+        NRF_LOG_INFO("Erasing unusable page at %08x", addr);
+        m_erase_done = false;
+        if (nrf_fstorage_erase(&m_fds_area, addr, vpage_bytes / NRF_FICR->CODEPAGESIZE, NULL) != NRF_SUCCESS) {
+            ok = false;
+            break;
+        }
+        fds_wait_flag(&m_erase_done);
+        if (!m_erase_ok) {
+            ok = false;
+            break;
+        }
+    }
+    return ok;
+}
+
 /**
  *Initialize the FDS library of NRF52
  */
@@ -279,12 +361,18 @@ void fds_util_init() {
 }
 
 void fds_gc_sync(void) {
+    uint32_t last_progress = m_flash_progress;
     fds_operation_info.success = false;
     ret_code_t err_code = fds_gc();
     APP_ERROR_CHECK(err_code);
     while (!fds_operation_info.success) {
-        __NOP();
-    };
+        // FDS only reports completion after the entire pass.
+        uint32_t progress = m_flash_progress;
+        if (progress != last_progress) {
+            last_progress = progress;
+            bsp_wdt_feed();
+        }
+    }
 }
 
 static bool fds_next_record_delete_sync() {
@@ -320,5 +408,5 @@ bool fds_wipe(void) {
         bsp_wdt_feed();
     }
     fds_gc_sync();
-    return true;
+    return fds_erase_unusable_pages();
 }
