@@ -7573,7 +7573,9 @@ def pyramid_encode(fmt_len: int, facility: int, card: int) -> bytes:
     cn = [(card >> i) & 1 for i in range(cn_bits - 1, -1, -1)]
     data = [0] * (71 if fmt_len == 26 else 62) + [1]
     if fmt_len == 26:
-        data.append(sum(fc + cn[:12]) % 2)  # even parity over the first 12 bits
+        data.append(
+            sum(fc + cn[:4]) % 2
+        )  # even parity over the first 12 of the 24 data bits
         data += fc + cn
         data.append(1 - sum(cn[4:]) % 2)  # odd parity over the last 12 bits
     else:
@@ -7589,7 +7591,6 @@ def pyramid_encode(fmt_len: int, facility: int, card: int) -> bytes:
         for group in groups
     )
     return frame + bytes([crc8_maxim(frame[2:])])
-
 
 
 def pyramid_decode(raw: bytes):

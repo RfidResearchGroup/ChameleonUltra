@@ -221,6 +221,29 @@ class TestPyramidEncode(unittest.TestCase):
             self.assertTrue(pyramid_is_standard(frame))
             self.assertEqual(pyramid_decode(frame), (26, facility, card))
 
+    def test_26_bit_parity_follows_the_wiegand_definition(self):
+        # The leading parity bit covers the first 12 of the 24 data bits and the
+        # trailing one the last 12, as Proxmark3's wiegand_add_parity() does. The
+        # first version of the encoder built the leading one from 20 bits instead,
+        # and nothing else caught it: the decoder does not look at these two bits.
+        self.assertEqual(
+            pyramid_encode(26, 1, 16), bytes.fromhex("00010101010101010101016110014023")
+        )
+        rng = random.Random(3)
+        for facility, card in [(1, 16), (255, 65535), (0, 1), (128, 32768)] + [
+            (rng.randrange(256), rng.randrange(65536)) for _ in range(200)
+        ]:
+            frame = pyramid_encode(26, facility, card)
+            data = data_bits(frame)
+            self.assertEqual(data[:71], [0] * 71)
+            self.assertEqual(data[71], 1)
+            first = bits_of(facility, 8) + bits_of(card, 16)[:4]
+            last = bits_of(card, 16)[4:]
+            self.assertEqual(data[73:85], first)
+            self.assertEqual(data[85:97], last)
+            self.assertEqual(data[72], sum(first) % 2)
+            self.assertEqual(data[97], 1 - sum(last) % 2)
+
     def test_35_bit_frames(self):
         values = [(0, 0), (0x1FFFF, 65535), (1000, 123), (65536, 7)]
         rng = random.Random(2)
