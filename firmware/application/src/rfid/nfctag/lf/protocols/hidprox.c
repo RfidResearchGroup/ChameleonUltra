@@ -18,12 +18,13 @@
 
 // NOTE: These LF_FSK2a_* defines are intentionally local to this .c file
 // to allow per-protocol timing tuning (do not move to a shared header).
-#define LF_FSK2a_PWM_LO_FREQ_LOOP (5)
 #define LF_FSK2a_PWM_LO_FREQ_TOP_VALUE (10)
-#define LF_FSK2a_PWM_HI_FREQ_LOOP (6)
 #define LF_FSK2a_PWM_HI_FREQ_TOP_VALUE (8)
+// RF/50: a bit lasts 50 carrier cycles, as on a T5577
+#define LF_FSK2a_BIT_CYCLES (50)
 
-static nrf_pwm_values_wave_form_t m_hidprox_pwm_seq_vals[HIDPROX_RAW_SIZE * 6] = {};
+// fc/8 doesn't divide 50, so a 0 bit takes 6 or 7 periods
+static nrf_pwm_values_wave_form_t m_hidprox_pwm_seq_vals[HIDPROX_RAW_SIZE * 7] = {};
 
 nrf_pwm_sequence_t m_hidprox_pwm_seq = {
     .values.p_wave_form = m_hidprox_pwm_seq_vals,
@@ -199,6 +200,7 @@ const nrf_pwm_sequence_t *hidprox_modulator(hidprox_codec *d, uint8_t *buf) {
     uint32_t hi, mid, bot;
     hidprox_raw_data(&card, &hi, &mid, &bot);
     int k = 0;
+    uint32_t cycles = 0;  // carrier cycles sent since the frame started
     for (int i = 0; i < HIDPROX_RAW_SIZE; i++) {
         bool bit = false;
         if (i < 32) {
@@ -208,18 +210,14 @@ const nrf_pwm_sequence_t *hidprox_modulator(hidprox_codec *d, uint8_t *buf) {
         } else {
             bit = (bot >> (95 - i)) & 1;
         }
-        if (!bit) {
-            for (int j = 0; j < LF_FSK2a_PWM_HI_FREQ_LOOP; j++) {
-                m_hidprox_pwm_seq_vals[k].channel_0 = LF_FSK2a_PWM_HI_FREQ_TOP_VALUE / 2;
-                m_hidprox_pwm_seq_vals[k].counter_top = LF_FSK2a_PWM_HI_FREQ_TOP_VALUE;
-                k++;
-            }
-        } else {
-            for (int j = 0; j < LF_FSK2a_PWM_LO_FREQ_LOOP; j++) {
-                m_hidprox_pwm_seq_vals[k].channel_0 = LF_FSK2a_PWM_LO_FREQ_TOP_VALUE / 2;
-                m_hidprox_pwm_seq_vals[k].counter_top = LF_FSK2a_PWM_LO_FREQ_TOP_VALUE;
-                k++;
-            }
+        uint16_t top = bit ? LF_FSK2a_PWM_LO_FREQ_TOP_VALUE : LF_FSK2a_PWM_HI_FREQ_TOP_VALUE;
+        // End each bit at the subcarrier period edge nearest its RF/50 boundary, counted from the frame start
+        uint32_t boundary = (uint32_t)(i + 1) * LF_FSK2a_BIT_CYCLES;
+        while (cycles + top / 2 < boundary) {
+            m_hidprox_pwm_seq_vals[k].channel_0 = top / 2;
+            m_hidprox_pwm_seq_vals[k].counter_top = top;
+            k++;
+            cycles += top;
         }
     }
     m_hidprox_pwm_seq.length = k * 4;
