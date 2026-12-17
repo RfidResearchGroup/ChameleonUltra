@@ -18,6 +18,10 @@
 NRF_LOG_MODULE_REGISTER();
 
 #define HIDPROX_BUFFER_SIZE (6144)
+// The decoder reads a bit from each group of samples, counting from the read's first sample. If the read starts
+// near the middle of a bit, each group holds parts of two bits. The decoder can then miss every frame. A second
+// decoder starts half a bit later.
+#define HIDPROX_PHASE_OFFSET (FSK_BITRATE_HID / 2)
 
 static circular_buffer cb;
 
@@ -42,6 +46,9 @@ static void uninit_hidprox_hw(void) {
 bool hidprox_read(uint8_t *data, uint8_t format_hint, uint32_t timeout_ms) {
     void *codec = hidprox.alloc();
     hidprox.decoder.start(codec, format_hint);
+    void *codec_late = hidprox.alloc();
+    hidprox.decoder.start(codec_late, format_hint);
+    uint32_t skipped = 0;
 
     cb_init(&cb, HIDPROX_BUFFER_SIZE, sizeof(uint16_t));
     init_hidprox_hw();
@@ -57,6 +64,13 @@ bool hidprox_read(uint8_t *data, uint8_t format_hint, uint32_t timeout_ms) {
                 ok = true;
                 break;
             }
+            if (skipped < HIDPROX_PHASE_OFFSET) {
+                skipped++;
+            } else if (hidprox.decoder.feed(codec_late, val)) {
+                memcpy(data, hidprox.get_data(codec_late), hidprox.data_size);
+                ok = true;
+                break;
+            }
         }
     }
 
@@ -66,5 +80,6 @@ bool hidprox_read(uint8_t *data, uint8_t format_hint, uint32_t timeout_ms) {
     cb_free(&cb);
 
     hidprox.free(codec);
+    hidprox.free(codec_late);
     return ok;
 }

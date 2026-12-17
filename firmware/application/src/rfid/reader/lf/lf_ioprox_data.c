@@ -16,6 +16,10 @@
 NRF_LOG_MODULE_REGISTER();
 
 #define IOPROX_BUFFER_SIZE (6144)
+// The decoder reads a bit from each group of samples, counting from the read's first sample. If the read starts
+// near the middle of a bit, each group holds parts of two bits. The decoder can then miss every frame. A second
+// decoder starts half a bit later.
+#define IOPROX_PHASE_OFFSET (FSK_BITRATE_IOPROX / 2)
 
 static circular_buffer cb;
 
@@ -81,12 +85,16 @@ static void uninit_ioprox_hw(void) {
 
 bool ioprox_read(uint8_t *data, uint8_t format_hint, uint32_t timeout_ms) {
     void      *codec = NULL;
+    void      *codec_late = NULL;
+    uint32_t   skipped = 0;
     autotimer *p_at  = NULL;
     uint16_t   val   = 0;
     bool       ok    = false;
 
     codec = ioprox.alloc();
     ioprox.decoder.start(codec, format_hint);
+    codec_late = ioprox.alloc();
+    ioprox.decoder.start(codec_late, format_hint);
 
     cb_init(&cb, IOPROX_BUFFER_SIZE, sizeof(uint16_t));
     init_ioprox_hw();
@@ -98,6 +106,11 @@ bool ioprox_read(uint8_t *data, uint8_t format_hint, uint32_t timeout_ms) {
             if (ioprox.decoder.feed(codec, val)) {
                 memcpy(data, ioprox.get_data(codec), ioprox.data_size);
                 ok = true;
+            } else if (skipped < IOPROX_PHASE_OFFSET) {
+                skipped++;
+            } else if (ioprox.decoder.feed(codec_late, val)) {
+                memcpy(data, ioprox.get_data(codec_late), ioprox.data_size);
+                ok = true;
             }
         }
     }
@@ -106,6 +119,7 @@ bool ioprox_read(uint8_t *data, uint8_t format_hint, uint32_t timeout_ms) {
     uninit_ioprox_hw();
     cb_free(&cb);
     ioprox.free(codec);
+    ioprox.free(codec_late);
 
     return ok;
 }
