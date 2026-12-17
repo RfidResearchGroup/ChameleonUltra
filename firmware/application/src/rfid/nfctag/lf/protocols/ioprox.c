@@ -310,6 +310,7 @@ static void ioprox_decoder_start(void *codec, uint8_t format_hint) {
     d->bit_len = 0;
     memset(d->bits, 0, sizeof(d->bits));
     memset(d->data, 0, sizeof(d->data));
+    d->has_candidate = false;
 }
 
 static bool ioprox_decoder_feed(void *codec, uint16_t val) {
@@ -324,9 +325,23 @@ static bool ioprox_decoder_feed(void *codec, uint16_t val) {
     push_bit(d, (uint8_t)(bit ? 1u : 0u));
 
     if (d->bit_len >= IOPROX_SCAN_BITS) {
-        if (scan_tail(d) >= 0) {
-            ioprox_reset_bits(d);
-            return true;
+        int idx = scan_tail(d);
+        if (idx >= 0) {
+            // The checksum passes a frame whose bit errors cancel in the sum.
+            // Report a card only after two separate frames decode to the same data.
+            if (d->has_candidate && memcmp(d->candidate, d->data, IOPROX_DATA_SIZE) == 0) {
+                ioprox_reset_bits(d);
+                return true;
+            }
+
+            // Keep this frame as the candidate and drop the buffered bits up to the frame's end.
+            // The next frame, whose preamble stays in the buffer, can confirm the candidate with all-new data bits.
+            memcpy(d->candidate, d->data, IOPROX_DATA_SIZE);
+            d->has_candidate = true;
+            uint16_t used = (uint16_t)(idx + 64);
+            memmove(d->bits, d->bits + used, d->bit_len - used);
+            d->bit_len -= used;
+            return false;
         }
 
         // Discard oldest 64 bits when buffer grows too large to prevent stale noise buildup
