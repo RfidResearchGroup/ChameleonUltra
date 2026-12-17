@@ -221,15 +221,16 @@ bool ioprox_encode_params_to_data(uint8_t version, uint8_t facility, uint16_t nu
     return true;
 }
 
-// Scans the tail of the bit buffer for a valid ioProx frame.
-// To keep CPU load low, only the last ~5 frames (320 bits) are scanned.
+// scan_tail() checks a frame and the next frame's preamble at each frame position.
+#define IOPROX_SCAN_BITS (64 + 10)
+
+// Checks whether the newest bits hold a valid ioProx frame and the next frame's preamble.
+// ioprox_decoder_feed() must call this after every new bit. This checks only the newest frame position.
 // Returns true if a valid frame (checksum OK) was decoded into d->data.
 static bool scan_tail(ioprox_codec_t *d) {
-    // Need at least 128 bits to verify two consecutive 64-bit frames
-    if (d->bit_len < 128) return false;
+    if (d->bit_len < IOPROX_SCAN_BITS) return false;
 
-    // Limit scan to the last 320 bits (~5 frames) for performance
-    uint16_t start_from = (d->bit_len > 320) ? (uint16_t)(d->bit_len - 320) : 0;
+    uint16_t start_from = (uint16_t)(d->bit_len - IOPROX_SCAN_BITS);
 
     for (uint16_t i = start_from; (uint16_t)(i + 64 + 10) <= d->bit_len; i++) {
         for (int inv_i = 0; inv_i <= 1; inv_i++) {
@@ -320,7 +321,7 @@ static bool ioprox_decoder_feed(void *codec, uint16_t val) {
 
     push_bit(d, (uint8_t)(bit ? 1u : 0u));
 
-    if (d->bit_len >= 128) {
+    if (d->bit_len >= IOPROX_SCAN_BITS) {
         if (scan_tail(d)) {
             ioprox_reset_bits(d);
             return true;
