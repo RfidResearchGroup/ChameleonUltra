@@ -9385,14 +9385,10 @@ def _print_14a_sniff_summary(frames):
                 else:
                     print(f"     {CG}Key candidates: [{', '.join(possible_keys)}]{C0}")
             elif not found_at:
-                n = ns[0]
                 print(
                     f"     {CY}Only one exchange captured — "
-                    f"need a second auth to crack{C0}"
-                )
-                print(
-                    f"     {CC}When paired, run:{C0} "
-                    f"mfkey64 {uid} {n['nt']} {n['nr']} {n['ar']} <nt2>"
+                    f"need a second failed auth of this block and key type "
+                    f"to crack with mfkey32v2{C0}"
                 )
 
 
