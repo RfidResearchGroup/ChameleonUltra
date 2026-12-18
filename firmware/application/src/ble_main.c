@@ -796,7 +796,10 @@ static void battery_level_meas_timeout_handler(void *p_context) {
     // check low battery level, if level == 0 for several consecutive readings in a row,
     // we can try to shutdown. A single sample is not trusted on its own.
     if (percentage_batt_lvl == 0) {
-        if (++m_low_battery_count >= LOW_BATT_SHUTDOWN_COUNT) {
+        if (m_low_battery_count < LOW_BATT_SHUTDOWN_COUNT) {
+            m_low_battery_count++;
+        }
+        if (m_low_battery_count >= LOW_BATT_SHUTDOWN_COUNT) {
             NRF_LOG_INFO("battery too low, try to shutdown...");
             g_is_low_battery_shutdown = true;
             sleep_timer_start(SLEEP_NO_BATTERY_SHUTDOWN);
