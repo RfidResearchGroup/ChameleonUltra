@@ -17,7 +17,7 @@ search-path = ["script"]
 
 [dependency-groups]
 dev = [
-    "pyrefly>=0.28.0",
+    "pyrefly>=1.5.3",
     "ruff>=0.12.8",
 ]
 
