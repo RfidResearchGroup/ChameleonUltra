@@ -9357,45 +9357,43 @@ def _print_14a_sniff_summary(frames):
                         print(f"   {CR}mfkey64 found no key{C0}")
                     break
 
-            if not found_at:
-                if len(ns) >= 2:
-                    # Case B: two paired incomplete auths
-                    possible_keys = set()
-                    for n0, n1 in itertools.combinations(ns, 2):
-                        cmd32 = f"mfkey32v2 {uid} {n0['nt']} {n0['nr']} {n0['ar']} {n1['nt']} {n1['nr']} {n1['ar']}"
-                        print(f"     {CC}mfkey32v2:{C0} {cmd32}")
-                        key = _run_mfkey32v2_sniff(n0, n1)
-                        if key not in (_TOOL_MISSING, _TOOL_BLOCKED, _TOOL_NO_KEY):
-                            possible_keys.add(key.upper())
-                        elif key == _TOOL_MISSING:
-                            print(
-                                f"     {CY}mfkey32v2 binary not found in bin/ — "
-                                f"run the commands above manually{C0}"
-                            )
-                        elif key == _TOOL_BLOCKED:
-                            print(
-                                f"     {CY}mfkey32v2 could not be executed "
-                                f"(antivirus / permissions) — "
-                                f"run the commands above manually{C0}"
-                            )
-                    if len(possible_keys) == 0:
-                        print(f"     {CR}mfkey32v2 found no key{C0}")
-                    elif len(possible_keys) == 1:
-                        print(f"     {CG}Key: [{next(iter(possible_keys))}]{C0}")
-                    else:
+            failed = [n for n in ns if not n.get("at")]
+            if len(failed) >= 2:
+                # Case B: two paired incomplete auths
+                possible_keys = set()
+                for n0, n1 in itertools.combinations(failed, 2):
+                    cmd32 = f"mfkey32v2 {uid} {n0['nt']} {n0['nr']} {n0['ar']} {n1['nt']} {n1['nr']} {n1['ar']}"
+                    print(f"     {CC}mfkey32v2:{C0} {cmd32}")
+                    key = _run_mfkey32v2_sniff(n0, n1)
+                    if key not in (_TOOL_MISSING, _TOOL_BLOCKED, _TOOL_NO_KEY):
+                        possible_keys.add(key.upper())
+                    elif key == _TOOL_MISSING:
                         print(
-                            f"     {CG}Key candidates: [{', '.join(possible_keys)}]{C0}"
+                            f"     {CY}mfkey32v2 binary not found in bin/ — "
+                            f"run the commands above manually{C0}"
                         )
+                    elif key == _TOOL_BLOCKED:
+                        print(
+                            f"     {CY}mfkey32v2 could not be executed "
+                            f"(antivirus / permissions) — "
+                            f"run the commands above manually{C0}"
+                        )
+                if len(possible_keys) == 0:
+                    print(f"     {CR}mfkey32v2 found no key{C0}")
+                elif len(possible_keys) == 1:
+                    print(f"     {CG}Key: [{next(iter(possible_keys))}]{C0}")
                 else:
-                    n = ns[0]
-                    print(
-                        f"     {CY}Only one exchange captured — "
-                        f"need a second auth to crack{C0}"
-                    )
-                    print(
-                        f"     {CC}When paired, run:{C0} "
-                        f"mfkey64 {uid} {n['nt']} {n['nr']} {n['ar']} <nt2>"
-                    )
+                    print(f"     {CG}Key candidates: [{', '.join(possible_keys)}]{C0}")
+            elif not found_at:
+                n = ns[0]
+                print(
+                    f"     {CY}Only one exchange captured — "
+                    f"need a second auth to crack{C0}"
+                )
+                print(
+                    f"     {CC}When paired, run:{C0} "
+                    f"mfkey64 {uid} {n['nt']} {n['nr']} {n['ar']} <nt2>"
+                )
 
 
 def _get_capture():
