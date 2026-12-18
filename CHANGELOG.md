@@ -3,9 +3,12 @@ All notable changes to this project will be documented in this file.
 This project uses the changelog in accordance with [keepchangelog](http://keepachangelog.com/). Please use this to write notable changes, which is not the same as git commit log...
 
 ## [unreleased][unreleased]
+ - Fix LF Viking reads failing when nothing disturbs the field (@mfcarroll)
+ - Fix LF Viking reads sometimes reporting a wrong card number (@mfcarroll)
  - Added Paradox LF support for reading, emulation, and T55xx cloning. Reads validate CRC before accepting a frame. T55xx writes verify the result with one read-back attempt. (@ryodeushii)
  - Fix reset when BLE bonds are deleted while connected (@mfcarroll)
  - Fixed ISO14443-4 (T=CL) tag emulation silently truncating any received command of 32+ bytes (e.g. an EMV GPO with a full PDOL): `nfc_tag_14a_unwrap_frame` returned the data-bit count as `uint8_t`, wrapping it mod 256 (@whitewhidow)
+ - Added `hw settings bleadv` to turn BLE advertising off for USB-only use (@naaraxi)
  - Changed LF T55xx write commands to leave the tag without a password unless one is requested. Write commands take an optional trailing flags byte (0x01 no password, 0x02 set the given key as password); without it no password is set. Tags protected by earlier firmware can still be rewritten. New command 3029 reports T55xx write features. CLI write and clone commands gain `--password`, and `--current-password` to rewrite or unlock a tag protected with a password of your own (#436) (@mfcarroll, @naaraxi)
 
 ## [v2.3.0][2026-10-24]

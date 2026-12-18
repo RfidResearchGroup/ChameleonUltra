@@ -13,7 +13,7 @@ from chameleon_enum import Command, SlotNumber, Status, TagSenseType, TagSpecifi
 from chameleon_enum import ButtonPressFunction, ButtonType, MifareClassicDarksideStatus
 from chameleon_enum import MfcKeyType, MfcValueBlockOperator
 
-CURRENT_VERSION_SETTINGS = 7
+CURRENT_VERSION_SETTINGS = 8
 
 # Key sent in the new-key slot of a T55xx write when no password is requested, on firmware
 # that predates opt-in passwords: it always turns password mode on with this key.
@@ -2198,6 +2198,23 @@ class ChameleonCMD:
     def set_ble_pairing_enable(self, enabled: bool):
         data = struct.pack("!B", enabled)
         return self.device.send_cmd_sync(Command.SET_BLE_PAIRING_ENABLE, data)
+
+    @expect_response(Status.SUCCESS)
+    def get_ble_advertising_enable(self):
+        """
+        Is ble advertising enabled?
+
+        :return: True if BLE advertising is enabled, False for USB-only mode
+        """
+        resp = self.device.send_cmd_sync(Command.GET_BLE_ADVERTISING_ENABLE)
+        if resp.status == Status.SUCCESS:
+            resp.parsed, = struct.unpack('!?', resp.data)
+        return resp
+
+    @expect_response(Status.SUCCESS)
+    def set_ble_advertising_enable(self, enabled: bool):
+        data = struct.pack('!B', enabled)
+        return self.device.send_cmd_sync(Command.SET_BLE_ADVERTISING_ENABLE, data)
 
     @expect_response(Status.SUCCESS)
     def mf1_get_field_off_do_reset(self):
