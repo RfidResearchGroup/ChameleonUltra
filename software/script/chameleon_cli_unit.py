@@ -3648,11 +3648,7 @@ def _run_mfkey64(uid, nt, nr, ar, at):
     _TOOL_MISSING / _TOOL_BLOCKED / _TOOL_NO_KEY.
 
     mfkey64 requires 5 args: uid nt {nr} {ar} {at}
-    When cracking a sniff pair (both at==\'\'):
-        at = nonce[1].nt  (the CU sent this as {at} after nonce[0]; the reader
-                           treated it as a fresh nt for the next auth round)
-    When cracking a single complete auth:
-        at = the directly captured {at} frame
+    {at} must be the card's answer captured in the same, completed auth.
     """
     path = _sniff_tool_path("mfkey64")
     if path is None:
