@@ -9,7 +9,7 @@ This project uses the changelog in accordance with [keepchangelog](http://keepac
  - Fix reset when BLE bonds are deleted while connected (@mfcarroll)
  - Fixed ISO14443-4 (T=CL) tag emulation silently truncating any received command of 32+ bytes (e.g. an EMV GPO with a full PDOL): `nfc_tag_14a_unwrap_frame` returned the data-bit count as `uint8_t`, wrapping it mod 256 (@whitewhidow)
  - Added `hw settings bleadv` to turn BLE advertising off for USB-only use (@naaraxi)
- - Fixed ISO14443-4 reader-side response chaining in `hf14a_4_emv_scan` and `HF14A_4_READER_APDU`: the chaining check used PCB bit `0x20`, which is part of the I-block identifier (always 0 on an I-block), so a card chaining its response (any response larger than the reader's FSD) had every block after the first silently dropped; also toggle the R(ACK) block number and derive the next block number from the final I-block (@whitewhidow)
+ - Fixed hf 14a APDU (6004) and EMV scan (6005) returning only the first block of a chained card response (@whitewhidow)
 
 ## [v2.3.0][2026-10-24]
  - Added Farpointe/Pyramid LF protocol support: read and emulate (FSK2a, RF/50)
