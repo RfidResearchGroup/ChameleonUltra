@@ -1,5 +1,6 @@
 import binascii
 import glob
+import itertools
 import math
 import os
 import tempfile
@@ -9325,8 +9326,6 @@ def _print_14a_sniff_summary(frames):
                 print(
                     f"     [{idx}] nt={n['nt']}  nr={n['nr']}  ar={n['ar']} at={n['at']}"
                 )
-
-            import itertools
 
             found_at = False
             for n in ns:
