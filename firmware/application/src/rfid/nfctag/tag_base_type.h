@@ -39,7 +39,8 @@ typedef enum {
     TAG_TYPE_EM410X_32,
     TAG_TYPE_EM410X_64,
     TAG_TYPE_EM410X_ELECTRA,
-    // FDX-B
+    // FDX-B, reading only: not a slot type
+    TAG_TYPE_FDXB = 105,
     // securakey
     // gallagher
     // PAC/Stanley

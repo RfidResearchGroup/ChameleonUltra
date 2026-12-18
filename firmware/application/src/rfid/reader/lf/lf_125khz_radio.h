@@ -7,6 +7,15 @@
  * to create clean field gaps without relying on PWM pin release state. */
 extern nrfx_pwm_t m_pwm;
 
+// The carrier the reader sends. Every command uses 125 kHz, except the FDX-B
+// reader, which changes it for the time of a read.
+typedef enum {
+    LF_CARRIER_125KHZ = 0,
+    LF_CARRIER_134KHZ,
+} lf_carrier_t;
+
+void lf_radio_set_carrier(lf_carrier_t carrier);
+
 void lf_125khz_radio_init(void);
 void lf_125khz_radio_uninit(void);
 
