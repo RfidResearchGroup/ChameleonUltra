@@ -71,7 +71,7 @@ NRF_LOG_MODULE_REGISTER();
 #define ADC_CHANNEL                    0
 #define ADC_BUF_SIZE                   2048
 #define ADC_BUF_COUNT                  2
-#define LOW_BATT_SHUTDOWN_COUNT        2     //!< Number of consecutive 0% battery readings neccessary to trigger a shutdown
+#define LOW_BATT_SHUTDOWN_COUNT        2     //!< Number of consecutive 0% battery readings necessary to trigger a shutdown
 
 
 /**@brief Macro to convert the result of ADC conversion in millivolts.
