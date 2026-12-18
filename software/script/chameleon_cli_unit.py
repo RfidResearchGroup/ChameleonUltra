@@ -9349,7 +9349,7 @@ def _print_14a_sniff_summary(frames):
                             f"run the command above manually{C0}"
                         )
                     else:
-                        print(f"   {CR}mfkey64 found no key{C0}")
+                        print(f"     {CR}mfkey64 found no key{C0}")
                     break
 
             failed = [n for n in ns if not n.get("at")]
