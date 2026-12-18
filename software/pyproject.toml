@@ -14,6 +14,8 @@ dependencies = [
 project-includes = ["**/*"]
 project-excludes = ["**/.venv"]
 search-path = ["script"]
+baseline = "pyrefly-baseline.json"
+baseline-matching-mode = "concise-description"
 
 [dependency-groups]
 dev = [
