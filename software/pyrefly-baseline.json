@@ -1,13 +1,6 @@
 {
   "errors": [
     {
-      "column": 16,
-      "path": "script/chameleon_cli_main.py",
-      "name": "missing-attribute",
-      "concise_description": "Object of class `ArgumentParser` has no attribute `help_requested`",
-      "severity": "error"
-    },
-    {
       "column": 9,
       "path": "script/chameleon_cli_unit.py",
       "name": "bad-override",
@@ -323,13 +316,6 @@
       "severity": "error"
     },
     {
-      "column": 16,
-      "path": "script/chameleon_cmd.py",
-      "name": "bad-return",
-      "concise_description": "Returned type `Response` is not assignable to declared return type `tuple[int, bool]`",
-      "severity": "error"
-    },
-    {
       "column": 60,
       "path": "script/chameleon_com.py",
       "name": "missing-attribute",
@@ -397,48 +383,6 @@
       "path": "script/chameleon_com.py",
       "name": "bad-assignment",
       "concise_description": "`(...) -> Unknown` is not assignable to dict key `callback` with type `bool | bytes | int`",
-      "severity": "error"
-    },
-    {
-      "column": 44,
-      "path": "script/chameleon_utils.py",
-      "name": "unsupported-operation",
-      "concise_description": "Cannot set item in `dict[Unknown, ArgparseCompleter]`",
-      "severity": "error"
-    },
-    {
-      "column": 16,
-      "path": "script/crypto1.py",
-      "name": "bad-return",
-      "concise_description": "Returned type `str` is not assignable to declared return type `bytearray`",
-      "severity": "error"
-    },
-    {
-      "column": 29,
-      "path": "script/tests/output_grabber.py",
-      "name": "missing-attribute",
-      "concise_description": "Object of class `NoneType` has no attribute `fileno`",
-      "severity": "error"
-    },
-    {
-      "column": 9,
-      "path": "script/tests/output_grabber.py",
-      "name": "missing-attribute",
-      "concise_description": "Object of class `NoneType` has no attribute `write`",
-      "severity": "error"
-    },
-    {
-      "column": 9,
-      "path": "script/tests/output_grabber.py",
-      "name": "missing-attribute",
-      "concise_description": "Object of class `NoneType` has no attribute `flush`",
-      "severity": "error"
-    },
-    {
-      "column": 53,
-      "path": "script/tests/output_grabber.py",
-      "name": "missing-attribute",
-      "concise_description": "Object of class `NoneType` has no attribute `encoding`",
       "severity": "error"
     },
     {

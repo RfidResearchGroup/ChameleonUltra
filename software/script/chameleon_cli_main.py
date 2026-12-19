@@ -124,7 +124,7 @@ class ChameleonCLI:
         args_parse_result = unit.args_parser()
 
         assert args_parse_result is not None
-        args: argparse.ArgumentParser = args_parse_result
+        args: chameleon_utils.ArgumentParserNoExit = args_parse_result
         args.prog = tree_node.fullname
         try:
             args_parse_result = args.parse_args(arg_list)
