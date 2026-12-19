@@ -577,6 +577,7 @@ class LFHIDIdArgsUnit(DeviceRequiredUnit):
             HIDFormat.C1K35S: [0xFFF, 0xFFFFF, 0, 0],
             HIDFormat.C15001: [0xFF, 0xFFFF, 0, 0x3FF],
             HIDFormat.S12906: [0xFF, 0xFFFFFF, 0x3, 0],
+            HIDFormat.S12906B: [0xFF, 0xFFFFFF, 0, 0],
             HIDFormat.ACTPHID: [0xFF, 0xFFFFFF, 0, 0x3FF],
             HIDFormat.SIE36: [0x3FFFF, 0xFFFF, 0, 0],
             HIDFormat.H10320: [0, 99999999, 0, 0],
@@ -585,6 +586,7 @@ class LFHIDIdArgsUnit(DeviceRequiredUnit):
             HIDFormat.P10004: [0x1FFF, 0x3FFFF, 0, 0],
             HIDFormat.HGEN37: [0, 0xFFFFFFFF, 0, 0],
             HIDFormat.MDI37: [0xF, 0x1FFFFFFF, 0, 0],
+            HIDFormat.C37: [0xFFF, 0xFFFF, 0, 40],
         }
         limit = limits.get(HIDFormat(format))
         if limit is None:
@@ -605,6 +607,11 @@ class LFHIDIdArgsUnit(DeviceRequiredUnit):
             raise ArgsParserError(
                 f"{HIDFormat(format)}: OEM must between 0 to {limit[3]}"
             )
+        # These formats mark every card with one fixed value.
+        if format == HIDFormat.S12906B and fc != 217:
+            raise ArgsParserError(f"{HIDFormat(format)}: Facility Code must be 217")
+        if format == HIDFormat.C37 and oem not in (None, 0, 40):
+            raise ArgsParserError(f"{HIDFormat(format)}: OEM must be 40")
 
     def before_exec(self, args: argparse.Namespace):
         if super().before_exec(args):
