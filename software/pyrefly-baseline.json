@@ -50,73 +50,10 @@
       "severity": "error"
     },
     {
-      "column": 60,
-      "path": "script/chameleon_com.py",
-      "name": "missing-attribute",
-      "concise_description": "Object of class `socket` has no attribute `is_open`",
-      "severity": "error"
-    },
-    {
-      "column": 21,
-      "path": "script/chameleon_com.py",
-      "name": "missing-attribute",
-      "concise_description": "Object of class `socket` has no attribute `dtr`",
-      "severity": "error"
-    },
-    {
-      "column": 17,
-      "path": "script/chameleon_com.py",
-      "name": "read-only",
-      "concise_description": "Attribute `timeout` of class `socket` is a read-only property and cannot be set",
-      "severity": "error"
-    },
-    {
-      "column": 17,
-      "path": "script/chameleon_com.py",
-      "name": "missing-attribute",
-      "concise_description": "Object of class `Serial` has no attribute `settimeout`",
-      "severity": "error"
-    },
-    {
       "column": 17,
       "path": "script/chameleon_com.py",
       "name": "missing-attribute",
       "concise_description": "Object of class `Serial` has no attribute `shutdown`",
-      "severity": "error"
-    },
-    {
-      "column": 44,
-      "path": "script/chameleon_com.py",
-      "name": "missing-attribute",
-      "concise_description": "Object of class `socket` has no attribute `read`",
-      "severity": "error"
-    },
-    {
-      "column": 44,
-      "path": "script/chameleon_com.py",
-      "name": "missing-attribute",
-      "concise_description": "Object of type `Serial | socket | None` has no attribute `recv`",
-      "severity": "error"
-    },
-    {
-      "column": 21,
-      "path": "script/chameleon_com.py",
-      "name": "missing-attribute",
-      "concise_description": "Object of class `socket` has no attribute `write`",
-      "severity": "error"
-    },
-    {
-      "column": 21,
-      "path": "script/chameleon_com.py",
-      "name": "missing-attribute",
-      "concise_description": "Object of class `Serial` has no attribute `sendall`",
-      "severity": "error"
-    },
-    {
-      "column": 32,
-      "path": "script/chameleon_com.py",
-      "name": "bad-assignment",
-      "concise_description": "`(...) -> Unknown` is not assignable to dict key `callback` with type `bool | bytes | int`",
       "severity": "error"
     },
     {
