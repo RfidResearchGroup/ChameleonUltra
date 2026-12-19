@@ -8122,17 +8122,18 @@ class LFIndalaRead(ReaderRequiredUnit):
 
 
 @lf_indala.command("write")
-class LFIndalaWriteT55xx(LFIndalaIdArgsUnit, ReaderRequiredUnit):
+class LFIndalaWriteT55xx(LFIndalaIdArgsUnit, T55xxPasswordArgsUnit, ReaderRequiredUnit):
     def args_parser(self) -> ArgumentParserNoExit:
         parser = ArgumentParserNoExit()
         parser.description = (
             "Clone Indala tag to T55XX (use -r <hex>, or --fc <n> --cn <n>)"
         )
-        return self.add_card_arg(parser, required=True)
+        self.add_card_arg(parser, required=True)
+        return self.add_password_arg(parser)
 
     def on_exec(self, args: argparse.Namespace):
         id_bytes = bytes.fromhex(args.raw)
-        self.cmd.indala_write_to_t55xx(id_bytes)
+        self.cmd.indala_write_to_t55xx(id_bytes, **self.t55xx_keys(args))
         print(f" {indala_format_output(id_bytes)}")
         print(" Write done. Verify with 'lf indala read'.")
 
