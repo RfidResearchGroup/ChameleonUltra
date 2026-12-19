@@ -1504,9 +1504,10 @@ class ChameleonCMD:
         return resp
 
     @expect_response(Status.SUCCESS)
-    def mfu_read_emu_counter_data(self, index: int) -> tuple[int, bool]:
+    def mfu_read_emu_counter_data(self, index: int):
         """
-        Gets data for selected counter
+        Gets data for selected counter.
+        Returns (value, no_tearing): no_tearing is True if the tearing byte is 0xBD.
         """
         data = struct.pack("!B", index)
         resp = self.device.send_cmd_sync(Command.MF0_NTAG_GET_COUNTER_DATA, data)
