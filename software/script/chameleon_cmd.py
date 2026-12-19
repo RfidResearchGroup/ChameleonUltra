@@ -1731,7 +1731,7 @@ class ChameleonCMD:
         """
         resp = self.device.send_cmd_sync(Command.MF1_GET_STRICT_KEY_B_AUTH)
         if resp.status == Status.SUCCESS:
-            resp.parsed = struct.unpack('!B', resp.data)[0] == 1
+            resp.parsed = struct.unpack("!B", resp.data)[0] == 1
         return resp
 
     @expect_response(Status.SUCCESS)
@@ -1739,7 +1739,7 @@ class ChameleonCMD:
         """
         Set strict Key B auth mode
         """
-        data = struct.pack('!B', enabled)
+        data = struct.pack("!B", enabled)
         return self.device.send_cmd_sync(Command.MF1_SET_STRICT_KEY_B_AUTH, data)
 
     @expect_response(Status.SUCCESS)

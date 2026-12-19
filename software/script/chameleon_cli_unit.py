@@ -4290,7 +4290,7 @@ class HFMFEConfig(SlotIndexArgsAndGoUnit, HF14AAntiCollArgsUnit, DeviceRequiredU
                 change_done = True
             else:
                 print(
-                    f'{color_string((CY, "Requested strict key B auth already enabled"))}'
+                    f"{color_string((CY, 'Requested strict key B auth already enabled'))}"
                 )
         elif args.disable_strict_key_b_auth:
             change_requested = True
@@ -4300,7 +4300,7 @@ class HFMFEConfig(SlotIndexArgsAndGoUnit, HF14AAntiCollArgsUnit, DeviceRequiredU
                 change_done = True
             else:
                 print(
-                    f'{color_string((CY, "Requested strict key B auth already disabled"))}'
+                    f"{color_string((CY, 'Requested strict key B auth already disabled'))}"
                 )
 
         if change_done:
@@ -4336,7 +4336,7 @@ class HFMFEConfig(SlotIndexArgsAndGoUnit, HF14AAntiCollArgsUnit, DeviceRequiredU
             )
             if strict_key_b_auth is not None:
                 print(
-                    f'- {"Strict key B auth:":40}{f"{enabled_str}" if strict_key_b_auth else f"{disabled_str}"}'
+                    f"- {'Strict key B auth:':40}{f'{enabled_str}' if strict_key_b_auth else f'{disabled_str}'}"
                 )
             print(
                 f"- {'FIELD_OFF_DO_RESET:':40}{f'{enabled_str}' if field_off_do_reset else f'{disabled_str}'}"
@@ -7145,8 +7145,8 @@ class HWSlotList(DeviceRequiredUnit):
                     try:
                         strict_key_b_auth = self.cmd.mf1_get_strict_key_b_auth()
                         print(
-                            f'      {"Strict key B auth:":40}'
-                            f'{enabled_str if strict_key_b_auth else disabled_str}'
+                            f"      {'Strict key B auth:':40}"
+                            f"{enabled_str if strict_key_b_auth else disabled_str}"
                         )
                     except Exception:
                         pass
