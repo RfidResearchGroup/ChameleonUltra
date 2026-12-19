@@ -22,13 +22,6 @@
       "severity": "error"
     },
     {
-      "column": 49,
-      "path": "script/chameleon_cli_unit.py",
-      "name": "unbound-name",
-      "concise_description": "`chunk` may be uninitialized",
-      "severity": "error"
-    },
-    {
       "column": 28,
       "path": "script/chameleon_cli_unit.py",
       "name": "bad-assignment",
