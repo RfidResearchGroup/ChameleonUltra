@@ -9399,6 +9399,10 @@ def _print_14a_sniff_summary(frames):
                 )
 
 
+# The samples of the last lf sniff capture
+_last_capture = b""
+
+
 def _get_capture():
     """Return last capture buffer or print error."""
     import chameleon_cli_unit as _m
