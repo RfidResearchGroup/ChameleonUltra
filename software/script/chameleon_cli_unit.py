@@ -2448,29 +2448,23 @@ class HFMFAutopwn(ReaderRequiredUnit):
             print("Unknown SAK, defaulting to 16 sectors")
         return sizes.get(sak, ("1k", 16))
 
-    def getsak(self, deep=False):
-        return self.scan(deep, "sak")
+    def getsak(self):
+        return self.scan("sak")
 
-    def getuid(self, deep=False):
-        return self.scan(deep, "uid")
+    def getuid(self):
+        return self.scan("uid")
 
     def from_nt_level_code_to_str(self, nt_level):
         return {0: "StaticNested", 1: "Nested", 2: "HardNested"}.get(
             nt_level, "Unknown"
         )
 
-    def scan(self, deep=False, scanitem="uid"):
+    def scan(self, scanitem="uid"):
         resp = self.cmd.hf14a_scan()
         if resp is None:
             print("ISO14443-A tag not found")
             return None
         for data_tag in resp:
-            if deep:
-                self.sak_info(data_tag)
-                if len(resp) == 1:
-                    self.check_mf1_nt()
-                else:
-                    print("Multiple tags detected, skipping deep tests...")
             return data_tag[scanitem].hex().upper()
 
     def bits_to_10byte_mask(self, bits=0):
