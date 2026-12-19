@@ -10801,7 +10801,7 @@ class EMVScan(DeviceRequiredUnit):
         if not pairs:
             print(f" {CR}No APDU responses captured{C0}")
             return
-        result = {}
+        result: dict[str, dict] = {}
         result["File"] = {"Created": "chameleon emv scan"}
         result["Card"] = {
             "Contactless": {

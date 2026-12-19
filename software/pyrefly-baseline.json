@@ -1,48 +1,6 @@
 {
   "errors": [
     {
-      "column": 28,
-      "path": "script/chameleon_cli_unit.py",
-      "name": "bad-assignment",
-      "concise_description": "`dict[str, str]` is not assignable to dict value type `str`",
-      "severity": "error"
-    },
-    {
-      "column": 32,
-      "path": "script/chameleon_cli_unit.py",
-      "name": "bad-assignment",
-      "concise_description": "`dict[str, str | Unknown] | dict[Unknown, Unknown]` is not assignable to dict value type `str`",
-      "severity": "error"
-    },
-    {
-      "column": 32,
-      "path": "script/chameleon_cli_unit.py",
-      "name": "bad-assignment",
-      "concise_description": "`dict[str, str | Unknown] | dict[Unknown, Unknown]` is not assignable to dict value type `str`",
-      "severity": "error"
-    },
-    {
-      "column": 44,
-      "path": "script/chameleon_cli_unit.py",
-      "name": "unsupported-operation",
-      "concise_description": "Cannot set item in `dict[str, str]`",
-      "severity": "error"
-    },
-    {
-      "column": 48,
-      "path": "script/chameleon_cli_unit.py",
-      "name": "unsupported-operation",
-      "concise_description": "Cannot set item in `dict[str, str]`",
-      "severity": "error"
-    },
-    {
-      "column": 23,
-      "path": "script/chameleon_cli_unit.py",
-      "name": "missing-attribute",
-      "concise_description": "Object of class `str` has no attribute `get`",
-      "severity": "error"
-    },
-    {
       "column": 62,
       "path": "script/chameleon_cmd.py",
       "name": "bad-argument-type",
