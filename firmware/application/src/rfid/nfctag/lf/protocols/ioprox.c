@@ -221,15 +221,26 @@ bool ioprox_encode_params_to_data(uint8_t version, uint8_t facility, uint16_t nu
     return true;
 }
 
-// Scans the tail of the bit buffer for a valid ioProx frame.
-// To keep CPU load low, only the last ~5 frames (320 bits) are scanned.
-// Returns true if a valid frame (checksum OK) was decoded into d->data.
-static bool scan_tail(ioprox_codec_t *d) {
-    // Need at least 128 bits to verify two consecutive 64-bit frames
-    if (d->bit_len < 128) return false;
+// Returns true if every separator bit of the frame that starts at off is 1 (0 when inv is true).
+// The preamble check already covers the 0 separator at bit 8.
+static bool separators_match(const uint8_t *bits, uint16_t off, bool inv) {
+    static const uint8_t separators[] = {17, 26, 35, 44, 53, 62, 63};
+    for (size_t k = 0; k < sizeof(separators); k++) {
+        if (get_bit_inv(bits, (uint16_t)(off + separators[k]), inv) != 1u) return false;
+    }
+    return true;
+}
 
-    // Limit scan to the last 320 bits (~5 frames) for performance
-    uint16_t start_from = (d->bit_len > 320) ? (uint16_t)(d->bit_len - 320) : 0;
+// scan_tail() checks a frame and the next frame's preamble at each frame position.
+#define IOPROX_SCAN_BITS (64 + 10)
+
+// Checks whether the newest bits hold a valid ioProx frame and the next frame's preamble.
+// ioprox_decoder_feed() must call this after every new bit. This checks only the newest frame position.
+// Returns the index of the frame's first bit if a valid frame was decoded into d->data, otherwise -1.
+static int scan_tail(ioprox_codec_t *d) {
+    if (d->bit_len < IOPROX_SCAN_BITS) return -1;
+
+    uint16_t start_from = (uint16_t)(d->bit_len - IOPROX_SCAN_BITS);
 
     for (uint16_t i = start_from; (uint16_t)(i + 64 + 10) <= d->bit_len; i++) {
         for (int inv_i = 0; inv_i <= 1; inv_i++) {
@@ -239,36 +250,28 @@ static bool scan_tail(ioprox_codec_t *d) {
             if (!preamble_match(d->bits, i, inv)) continue;
             if (!preamble_match(d->bits, i + 64, inv)) continue;
 
-            // Try small phase offsets to tolerate minor bit-alignment jitter
-            for (int8_t phase = -2; phase <= 2; phase++) {
-                int32_t idx_i = (int32_t)i + (int32_t)phase;
+            // The checksum is a sum of bytes. A frame read one bit early or late, or with a wrong separator bit, can
+            // still pass the checksum. The two preambles set where the frame starts. Every separator bit must be right.
+            if (!separators_match(d->bits, i, inv)) continue;
 
-                if (idx_i < 0) continue;
-                if (idx_i + 64 > d->bit_len) continue;
+            // The byte after the first separator is 0xF0 in every known ioProx frame. No specification could be found
+            // that says it is fixed, so it isn't checked here. Checking it might refuse a few more wrong reads if it is
+            // fixed, and would refuse valid cards if it isn't. If it proves fixed, add this line here:
+            //
+            // if (bytebits_to_u8_msb_inv(d->bits, (uint16_t)(i + 9), inv) != 0xF0) continue;
+            //
+            // References:
+            // - Proxmark3 (client/src/cmdlfio.c): getIOProxBits() writes 0xF0, and the client's decoder refuses any
+            //   other value. The device's `lf io watch` doesn't check the byte.
+            // - Flipper (lib/lfrfid/protocols/protocol_io_prox_xsf.c): the encoder writes 0xF0. The decoder checks only
+            //   the byte's first bit, and a comment says "the second word seems fixed".
 
-                uint16_t idx = (uint16_t)idx_i;
-
-                // Validate separator/stop bits within the frame
-                int bad = 0;
-                if (((d->bits[idx +  8] & 1u) ^ inv) != 0) bad++;
-                if (((d->bits[idx + 17] & 1u) ^ inv) != 1) bad++;
-                if (((d->bits[idx + 26] & 1u) ^ inv) != 1) bad++;
-                if (((d->bits[idx + 35] & 1u) ^ inv) != 1) bad++;
-                if (((d->bits[idx + 44] & 1u) ^ inv) != 1) bad++;
-                if (((d->bits[idx + 53] & 1u) ^ inv) != 1) bad++;
-                if (((d->bits[idx + 62] & 1u) ^ inv) != 1) bad++;
-                if (((d->bits[idx + 63] & 1u) ^ inv) != 1) bad++;
-
-                // Tolerate up to 2 bad bits to handle noise
-                if (bad > 2) continue;
-
-                if (decode_and_pack(d, idx, inv)) {
-                    return true;
-                }
+            if (decode_and_pack(d, i, inv)) {
+                return (int)i;
             }
         }
     }
-    return false;
+    return -1;
 }
 
 // --- Protocol callbacks ---
@@ -307,6 +310,7 @@ static void ioprox_decoder_start(void *codec, uint8_t format_hint) {
     d->bit_len = 0;
     memset(d->bits, 0, sizeof(d->bits));
     memset(d->data, 0, sizeof(d->data));
+    d->has_candidate = false;
 }
 
 static bool ioprox_decoder_feed(void *codec, uint16_t val) {
@@ -320,10 +324,24 @@ static bool ioprox_decoder_feed(void *codec, uint16_t val) {
 
     push_bit(d, (uint8_t)(bit ? 1u : 0u));
 
-    if (d->bit_len >= 128) {
-        if (scan_tail(d)) {
-            ioprox_reset_bits(d);
-            return true;
+    if (d->bit_len >= IOPROX_SCAN_BITS) {
+        int idx = scan_tail(d);
+        if (idx >= 0) {
+            // The checksum passes a frame whose bit errors cancel in the sum.
+            // Report a card only after two separate frames decode to the same data.
+            if (d->has_candidate && memcmp(d->candidate, d->data, IOPROX_DATA_SIZE) == 0) {
+                ioprox_reset_bits(d);
+                return true;
+            }
+
+            // Keep this frame as the candidate and drop the buffered bits up to the frame's end.
+            // The next frame, whose preamble stays in the buffer, can confirm the candidate with all-new data bits.
+            memcpy(d->candidate, d->data, IOPROX_DATA_SIZE);
+            d->has_candidate = true;
+            uint16_t used = (uint16_t)(idx + 64);
+            memmove(d->bits, d->bits + used, d->bit_len - used);
+            d->bit_len -= used;
+            return false;
         }
 
         // Discard oldest 64 bits when buffer grows too large to prevent stale noise buildup

@@ -21,6 +21,10 @@ typedef struct {
     uint16_t bit_len;
 
     uint8_t data[IOPROX_DATA_SIZE];
+
+    // The last decoded frame's data. A later frame must match this data before the decoder reports a card.
+    uint8_t candidate[IOPROX_DATA_SIZE];
+    bool has_candidate;
 } ioprox_codec_t;
 
 extern const protocol ioprox;
