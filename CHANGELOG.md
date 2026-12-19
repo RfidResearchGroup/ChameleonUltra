@@ -6,6 +6,7 @@ This project uses the changelog in accordance with [keepchangelog](http://keepac
  - Fix the CLI `data` commands crashing when run before `lf sniff` (@mfcarroll)
  - Fix `data hexsamples` showing only the last row (@mfcarroll)
  - Fix `hf seos eview` and `hf seos eload` failing with a Python error (@mfcarroll)
+ - Fix `hf mf autopwn` failing with a Python error when no tag is found (@mfcarroll)
  - Fix LF Viking reads failing when nothing disturbs the field (@mfcarroll)
  - Fix LF Viking reads sometimes reporting a wrong card number (@mfcarroll)
  - Added Paradox LF support for reading, emulation, and T55xx cloning. Reads validate CRC before accepting a frame. T55xx writes warn before enabling password mode and verify the result with one read-back attempt. (@ryodeushii)

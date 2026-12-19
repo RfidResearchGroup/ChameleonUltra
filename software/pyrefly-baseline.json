@@ -15,13 +15,6 @@
       "severity": "error"
     },
     {
-      "column": 67,
-      "path": "script/chameleon_cli_unit.py",
-      "name": "bad-argument-type",
-      "concise_description": "Argument `Any | None` is not assignable to parameter `string` with type `str` in function `bytes.fromhex`",
-      "severity": "error"
-    },
-    {
       "column": 28,
       "path": "script/chameleon_cli_unit.py",
       "name": "bad-assignment",

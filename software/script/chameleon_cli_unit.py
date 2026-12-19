@@ -2610,7 +2610,11 @@ class HFMFAutopwn(ReaderRequiredUnit):
 
     def autopwn(self, key_known):
         uid = self.getuid()
+        if uid is None:
+            return None
         sak = self.getsak()
+        if sak is None:
+            return None
         mf_size, max_sectors_num = self.get_mf_size(bytes.fromhex(sak))
         print(f" {CG}[+]{C0}  Type: MIFARE Classic {CY}{mf_size}{C0}")
         print(f" {CG}[+]{C0}  UID: {uid}")
@@ -2838,7 +2842,10 @@ class HFMFAutopwn(ReaderRequiredUnit):
         if key_known is not None and not re.match(r"^[a-fA-F0-9]{12}$", key_known):
             print("key must include 12 HEX symbols")
             return
-        extracted_keys, max_sectors_num = self.autopwn(key_known)
+        result = self.autopwn(key_known)
+        if result is None:
+            return
+        extracted_keys, max_sectors_num = result
         self.print_key_table(extracted_keys, max_sectors_num)
         self.save_keys_to_file(extracted_keys, max_sectors_num)
         self.dump_card_to_file(extracted_keys, max_sectors_num)

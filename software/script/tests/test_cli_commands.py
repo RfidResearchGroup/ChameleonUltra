@@ -137,5 +137,22 @@ class TestSeosEmulatorData(unittest.TestCase):
         self.assertIn("Diversifier: 0304", output)
 
 
+class NoTagCMD(ChameleonCMD):
+    """A reader with no ISO14443-A tag in its field."""
+
+    def hf14a_scan(self):
+        return None
+
+
+class TestHFMFAutopwn(unittest.TestCase):
+    def test_no_tag_reports_it_once(self):
+        unit = chameleon_cli_unit.HFMFAutopwn()
+        unit._device_cmd = NoTagCMD(FakeDevice({}))
+
+        output = run_unit(unit, key=None)
+
+        self.assertEqual(output.count("ISO14443-A tag not found"), 1)
+
+
 if __name__ == "__main__":
     unittest.main()
