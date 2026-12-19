@@ -1,20 +1,6 @@
 {
   "errors": [
     {
-      "column": 17,
-      "path": "script/chameleon_cli_unit.py",
-      "name": "missing-attribute",
-      "concise_description": "Object of class `HFMFAutopwn` has no attribute `sak_info`",
-      "severity": "error"
-    },
-    {
-      "column": 21,
-      "path": "script/chameleon_cli_unit.py",
-      "name": "missing-attribute",
-      "concise_description": "Object of class `HFMFAutopwn` has no attribute `check_mf1_nt`",
-      "severity": "error"
-    },
-    {
       "column": 28,
       "path": "script/chameleon_cli_unit.py",
       "name": "bad-assignment",
