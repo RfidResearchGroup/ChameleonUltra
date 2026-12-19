@@ -558,9 +558,6 @@ static void check_wakeup_src(void) {
                (m_gpregret_val & RESET_ON_LF_FIELD_EXISTS_Msk)) {
         NRF_LOG_INFO("WakeUp from rfid field");
 
-        // Start emulating before the animation because the reader is already waiting
-        tag_mode_enter();
-
         // wake up from hf field.
         if (m_reset_source & NRF_POWER_RESETREAS_NFC_MASK) {
             color = 1;  // HF field show G.
