@@ -1655,20 +1655,18 @@ class ChameleonCMD:
             [2] - mf1_is_gen2_magic_mode
             [3] - mf1_is_use_mf1_coll_res (use UID/BCC/SAK/ATQA from 0 block)
             [4] - mf1_get_write_mode
-            [5] - mf1_get_strict_key_b_auth
 
         :return:
         """
         resp = self.device.send_cmd_sync(Command.MF1_GET_EMULATOR_CONFIG)
         if resp.status == Status.SUCCESS:
-            b1, b2, b3, b4, b5, b6 = struct.unpack('!????B?', resp.data)
+            b1, b2, b3, b4, b5 = struct.unpack("!????B", resp.data)
             resp.parsed = {
-                'detection': b1,
-                'gen1a_mode': b2,
-                'gen2_mode': b3,
-                'block_anti_coll_mode': b4,
-                'write_mode': b5,
-                'strict_key_b_auth': b6,
+                "detection": b1,
+                "gen1a_mode": b2,
+                "gen2_mode": b3,
+                "block_anti_coll_mode": b4,
+                "write_mode": b5,
             }
         return resp
 

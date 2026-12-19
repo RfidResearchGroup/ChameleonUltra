@@ -4165,7 +4165,11 @@ class HFMFEConfig(SlotIndexArgsAndGoUnit, HF14AAntiCollArgsUnit, DeviceRequiredU
         block_anti_coll_mode = mfc_config["block_anti_coll_mode"]
         write_mode = MifareClassicWriteMode(mfc_config["write_mode"])
         detection = mfc_config["detection"]
-        strict_key_b_auth = mfc_config["strict_key_b_auth"]
+        try:
+            strict_key_b_auth = self.cmd.mf1_get_strict_key_b_auth()
+        except Exception:
+            # Firmware without MF1_GET_STRICT_KEY_B_AUTH
+            strict_key_b_auth = None
         change_requested, change_done, uid, atqa, sak, ats = self.update_hf14a_anticoll(
             args, uid, atqa, sak, ats
         )
@@ -4272,7 +4276,13 @@ class HFMFEConfig(SlotIndexArgsAndGoUnit, HF14AAntiCollArgsUnit, DeviceRequiredU
                 print(
                     f"{color_string((CY, 'Requested FIELD_OFF_DO_RESET already disabled'))}"
                 )
-        if args.enable_strict_key_b_auth:
+        if (
+            args.enable_strict_key_b_auth or args.disable_strict_key_b_auth
+        ) and strict_key_b_auth is None:
+            print(
+                f"{color_string((CR, 'This firmware has no strict key B auth setting'))}"
+            )
+        elif args.enable_strict_key_b_auth:
             change_requested = True
             if not strict_key_b_auth:
                 strict_key_b_auth = True
@@ -4324,9 +4334,10 @@ class HFMFEConfig(SlotIndexArgsAndGoUnit, HF14AAntiCollArgsUnit, DeviceRequiredU
             print(
                 f"- {'Log (mfkey32) mode:':40}{f'{enabled_str}' if detection else f'{disabled_str}'}"
             )
-            print(
-                f'- {"Strict key B auth:":40}{f"{enabled_str}" if strict_key_b_auth else f"{disabled_str}"}'
-            )
+            if strict_key_b_auth is not None:
+                print(
+                    f'- {"Strict key B auth:":40}{f"{enabled_str}" if strict_key_b_auth else f"{disabled_str}"}'
+                )
             print(
                 f"- {'FIELD_OFF_DO_RESET:':40}{f'{enabled_str}' if field_off_do_reset else f'{disabled_str}'}"
             )
@@ -7131,10 +7142,14 @@ class HWSlotList(DeviceRequiredUnit):
                         f"      {'Log (mfkey32) mode:':40}"
                         f"{enabled_str if config['detection'] else disabled_str}"
                     )
-                    print(
-                        f'      {"Strict key B auth:":40}'
-                        f'{enabled_str if config["strict_key_b_auth"] else disabled_str}'
-                    )
+                    try:
+                        strict_key_b_auth = self.cmd.mf1_get_strict_key_b_auth()
+                        print(
+                            f'      {"Strict key B auth:":40}'
+                            f'{enabled_str if strict_key_b_auth else disabled_str}'
+                        )
+                    except Exception:
+                        pass
                     try:
                         prng_resp = self.cmd.mf1_get_prng_type()
                         prng_type = MifareClassicPrngType(prng_resp.parsed)
