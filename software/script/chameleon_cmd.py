@@ -1840,6 +1840,26 @@ class ChameleonCMD:
         return self.device.send_cmd_sync(Command.MF1_SET_PRNG_TYPE, data)
 
     @expect_response(Status.SUCCESS)
+    def mf1_get_strict_key_b_auth(self):
+        """
+        Get strict Key B auth mode:
+          False = permissive, matches clones
+          True  = NXP-strict
+        """
+        resp = self.device.send_cmd_sync(Command.MF1_GET_STRICT_KEY_B_AUTH)
+        if resp.status == Status.SUCCESS:
+            resp.parsed = struct.unpack("!B", resp.data)[0] == 1
+        return resp
+
+    @expect_response(Status.SUCCESS)
+    def mf1_set_strict_key_b_auth(self, enabled: bool):
+        """
+        Set strict Key B auth mode
+        """
+        data = struct.pack("!B", enabled)
+        return self.device.send_cmd_sync(Command.MF1_SET_STRICT_KEY_B_AUTH, data)
+
+    @expect_response(Status.SUCCESS)
     def slot_data_config_save(self):
         """
         Update the configuration and data of the card slot to flash.
