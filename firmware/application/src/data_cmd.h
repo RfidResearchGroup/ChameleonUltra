@@ -125,6 +125,17 @@
 #define DATA_CMD_PYRAMID_SCAN                   (3021)
 #define DATA_CMD_PARADOX_SCAN                   (3022)
 #define DATA_CMD_PARADOX_WRITE_TO_T55XX         (3023)
+// Provisional ID: 3035 and 3036 are claimed by an open PR.
+#define DATA_CMD_LF_T55XX_WRITE_FEATURES        (3029)
+
+// Optional trailing byte on the *_WRITE_TO_T55XX commands, after the old keys.
+// Without it, the tag is written with no password.
+#define T55XX_WRITE_FLAG_NO_PASSWORD            (0x01)
+#define T55XX_WRITE_FLAG_SET_PASSWORD           (0x02)
+
+// Bits returned by DATA_CMD_LF_T55XX_WRITE_FEATURES.
+// Bit 0: password mode is opt-in and the trailing flag byte above is understood.
+#define T55XX_WRITE_FEATURE_PASSWORD_OPT_IN     (1 << 0)
 
 //
 // ******************************************************************
