@@ -1,5 +1,6 @@
 import binascii
 import glob
+import itertools
 import math
 import os
 import tempfile
@@ -16,7 +17,7 @@ import struct
 import queue
 from enum import Enum
 from multiprocessing import Pool, cpu_count
-from typing import Union
+from typing import ClassVar, Union
 from platform import uname
 from datetime import datetime
 import hardnested_utils
@@ -3648,11 +3649,7 @@ def _run_mfkey64(uid, nt, nr, ar, at):
     _TOOL_MISSING / _TOOL_BLOCKED / _TOOL_NO_KEY.
 
     mfkey64 requires 5 args: uid nt {nr} {ar} {at}
-    When cracking a sniff pair (both at==\'\'):
-        at = nonce[1].nt  (the CU sent this as {at} after nonce[0]; the reader
-                           treated it as a fresh nt for the next auth round)
-    When cracking a single complete auth:
-        at = the directly captured {at} frame
+    {at} must be the card's answer captured in the same, completed auth.
     """
     path = _sniff_tool_path("mfkey64")
     if path is None:
@@ -4119,6 +4116,19 @@ class HFMFEConfig(SlotIndexArgsAndGoUnit, HF14AAntiCollArgsUnit, DeviceRequiredU
             action="store_true",
             help="Disable FIELD_OFF_DO_RESET",
         )
+        strict_key_b_auth_group = parser.add_mutually_exclusive_group()
+        strict_key_b_auth_group.add_argument(
+            "--enable_strict_key_b_auth",
+            action="store_true",
+            help="Enable strict key B auth. "
+            "When enabled, Key B authentication is rejected on sectors whose access "
+            "bits make Key B readable via Key A (NXP spec).",
+        )
+        strict_key_b_auth_group.add_argument(
+            "--disable_strict_key_b_auth",
+            action="store_true",
+            help="Disable strict key B auth",
+        )
         return parser
 
     def on_exec(self, args: argparse.Namespace):
@@ -4152,6 +4162,11 @@ class HFMFEConfig(SlotIndexArgsAndGoUnit, HF14AAntiCollArgsUnit, DeviceRequiredU
         block_anti_coll_mode = mfc_config["block_anti_coll_mode"]
         write_mode = MifareClassicWriteMode(mfc_config["write_mode"])
         detection = mfc_config["detection"]
+        try:
+            strict_key_b_auth = self.cmd.mf1_get_strict_key_b_auth()
+        except Exception:
+            # Firmware without MF1_GET_STRICT_KEY_B_AUTH
+            strict_key_b_auth = None
         change_requested, change_done, uid, atqa, sak, ats = self.update_hf14a_anticoll(
             args, uid, atqa, sak, ats
         )
@@ -4258,6 +4273,32 @@ class HFMFEConfig(SlotIndexArgsAndGoUnit, HF14AAntiCollArgsUnit, DeviceRequiredU
                 print(
                     f"{color_string((CY, 'Requested FIELD_OFF_DO_RESET already disabled'))}"
                 )
+        if (
+            args.enable_strict_key_b_auth or args.disable_strict_key_b_auth
+        ) and strict_key_b_auth is None:
+            print(
+                f"{color_string((CR, 'This firmware has no strict key B auth setting'))}"
+            )
+        elif args.enable_strict_key_b_auth:
+            change_requested = True
+            if not strict_key_b_auth:
+                strict_key_b_auth = True
+                self.cmd.mf1_set_strict_key_b_auth(strict_key_b_auth)
+                change_done = True
+            else:
+                print(
+                    f"{color_string((CY, 'Requested strict key B auth already enabled'))}"
+                )
+        elif args.disable_strict_key_b_auth:
+            change_requested = True
+            if strict_key_b_auth:
+                strict_key_b_auth = False
+                self.cmd.mf1_set_strict_key_b_auth(strict_key_b_auth)
+                change_done = True
+            else:
+                print(
+                    f"{color_string((CY, 'Requested strict key B auth already disabled'))}"
+                )
 
         if change_done:
             print(" - MF1 Emulator settings updated")
@@ -4290,6 +4331,10 @@ class HFMFEConfig(SlotIndexArgsAndGoUnit, HF14AAntiCollArgsUnit, DeviceRequiredU
             print(
                 f"- {'Log (mfkey32) mode:':40}{f'{enabled_str}' if detection else f'{disabled_str}'}"
             )
+            if strict_key_b_auth is not None:
+                print(
+                    f"- {'Strict key B auth:':40}{f'{enabled_str}' if strict_key_b_auth else f'{disabled_str}'}"
+                )
             print(
                 f"- {'FIELD_OFF_DO_RESET:':40}{f'{enabled_str}' if field_off_do_reset else f'{disabled_str}'}"
             )
@@ -5674,6 +5719,403 @@ class HFMFUULCG(ReaderRequiredUnit):
                     data = bytes(key_swapped[i * 4 : (i + 1) * 4])
                     self.write_block(block, data)
                 print("[+] Key restored on the card")
+
+
+@hf_mfu.command("nfcimport")
+class HFMFUNfcImport(SlotIndexArgsUnit):
+    # Mapping from Flipper Zero device type strings to CU TagSpecificType
+    FLIPPER_TYPE_MAP: ClassVar[dict[str, TagSpecificType]] = {
+        "NTAG203": TagSpecificType.NTAG_215,  # best-effort: no native NTAG203 support
+        "NTAG210": TagSpecificType.NTAG_210,
+        "NTAG212": TagSpecificType.NTAG_212,
+        "NTAG213": TagSpecificType.NTAG_213,
+        "NTAG215": TagSpecificType.NTAG_215,
+        "NTAG216": TagSpecificType.NTAG_216,
+        "NTAGI2C1K": TagSpecificType.NTAG_216,  # best-effort
+        "NTAGI2C2K": TagSpecificType.NTAG_216,  # best-effort
+        "NTAGI2CPlus1K": TagSpecificType.NTAG_216,  # best-effort
+        "NTAGI2CPlus2K": TagSpecificType.NTAG_216,  # best-effort
+        "Mifare Ultralight": TagSpecificType.MF0ICU1,
+        "Mifare Ultralight C": TagSpecificType.MF0ICU2,
+        "Mifare Ultralight 11": TagSpecificType.MF0UL11,
+        "Mifare Ultralight 21": TagSpecificType.MF0UL21,
+    }
+
+    # Page capacities from nfc_mf0_ntag.h. I2C emulation is best-effort only.
+    PAGE_LIMITS: ClassVar[dict[TagSpecificType, int]] = {
+        TagSpecificType.MF0ICU1: 16,
+        TagSpecificType.MF0ICU2: 48,
+        TagSpecificType.MF0UL11: 20,
+        TagSpecificType.MF0UL21: 41,
+        TagSpecificType.NTAG_210: 20,
+        TagSpecificType.NTAG_212: 41,
+        TagSpecificType.NTAG_213: 45,
+        TagSpecificType.NTAG_215: 135,
+        TagSpecificType.NTAG_216: 231,
+    }
+
+    def args_parser(self) -> ArgumentParserNoExit:
+        parser = ArgumentParserNoExit()
+        parser.description = (
+            "Import a Flipper Zero .nfc file into a MIFARE Ultralight / NTAG "
+            "emulator slot"
+        )
+        self.add_slot_args(parser)
+        parser.add_argument(
+            "-f",
+            "--file",
+            required=True,
+            type=str,
+            help="Path to Flipper Zero .nfc file",
+        )
+        parser.add_argument(
+            "--amiibo",
+            action="store_true",
+            default=False,
+            help="Derive and write correct PWD/PACK for amiibo (NTAG215)",
+        )
+        return parser
+
+    prev_slot_num: Union[SlotNumber, None] = None
+    slot_num: SlotNumber
+    switched: bool
+
+    def before_exec(self, args: argparse.Namespace):
+        # SlotIndexArgsAndGoUnit would switch slots before validating the file.
+        if not super().before_exec(args):
+            return False
+        self.prev_slot_num = SlotNumber.from_fw(self.cmd.get_active_slot())
+        self.slot_num = (
+            SlotNumber(args.slot) if args.slot is not None else self.prev_slot_num
+        )
+        self.switched = False
+        return True
+
+    def after_exec(self, args: argparse.Namespace):
+        if self.switched and self.prev_slot_num is not None:
+            self.cmd.set_active_slot(self.prev_slot_num)
+        return super().after_exec(args)
+
+    @staticmethod
+    def _hex_field(name: str, value: str, *sizes: int) -> bytes:
+        try:
+            data = bytes.fromhex(value)
+        except ValueError as exc:
+            raise ValueError(f"Invalid hex in {name}.") from exc
+        if len(data) not in sizes:
+            expected = "/".join(map(str, sizes))
+            raise ValueError(f"Invalid {name} length (expected {expected} bytes).")
+        return data
+
+    @staticmethod
+    def _number(name: str, value: str) -> int:
+        if not value.isdecimal():
+            raise ValueError(f"Invalid number in {name}.")
+        return int(value)
+
+    @staticmethod
+    def _read_fields(file_path: str) -> dict[str, str]:
+        fields = {}
+        with open(file_path, encoding="utf-8-sig") as f:
+            for line_num, line in enumerate(f, 1):
+                line = line.strip()
+                if not line or line.startswith("#"):
+                    continue
+                key, sep, value = line.partition(":")
+                key = key.strip()
+                if not sep or not key:
+                    raise ValueError(f"Invalid line {line_num}.")
+                if key in fields:
+                    raise ValueError(f"Duplicate field: {key}.")
+                fields[key] = value.strip()
+
+        for key in ("Device type", "UID", "ATQA", "SAK", "Version"):
+            if not fields.get(key):
+                raise ValueError(f"No '{key}' found in .nfc file.")
+        if fields.get("Filetype") != "Flipper NFC device":
+            raise ValueError("Expected a Flipper NFC device file.")
+        return fields
+
+    def on_exec(self, args: argparse.Namespace) -> None:
+        file_path = args.file
+        file_name = os.path.basename(file_path)
+        # Parse and validate the complete file before any slot changes.
+        try:
+            fields = self._read_fields(file_path)
+            file_version = self._number("Version", fields["Version"])
+            if file_version == 0:
+                raise ValueError("Invalid Flipper file version.")
+            if "Data format version" in fields:
+                self._number("Data format version", fields["Data format version"])
+            device_type = fields["Device type"]
+            if device_type == "NTAG/Ultralight":
+                device_type = fields.get("NTAG/Ultralight type", "")
+                if not device_type:
+                    raise ValueError("Missing NTAG/Ultralight type.")
+            elif fields.get("NTAG/Ultralight type", device_type) != device_type:
+                raise ValueError("Conflicting device type and NTAG/Ultralight type.")
+
+            uid = self._hex_field("UID", fields["UID"], 4, 7, 10)
+            atqa = self._hex_field("ATQA", fields["ATQA"], 2)
+            # Flipper switched to MSB-first ATQA in file version 3.
+            if file_version >= 3:
+                atqa = atqa[::-1]
+            sak = self._hex_field("SAK", fields["SAK"], 1)
+            signature = version = None
+            if "Signature" in fields:
+                signature = self._hex_field("Signature", fields["Signature"], 32)
+            if "Mifare version" in fields:
+                version = self._hex_field("Mifare version", fields["Mifare version"], 8)
+
+            pages = {}
+            counters = {}
+            tearing = {}
+            for key, value in fields.items():
+                if not key.startswith(("Page ", "Counter ", "Tearing ")):
+                    continue
+                kind, index = key.split(maxsplit=1)
+                i = self._number(key, index)
+                if kind == "Page":
+                    if i in pages:
+                        raise ValueError(f"Duplicate page {i}.")
+                    pages[i] = self._hex_field(key, value, 4)
+                elif i > 2:
+                    raise ValueError(f"Invalid index for {key}.")
+                elif kind == "Counter":
+                    if i in counters:
+                        raise ValueError(f"Duplicate counter {i}.")
+                    counters[i] = self._number(key, value)
+                    if counters[i] > 0xFFFFFF:
+                        raise ValueError(f"{key} exceeds 24 bits.")
+                else:
+                    if i in tearing:
+                        raise ValueError(f"Duplicate tearing flag {i}.")
+                    tearing[i] = self._hex_field(key, value, 1)[0]
+
+            nr_pages = self._number(
+                "Pages total", fields.get("Pages total", str(len(pages)))
+            )
+            if not pages or len(pages) != nr_pages or max(pages) >= nr_pages:
+                raise ValueError(
+                    "Expected consecutive pages from 0 matching Pages total."
+                )
+            if "Pages read" in fields:
+                pages_read = self._number("Pages read", fields["Pages read"])
+                if not 0 < pages_read <= nr_pages:
+                    raise ValueError("Pages read must be between 1 and Pages total.")
+                if pages_read < nr_pages:
+                    print(
+                        color_string(
+                            (
+                                CY,
+                                f"Warning: Flipper read only {pages_read}/{nr_pages} pages.",
+                            )
+                        )
+                    )
+        except FileNotFoundError:
+            print(color_string((CR, f"File not found: {file_path}")))
+            return
+        except OSError as e:
+            print(color_string((CR, f"Error reading file: {e}")))
+            return
+        except ValueError as e:
+            print(color_string((CR, f"Invalid .nfc file: {e}")))
+            return
+
+        # Accept both Flipper's spaced I2C names and the old compact spelling.
+        lookup = (
+            device_type.replace(" ", "")
+            if device_type.startswith("NTAG I2C ")
+            else device_type
+        )
+        tag_type = self.FLIPPER_TYPE_MAP.get(lookup)
+        if tag_type is None and device_type.startswith("Mifare Ultralight EV1"):
+            # Disambiguate EV1 by page count.
+            tag_type = (
+                TagSpecificType.MF0UL11 if nr_pages <= 20 else TagSpecificType.MF0UL21
+            )
+
+        if tag_type is None:
+            print(
+                color_string((CR, f"Unsupported Flipper device type: '{device_type}'"))
+            )
+            print(
+                "  Supported types: "
+                f"{', '.join(sorted(self.FLIPPER_TYPE_MAP.keys()))}, "
+                "Mifare Ultralight EV1"
+            )
+            return
+
+        capacity = self.PAGE_LIMITS[tag_type]
+        if nr_pages > capacity:
+            print(
+                color_string(
+                    (
+                        CR,
+                        f"Cannot import {nr_pages} pages into {tag_type} ({capacity} pages).",
+                    )
+                )
+            )
+            return
+
+        print(f"Importing Flipper NFC file: {file_name}")
+        print(f"  Device type: {device_type} -> {tag_type}")
+        print(f"  UID: {uid.hex(' ').upper()}")
+        print(f"  ATQA: {atqa.hex(' ').upper()}  SAK: {sak.hex().upper()}")
+        if version:
+            print(f"  Version: {version.hex(' ').upper()}")
+        if signature:
+            print(f"  Signature: {signature.hex(' ').upper()}")
+        if counters:
+            counter_values = ", ".join(
+                str(counters.get(i, 0)) for i in range(max(counters.keys()) + 1)
+            )
+            print(f"  Counters: {counter_values}")
+        print(f"  Pages: {nr_pages}")
+        print()
+
+        # Changing a tag type loads its data into the shared HF buffer.
+        # Save the current slot by switching first, but only after validating the file.
+        if self.prev_slot_num is not None and self.slot_num != self.prev_slot_num:
+            self.switched = True
+            self.cmd.set_active_slot(self.slot_num)
+
+        print(f"Setting slot {self.slot_num} tag type to {tag_type}...")
+        self.cmd.set_slot_tag_type(self.slot_num, tag_type)
+        self.cmd.set_slot_data_default(self.slot_num, tag_type)
+        # Must re-activate slot after changing type so subsequent commands target the new type.
+        # Enable HF first: the firmware starts listening when it activates the slot.
+        self.cmd.set_slot_enable(self.slot_num, TagSenseType.HF, True)
+        self.cmd.set_active_slot(self.slot_num)
+
+        try:
+            slot_pages = self.cmd.mfu_get_emu_pages_count()
+        except (
+            IndexError,
+            UnexpectedResponseError,
+            TimeoutError,
+            chameleon_com.CMDInvalidException,
+        ):
+            # The page-count command can receive an empty payload on error.
+            print(color_string((CR, "Could not read slot capacity. Import stopped.")))
+            return
+
+        required_pages = nr_pages
+        if args.amiibo and device_type == "NTAG215" and len(uid) == 7:
+            # The optional final writes also need to fit on shorter input dumps.
+            required_pages = capacity
+        if required_pages > slot_pages:
+            print(
+                color_string(
+                    (CR, f"Device reports only {slot_pages} pages. Import stopped.")
+                )
+            )
+            return
+
+        print("Setting anti-collision data...")
+        self.cmd.hf14a_set_anti_coll_data(uid, atqa, sak)
+
+        # Original Ultralight and Ultralight C have no version, signature or counter storage.
+        has_metadata = tag_type not in (
+            TagSpecificType.MF0ICU1,
+            TagSpecificType.MF0ICU2,
+        )
+        if has_metadata and version:
+            print("Setting version data...")
+            try:
+                self.cmd.mf0_ntag_set_version_data(version)
+            except (ValueError, chameleon_com.CMDInvalidException, TimeoutError):
+                print(
+                    color_string(
+                        (CY, "  Warning: tag type does not support GET_VERSION.")
+                    )
+                )
+
+        if has_metadata and signature:
+            print("Setting signature data...")
+            try:
+                self.cmd.mf0_ntag_set_signature_data(signature)
+            except (ValueError, chameleon_com.CMDInvalidException, TimeoutError):
+                print(
+                    color_string((CY, "  Warning: tag type does not support READ_SIG."))
+                )
+
+        if has_metadata and counters:
+            print("Setting counter data...")
+            # NTAG types have a single counter accessed via NFC at index 2,
+            # but stored at firmware internal index 0.
+            ntag_types = {
+                TagSpecificType.NTAG_210,
+                TagSpecificType.NTAG_212,
+                TagSpecificType.NTAG_213,
+                TagSpecificType.NTAG_215,
+                TagSpecificType.NTAG_216,
+            }
+            for i in sorted(counters.keys()):
+                value = counters[i]
+                if tag_type in ntag_types:
+                    if i != 2:
+                        continue
+                    fw_index = 0
+                else:
+                    fw_index = i
+                tearing_val = tearing.get(i, 0x00)
+                reset_tearing = tearing_val == 0xBD or tearing_val == 0x00
+                try:
+                    self.cmd.mfu_write_emu_counter_data(fw_index, value, reset_tearing)
+                except (
+                    ValueError,
+                    chameleon_com.CMDInvalidException,
+                    UnexpectedResponseError,
+                    TimeoutError,
+                ):
+                    print(color_string((CY, f"  Warning: could not set counter {i}.")))
+
+        print(f"Writing {nr_pages} pages...", end=" ", flush=True)
+        for page in range(0, nr_pages, 16):
+            batch = b"".join(pages[p] for p in range(page, min(page + 16, nr_pages)))
+            self.cmd.mfu_write_emu_page_data(page, batch)
+        print("done")
+
+        if args.amiibo:
+            # NTAG203 also maps to an NTAG215 slot, but is not an amiibo dump.
+            if device_type != "NTAG215":
+                print(
+                    color_string(
+                        (
+                            CY,
+                            f"  Warning: --amiibo flag ignored (tag type is {device_type}, expected NTAG215).",
+                        )
+                    )
+                )
+            elif len(uid) != 7:
+                print(
+                    color_string(
+                        (CY, "  Warning: --amiibo flag ignored (UID is not 7 bytes).")
+                    )
+                )
+            else:
+                pwd = bytes(
+                    [
+                        0xAA ^ uid[1] ^ uid[3],
+                        0x55 ^ uid[2] ^ uid[4],
+                        0xAA ^ uid[3] ^ uid[5],
+                        0x55 ^ uid[4] ^ uid[6],
+                    ]
+                )
+                pack = bytes([0x80, 0x80, 0x00, 0x00])
+                print(
+                    f"Setting amiibo PWD: {pwd.hex(' ').upper()}, "
+                    f"PACK: {pack[:2].hex(' ').upper()}..."
+                )
+                self.cmd.mfu_write_emu_page_data(133, pwd)
+                self.cmd.mfu_write_emu_page_data(134, pack)
+
+        print()
+        print(
+            f" - Import complete. Slot {self.slot_num} configured for "
+            f"{device_type} ({file_name})"
+        )
 
 
 @hf_mfu.command("econfig")
@@ -7094,6 +7536,14 @@ class HWSlotList(DeviceRequiredUnit):
                         f"      {'Log (mfkey32) mode:':40}"
                         f"{enabled_str if config['detection'] else disabled_str}"
                     )
+                    try:
+                        strict_key_b_auth = self.cmd.mf1_get_strict_key_b_auth()
+                        print(
+                            f"      {'Strict key B auth:':40}"
+                            f"{enabled_str if strict_key_b_auth else disabled_str}"
+                        )
+                    except Exception:
+                        pass
                     try:
                         prng_resp = self.cmd.mf1_get_prng_type()
                         prng_type = MifareClassicPrngType(prng_resp.parsed)
@@ -9151,6 +9601,13 @@ def _extract_sniff_nonces(frames):
             nr_hex = "".join(f"{b:02X}" for b in d2[:4])
             ar_hex = "".join(f"{b:02X}" for b in d2[4:])
 
+            # frame i+3: card→reader, exactly 4 bytes = {at} (tag answer), optional
+            at_hex = None
+            if i + 3 < len(frames):
+                _, d3, tx3 = frames[i + 3]
+                if tx3 and len(d3) == 4:
+                    at_hex = "".join(f"{b:02X}" for b in d3)
+
             nonces.append(
                 {
                     "uid": uid_hex or "00000000",
@@ -9159,6 +9616,7 @@ def _extract_sniff_nonces(frames):
                     "nt": nt_hex,
                     "nr": nr_hex,
                     "ar": ar_hex,
+                    "at": at_hex,
                 }
             )
 
@@ -9318,80 +9776,67 @@ def _print_14a_sniff_summary(frames):
         for (uid, block, kt), ns in groups.items():
             print(f"   Block {block} Key {kt}  uid={uid}")
             for idx, n in enumerate(ns):
-                print(f"     [{idx}] nt={n['nt']}  nr={n['nr']}  ar={n['ar']}")
-
-            if len(ns) >= 2:
-                # Case A: two paired incomplete auths.
-                # ns[1].nt is the {at} the CU sent after exchange 0's {nr}/{ar};
-                # the reader treated it as the fresh nt for the next auth round.
-                # mfkey64 is deterministic; mfkey32v2 is a probabilistic fallback.
-                n0, n1 = ns[0], ns[1]
-                cmd64 = f"mfkey64 {uid} {n0['nt']} {n0['nr']} {n0['ar']} {n1['nt']}"
-                cmd32 = (
-                    f"mfkey32v2 {uid} {n0['nt']} {n0['nr']} {n0['ar']}"
-                    f" {n1['nt']} {n1['nr']} {n1['ar']}"
+                print(
+                    f"     [{idx}] nt={n['nt']}  nr={n['nr']}  ar={n['ar']} at={n['at']}"
                 )
 
-                # Always print both command strings so the user can run them
-                # manually even when the binaries are unavailable/blocked.
-                print(f"   {CC}mfkey64 :{C0} {cmd64}")
-                print(f"   {CC}mfkey32v2:{C0} {cmd32}")
-
-                key = _run_mfkey64(uid, n0["nt"], n0["nr"], n0["ar"], n1["nt"])
-
-                if key not in (_TOOL_MISSING, _TOOL_BLOCKED, _TOOL_NO_KEY):
-                    print(f"   {CG}Key: [{key.upper()}]{C0}")
-
-                elif key == _TOOL_MISSING:
-                    print(
-                        f"   {CY}mfkey64 binary not found in bin/ — "
-                        f"copy the command above and run it manually{C0}"
-                    )
-
-                elif key == _TOOL_BLOCKED:
-                    print(
-                        f"   {CY}mfkey64 could not be executed "
-                        f"(antivirus / permissions) — "
-                        f"run the command above manually{C0}"
-                    )
-
-                else:
-                    # _TOOL_NO_KEY — mfkey64 ran but found nothing (rare);
-                    # try mfkey32v2 as probabilistic fallback.
-                    result32 = _run_mfkey32v2_sniff(n0, n1)
-
-                    if result32 not in (_TOOL_MISSING, _TOOL_BLOCKED, _TOOL_NO_KEY):
-                        print(f"   {CG}Key: [{result32.upper()}]{C0} (via mfkey32v2)")
-
-                    elif result32 == _TOOL_MISSING:
+            found_at = False
+            for n in ns:
+                if n.get("at"):
+                    # Case A: completed auth
+                    found_at = True
+                    cmd64 = f"mfkey64 {uid} {n['nt']} {n['nr']} {n['ar']} {n['at']}"
+                    print(f"     {CC}mfkey64:{C0} {cmd64}")
+                    key = _run_mfkey64(uid, n["nt"], n["nr"], n["ar"], n["at"])
+                    if key not in (_TOOL_MISSING, _TOOL_BLOCKED, _TOOL_NO_KEY):
+                        print(f"     {CG}Key: [{key.upper()}]{C0}")
+                    elif key == _TOOL_MISSING:
                         print(
-                            f"   {CY}mfkey64 found no key and mfkey32v2 is not in bin/ — "
-                            f"run the commands above manually{C0}"
+                            f"     {CY}mfkey64 binary not found in bin/ — "
+                            f"copy the command above and run it manually{C0}"
                         )
-
-                    elif result32 == _TOOL_BLOCKED:
+                    elif key == _TOOL_BLOCKED:
                         print(
-                            f"   {CY}mfkey64 found no key and mfkey32v2 could not be "
-                            f"executed (antivirus / permissions) — "
-                            f"run the commands above manually{C0}"
+                            f"     {CY}mfkey64 could not be executed "
+                            f"(antivirus / permissions) — "
+                            f"run the command above manually{C0}"
                         )
-
                     else:
-                        print(
-                            f"   {CR}Key not found by either tool — "
-                            f"capture more nonce exchanges and retry{C0}"
-                        )
+                        print(f"     {CR}mfkey64 found no key{C0}")
+                    break
 
-            elif len(ns) == 1:
-                # Single capture — can't crack without a paired exchange
-                n = ns[0]
+            failed = [n for n in ns if not n.get("at")]
+            if len(failed) >= 2:
+                # Case B: two paired incomplete auths
+                possible_keys = set()
+                for n0, n1 in itertools.combinations(failed, 2):
+                    cmd32 = f"mfkey32v2 {uid} {n0['nt']} {n0['nr']} {n0['ar']} {n1['nt']} {n1['nr']} {n1['ar']}"
+                    print(f"     {CC}mfkey32v2:{C0} {cmd32}")
+                    key = _run_mfkey32v2_sniff(n0, n1)
+                    if key not in (_TOOL_MISSING, _TOOL_BLOCKED, _TOOL_NO_KEY):
+                        possible_keys.add(key.upper())
+                    elif key == _TOOL_MISSING:
+                        print(
+                            f"     {CY}mfkey32v2 binary not found in bin/ — "
+                            f"run the commands above manually{C0}"
+                        )
+                    elif key == _TOOL_BLOCKED:
+                        print(
+                            f"     {CY}mfkey32v2 could not be executed "
+                            f"(antivirus / permissions) — "
+                            f"run the commands above manually{C0}"
+                        )
+                if len(possible_keys) == 0:
+                    print(f"     {CR}mfkey32v2 found no key{C0}")
+                elif len(possible_keys) == 1:
+                    print(f"     {CG}Key: [{next(iter(possible_keys))}]{C0}")
+                else:
+                    print(f"     {CG}Key candidates: [{', '.join(possible_keys)}]{C0}")
+            elif not found_at:
                 print(
-                    f"   {CY}Only one exchange captured — "
-                    f"need a second auth to crack{C0}"
-                )
-                print(
-                    f"   {CC}When paired, run:{C0} "
-                    f"mfkey64 {uid} {n['nt']} {n['nr']} {n['ar']} <nt2>"
+                    f"     {CY}Only one exchange captured — "
+                    f"need a second failed auth of this block and key type "
+                    f"to crack with mfkey32v2{C0}"
                 )
 
 

@@ -3,13 +3,18 @@ All notable changes to this project will be documented in this file.
 This project uses the changelog in accordance with [keepchangelog](http://keepachangelog.com/). Please use this to write notable changes, which is not the same as git commit log...
 
 ## [unreleased][unreleased]
+ - Fix MIFARE Classic emulation refusing Key B authentication on sectors where Key B is readable, a v2.2 change that broke some readers. `hf mf econfig --enable_strict_key_b_auth` turns the strict check back on (@unkernet)
  - Fix LF Viking reads failing when nothing disturbs the field (@mfcarroll)
  - Fix LF Viking reads sometimes reporting a wrong card number (@mfcarroll)
  - Added Paradox LF support for reading, emulation, and T55xx cloning. Reads validate CRC before accepting a frame. T55xx writes warn before enabling password mode and verify the result with one read-back attempt. (@ryodeushii)
  - Fix slow boot and emulation start when woken by an LF or HF field (@mfcarroll)
+ - Restored `hf mfu nfcimport` and its `--amiibo` PWD/PACK option, originally added by @fmuk in #357 and subsequently removed accidentally (@ZenithSeraph).
  - Fix reset when BLE bonds are deleted while connected (@mfcarroll)
  - Fixed ISO14443-4 (T=CL) tag emulation silently truncating any received command of 32+ bytes (e.g. an EMV GPO with a full PDOL): `nfc_tag_14a_unwrap_frame` returned the data-bit count as `uint8_t`, wrapping it mod 256 (@whitewhidow)
  - Added `hw settings bleadv` to turn BLE advertising off for USB-only use (@naaraxi)
+ - Fix the low-battery shutdown warning to require two consecutive 0% battery readings (@Sebastian-Schneider)
+ - Fixed hf 14a APDU (6004) and EMV scan (6005) returning only the first block of a chained card response (@whitewhidow)
+ - Fix hf 14a sniff showing a wrong key from two failed MIFARE Classic authentications (@unkernet)
 
 ## [v2.3.0][2026-10-24]
  - Added Farpointe/Pyramid LF protocol support: read and emulate (FSK2a, RF/50)
