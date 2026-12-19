@@ -3,6 +3,10 @@ All notable changes to this project will be documented in this file.
 This project uses the changelog in accordance with [keepchangelog](http://keepachangelog.com/). Please use this to write notable changes, which is not the same as git commit log...
 
 ## [unreleased][unreleased]
+ - Fix the CLI `data` commands crashing when run before `lf sniff` (@mfcarroll)
+ - Fix `data hexsamples` showing only the last row (@mfcarroll)
+ - Fix `hf seos eview` and `hf seos eload` failing with a Python error (@mfcarroll)
+ - Fix `hf mf autopwn` failing with a Python error when no tag is found (@mfcarroll)
  - Fix LF Viking reads failing when nothing disturbs the field (@mfcarroll)
  - Fix LF Viking reads sometimes reporting a wrong card number (@mfcarroll)
  - Added Paradox LF support for reading, emulation, and T55xx cloning. Reads validate CRC before accepting a frame. T55xx writes warn before enabling password mode and verify the result with one read-back attempt. (@ryodeushii)

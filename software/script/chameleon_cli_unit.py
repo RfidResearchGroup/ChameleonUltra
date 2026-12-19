@@ -151,7 +151,7 @@ class BaseCLIUnit:
         """
         raise NotImplementedError("Please implement this")
 
-    def before_exec(self, args: argparse.Namespace):
+    def before_exec(self, args: argparse.Namespace) -> bool:
         """
             Call a function before exec cmd.
 
@@ -167,7 +167,7 @@ class BaseCLIUnit:
         """
         raise NotImplementedError("Please implement this")
 
-    def after_exec(self, args: argparse.Namespace):
+    def after_exec(self, args: argparse.Namespace) -> Union[bool, None]:
         """
             Call a function after exec cmd.
 
@@ -437,14 +437,14 @@ class MFUAuthArgsUnit(ReaderRequiredUnit):
 
         def key_parser(key: str) -> bytes:
             try:
-                key = bytes.fromhex(key)
+                key_bytes = bytes.fromhex(key)
             except ValueError:
                 raise ValueError("Key should be a hex string")
 
-            if len(key) not in [4, 16]:
+            if len(key_bytes) not in [4, 16]:
                 raise ValueError("Key should either be 4 or 16 bytes long")
 
-            return key
+            return key_bytes
 
         parser.add_argument(
             "-k",
@@ -1211,6 +1211,9 @@ class HWVersion(DeviceRequiredUnit):
 @hf_14a.command("config")
 class HF14AConfig(DeviceRequiredUnit):
     class Config(Enum):
+        _value_: int
+        desc: str
+
         def __new__(cls, value, desc):
             obj = object.__new__(cls)
             obj._value_ = value
@@ -1698,6 +1701,7 @@ class HFMFHardNested(ReaderRequiredUnit):
 
         # --- Outer loop for acquisition attempts ---
         acquisition_success = False  # Flag to indicate if any attempt was successful
+        total_raw_nonces_bytes = bytearray()
         for attempt in range(max_attempts):
             print(
                 f"\n--- Starting Acquisition Attempt {attempt + 1}/{max_attempts} ---"
@@ -2444,29 +2448,23 @@ class HFMFAutopwn(ReaderRequiredUnit):
             print("Unknown SAK, defaulting to 16 sectors")
         return sizes.get(sak, ("1k", 16))
 
-    def getsak(self, deep=False):
-        return self.scan(deep, "sak")
+    def getsak(self):
+        return self.scan("sak")
 
-    def getuid(self, deep=False):
-        return self.scan(deep, "uid")
+    def getuid(self):
+        return self.scan("uid")
 
     def from_nt_level_code_to_str(self, nt_level):
         return {0: "StaticNested", 1: "Nested", 2: "HardNested"}.get(
             nt_level, "Unknown"
         )
 
-    def scan(self, deep=False, scanitem="uid"):
+    def scan(self, scanitem="uid"):
         resp = self.cmd.hf14a_scan()
         if resp is None:
             print("ISO14443-A tag not found")
             return None
         for data_tag in resp:
-            if deep:
-                self.sak_info(data_tag)
-                if len(resp) == 1:
-                    self.check_mf1_nt()
-                else:
-                    print("Multiple tags detected, skipping deep tests...")
             return data_tag[scanitem].hex().upper()
 
     def bits_to_10byte_mask(self, bits=0):
@@ -2606,7 +2604,11 @@ class HFMFAutopwn(ReaderRequiredUnit):
 
     def autopwn(self, key_known):
         uid = self.getuid()
+        if uid is None:
+            return None
         sak = self.getsak()
+        if sak is None:
+            return None
         mf_size, max_sectors_num = self.get_mf_size(bytes.fromhex(sak))
         print(f" {CG}[+]{C0}  Type: MIFARE Classic {CY}{mf_size}{C0}")
         print(f" {CG}[+]{C0}  UID: {uid}")
@@ -2834,7 +2836,10 @@ class HFMFAutopwn(ReaderRequiredUnit):
         if key_known is not None and not re.match(r"^[a-fA-F0-9]{12}$", key_known):
             print("key must include 12 HEX symbols")
             return
-        extracted_keys, max_sectors_num = self.autopwn(key_known)
+        result = self.autopwn(key_known)
+        if result is None:
+            return
+        extracted_keys, max_sectors_num = result
         self.print_key_table(extracted_keys, max_sectors_num)
         self.save_keys_to_file(extracted_keys, max_sectors_num)
         self.dump_card_to_file(extracted_keys, max_sectors_num)
@@ -4529,12 +4534,12 @@ class HFMFUSETKEY(ReaderRequiredUnit):
 
         def key16(key: str) -> bytes:
             try:
-                key = bytes.fromhex(key)
+                key_bytes = bytes.fromhex(key)
             except ValueError:
                 raise ValueError("Key should be a hex string")
-            if len(key) != 16:
+            if len(key_bytes) != 16:
                 raise ValueError("Ultralight-C 3DES key must be 16 bytes")
-            return key
+            return key_bytes
 
         parser.add_argument(
             "-k",
@@ -4696,8 +4701,6 @@ class HFMFUESAVE(DeviceRequiredUnit):
 
     def on_exec(self, args: argparse.Namespace):
         file_type = args.type
-        fd = None
-        save_as_eml = False
 
         if file_type is None:
             if args.file.endswith(".eml") or args.file.endswith(".txt"):
@@ -4705,13 +4708,10 @@ class HFMFUESAVE(DeviceRequiredUnit):
             else:
                 file_type = "bin"
 
-        if file_type == "hex":
-            fd = open(args.file, "w+")
-            save_as_eml = True
-        else:
-            fd = open(args.file, "wb+")
+        save_as_eml = file_type == "hex"
+        mode: str = "w+" if save_as_eml else "wb+"
 
-        with fd:
+        with open(args.file, mode) as fd:
             # this will throw an exception on incorrect slot type
             nr_pages = self.cmd.mfu_get_emu_pages_count()
 
@@ -5541,7 +5541,12 @@ class HFMFUULCG(ReaderRequiredUnit):
         import signal
         import traceback
 
-        key_segment_values = {0: "00" * 4, 1: "00" * 4, 2: "00" * 4, 3: "00" * 4}
+        key_segment_values: dict[int, str] = {
+            0: "00" * 4,
+            1: "00" * 4,
+            2: "00" * 4,
+            3: "00" * 4,
+        }
         key_found = False
 
         print("[+] Cracking in progress...\033[?25l")
@@ -7381,7 +7386,7 @@ class HWSlotList(DeviceRequiredUnit):
         enabled = self.cmd.get_enabled_slots()
         maxnamelength = 0
 
-        slotnames = []
+        slotnames: list[dict[str, dict]] = []
         all_nicks = self.cmd.get_all_slot_nicks()
         for slot_data in all_nicks:
             hfn = {
@@ -9792,6 +9797,10 @@ def _print_14a_sniff_summary(frames):
                 )
 
 
+# The samples of the last lf sniff capture
+_last_capture = b""
+
+
 def _get_capture():
     """Return last capture buffer or print error."""
     import chameleon_cli_unit as _m
@@ -9826,24 +9835,24 @@ class DataHexsamples(BaseCLIUnit):
         print()
         for row in range(0, n, 16):
             chunk = buf[row : row + 16]
-        hex_part = " ".join(f"{b:02x}" for b in chunk)
-        bar = ""
-        for b in chunk:
-            if b < 0x10:
-                bar += "_"
-            elif b < 0x40:
-                bar += "."
-            elif b < 0x80:
-                bar += "-"
-            elif b < 0xA0:
-                bar += "+"
-            elif b < 0xC0:
-                bar += "o"
-            elif b < 0xE0:
-                bar += "O"
-            else:
-                bar += "#"
-        print(f" {row // 16:02d} | {hex_part:<47s} | {bar}")
+            hex_part = " ".join(f"{b:02x}" for b in chunk)
+            bar = ""
+            for b in chunk:
+                if b < 0x10:
+                    bar += "_"
+                elif b < 0x40:
+                    bar += "."
+                elif b < 0x80:
+                    bar += "-"
+                elif b < 0xA0:
+                    bar += "+"
+                elif b < 0xC0:
+                    bar += "o"
+                elif b < 0xE0:
+                    bar += "O"
+                else:
+                    bar += "#"
+            print(f" {row // 16:02d} | {hex_part:<47s} | {bar}")
         print()
         print(" _ gap  . ringing  - low  + mid  o carrier  O high  # clipped")
 
@@ -10419,7 +10428,7 @@ class EMVScan(DeviceRequiredUnit):
         if not pairs:
             print(f" {CR}No APDU responses captured{C0}")
             return
-        result = {}
+        result: dict[str, dict] = {}
         result["File"] = {"Created": "chameleon emv scan"}
         result["Card"] = {
             "Contactless": {
@@ -11518,8 +11527,12 @@ _DESFIRE_HW_MAJOR = {
     0x30: "Light",
     0x33: "EV3",
 }
-_DESFIRE_STORAGE = {0x16: "2 KB", 0x18: "4 KB", 0x1A: "8 KB"}
-_DESFIRE_PROTOCOL = {
+_DESFIRE_STORAGE: dict[Union[int, None], str] = {
+    0x16: "2 KB",
+    0x18: "4 KB",
+    0x1A: "8 KB",
+}
+_DESFIRE_PROTOCOL: dict[Union[int, None], str] = {
     0x03: "ISO 14443-3",
     0x04: "ISO 14443-4",
     0x05: "ISO 14443-3, 14443-4",
