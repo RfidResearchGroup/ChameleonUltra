@@ -16,6 +16,8 @@ project-excludes = ["**/.venv"]
 search-path = ["script"]
 baseline = "pyrefly-baseline.json"
 baseline-matching-mode = "concise-description"
+# The CLI imports these optional packages inside the commands that use them
+ignore-missing-imports = ["PyQt5.*", "pyqtgraph", "matplotlib", "matplotlib.*", "cryptography.*", "tqdm"]
 
 [dependency-groups]
 dev = [

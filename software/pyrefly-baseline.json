@@ -183,76 +183,6 @@
       "severity": "error"
     },
     {
-      "column": 17,
-      "path": "script/chameleon_cli_unit.py",
-      "name": "missing-import",
-      "concise_description": "Cannot find module `PyQt5.QtWidgets`",
-      "severity": "error"
-    },
-    {
-      "column": 17,
-      "path": "script/chameleon_cli_unit.py",
-      "name": "missing-import",
-      "concise_description": "Cannot find module `PyQt5.QtCore`",
-      "severity": "error"
-    },
-    {
-      "column": 24,
-      "path": "script/chameleon_cli_unit.py",
-      "name": "missing-import",
-      "concise_description": "Cannot find module `pyqtgraph`",
-      "severity": "error"
-    },
-    {
-      "column": 24,
-      "path": "script/chameleon_cli_unit.py",
-      "name": "missing-import",
-      "concise_description": "Cannot find module `matplotlib`",
-      "severity": "error"
-    },
-    {
-      "column": 24,
-      "path": "script/chameleon_cli_unit.py",
-      "name": "missing-import",
-      "concise_description": "Cannot find module `matplotlib.pyplot`",
-      "severity": "error"
-    },
-    {
-      "column": 24,
-      "path": "script/chameleon_cli_unit.py",
-      "name": "missing-import",
-      "concise_description": "Cannot find module `matplotlib.pyplot`",
-      "severity": "error"
-    },
-    {
-      "column": 12,
-      "path": "script/chameleon_cli_unit.py",
-      "name": "missing-import",
-      "concise_description": "Cannot find module `matplotlib.pyplot`",
-      "severity": "error"
-    },
-    {
-      "column": 12,
-      "path": "script/chameleon_cli_unit.py",
-      "name": "missing-import",
-      "concise_description": "Cannot find module `matplotlib.patches`",
-      "severity": "error"
-    },
-    {
-      "column": 5,
-      "path": "script/chameleon_cli_unit.py",
-      "name": "missing-import",
-      "concise_description": "Cannot find module `PyQt5.QtWidgets`",
-      "severity": "error"
-    },
-    {
-      "column": 12,
-      "path": "script/chameleon_cli_unit.py",
-      "name": "missing-import",
-      "concise_description": "Cannot find module `pyqtgraph`",
-      "severity": "error"
-    },
-    {
       "column": 28,
       "path": "script/chameleon_cli_unit.py",
       "name": "bad-assignment",
@@ -295,48 +225,6 @@
       "severity": "error"
     },
     {
-      "column": 5,
-      "path": "script/chameleon_cli_unit.py",
-      "name": "missing-import",
-      "concise_description": "Cannot find module `cryptography.hazmat.primitives.ciphers`",
-      "severity": "error"
-    },
-    {
-      "column": 5,
-      "path": "script/chameleon_cli_unit.py",
-      "name": "missing-import",
-      "concise_description": "Cannot find module `cryptography.hazmat.backends`",
-      "severity": "error"
-    },
-    {
-      "column": 5,
-      "path": "script/chameleon_cli_unit.py",
-      "name": "missing-import",
-      "concise_description": "Cannot find module `cryptography.hazmat.primitives.ciphers`",
-      "severity": "error"
-    },
-    {
-      "column": 5,
-      "path": "script/chameleon_cli_unit.py",
-      "name": "missing-import",
-      "concise_description": "Cannot find module `cryptography.hazmat.backends`",
-      "severity": "error"
-    },
-    {
-      "column": 5,
-      "path": "script/chameleon_cli_unit.py",
-      "name": "missing-import",
-      "concise_description": "Cannot find module `cryptography.hazmat.primitives.ciphers`",
-      "severity": "error"
-    },
-    {
-      "column": 5,
-      "path": "script/chameleon_cli_unit.py",
-      "name": "missing-import",
-      "concise_description": "Cannot find module `cryptography.hazmat.backends`",
-      "severity": "error"
-    },
-    {
       "column": 43,
       "path": "script/chameleon_cli_unit.py",
       "name": "no-matching-overload",
@@ -355,20 +243,6 @@
       "path": "script/chameleon_cli_unit.py",
       "name": "no-matching-overload",
       "concise_description": "No matching overload found for function `dict.get` called with arguments: (Unknown | None, str)",
-      "severity": "error"
-    },
-    {
-      "column": 13,
-      "path": "script/chameleon_cli_unit.py",
-      "name": "missing-import",
-      "concise_description": "Cannot find module `cryptography.hazmat.primitives.ciphers`",
-      "severity": "error"
-    },
-    {
-      "column": 13,
-      "path": "script/chameleon_cli_unit.py",
-      "name": "missing-import",
-      "concise_description": "Cannot find module `cryptography.hazmat.backends`",
       "severity": "error"
     },
     {
@@ -523,13 +397,6 @@
       "path": "script/chameleon_com.py",
       "name": "bad-assignment",
       "concise_description": "`(...) -> Unknown` is not assignable to dict key `callback` with type `bool | bytes | int`",
-      "severity": "error"
-    },
-    {
-      "column": 16,
-      "path": "script/chameleon_utils.py",
-      "name": "missing-import",
-      "concise_description": "Cannot find module `tqdm`",
       "severity": "error"
     },
     {
