@@ -2130,9 +2130,11 @@ class ChameleonCMD:
         data = struct.pack("!H", duration)
         return self.device.send_cmd_sync(Command.SET_LONG_PRESS_THRESHOLD, data)
 
+    @expect_response(Status.SUCCESS)
     def seos_read_emu_data(self):
         resp = self.device.send_cmd_sync(Command.SEOS_READ_EMU_DATA, None)
-        resp.parsed = {}
+        if resp.status != Status.SUCCESS:
+            return resp
 
         def extract_next():
             length = resp.data[0]

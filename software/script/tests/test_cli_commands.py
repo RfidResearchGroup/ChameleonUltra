@@ -17,6 +17,10 @@ CLI_MAIN = SCRIPT_DIR / "chameleon_cli_main.py"
 sys.path.insert(0, str(SCRIPT_DIR))
 
 import chameleon_cli_unit  # noqa: E402
+from chameleon_cmd import ChameleonCMD  # noqa: E402
+from chameleon_com import ChameleonCom, Response  # noqa: E402
+from chameleon_enum import Command, Status, TagSpecificType  # noqa: E402
+from chameleon_utils import UnexpectedResponseError  # noqa: E402
 
 
 def run_command(command):
@@ -70,6 +74,67 @@ class TestDataHexsamples(unittest.TestCase):
 
         self.assertIn("showing 0", output)
         self.assertNotIn(" 00 |", output)
+
+
+class FakeDevice(ChameleonCom):
+    """Answers each command from a table of (status, data) replies."""
+
+    def __init__(self, replies):
+        super().__init__()
+        self.replies = replies
+
+    def isOpen(self) -> bool:
+        return True
+
+    def send_cmd_sync(self, cmd, data=None, status=0, timeout=3, close=False):
+        reply_status, reply_data = self.replies[cmd]
+        return Response(cmd, reply_status, reply_data)
+
+
+# Data AA BB, OID 01, tag 02, diversifier 03 04, hash 9, encryption 2
+SEOS_EMU_DATA = bytes.fromhex("02aabb010101020203040902")
+
+
+class FakeSlotCMD(ChameleonCMD):
+    """A device with slot 1 active and holding a SEOS card."""
+
+    def get_active_slot(self):
+        return 0
+
+    def get_slot_info(self):
+        return [{"hf": TagSpecificType.SEOS.value, "lf": 0}]
+
+
+class TestSeosEmulatorData(unittest.TestCase):
+    def test_read_returns_the_parsed_fields(self):
+        cmd = ChameleonCMD(
+            FakeDevice({Command.SEOS_READ_EMU_DATA: (Status.SUCCESS, SEOS_EMU_DATA)})
+        )
+
+        data = cmd.seos_read_emu_data()
+
+        self.assertEqual(data["data"], bytes.fromhex("aabb"))
+        self.assertEqual(data["diversifier"], bytes.fromhex("0304"))
+        self.assertEqual((data["hash_alg"], data["encr_alg"]), (9, 2))
+
+    def test_read_raises_on_an_error_status(self):
+        cmd = ChameleonCMD(
+            FakeDevice({Command.SEOS_READ_EMU_DATA: (Status.INVALID_CMD, b"")})
+        )
+
+        with self.assertRaises(UnexpectedResponseError):
+            cmd.seos_read_emu_data()
+
+    def test_eview_prints_the_fields(self):
+        unit = chameleon_cli_unit.HFSeosEView()
+        unit._device_cmd = FakeSlotCMD(
+            FakeDevice({Command.SEOS_READ_EMU_DATA: (Status.SUCCESS, SEOS_EMU_DATA)})
+        )
+
+        output = run_unit(unit, slot=None)
+
+        self.assertIn("Data: AABB", output)
+        self.assertIn("Diversifier: 0304", output)
 
 
 if __name__ == "__main__":
