@@ -22,20 +22,6 @@
       "severity": "error"
     },
     {
-      "column": 30,
-      "path": "script/chameleon_cli_unit.py",
-      "name": "bad-argument-type",
-      "concise_description": "Argument `str` is not assignable to parameter `buffer` with type `Buffer` in function `_io._BufferedIOBase.write`",
-      "severity": "error"
-    },
-    {
-      "column": 34,
-      "path": "script/chameleon_cli_unit.py",
-      "name": "bad-argument-type",
-      "concise_description": "Argument `str` is not assignable to parameter `buffer` with type `Buffer` in function `_io._BufferedIOBase.write`",
-      "severity": "error"
-    },
-    {
       "column": 9,
       "path": "script/chameleon_cli_unit.py",
       "name": "missing-attribute",

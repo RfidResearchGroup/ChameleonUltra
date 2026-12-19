@@ -4700,8 +4700,6 @@ class HFMFUESAVE(DeviceRequiredUnit):
 
     def on_exec(self, args: argparse.Namespace):
         file_type = args.type
-        fd = None
-        save_as_eml = False
 
         if file_type is None:
             if args.file.endswith(".eml") or args.file.endswith(".txt"):
@@ -4709,13 +4707,10 @@ class HFMFUESAVE(DeviceRequiredUnit):
             else:
                 file_type = "bin"
 
-        if file_type == "hex":
-            fd = open(args.file, "w+")
-            save_as_eml = True
-        else:
-            fd = open(args.file, "wb+")
+        save_as_eml = file_type == "hex"
+        mode: str = "w+" if save_as_eml else "wb+"
 
-        with fd:
+        with open(args.file, mode) as fd:
             # this will throw an exception on incorrect slot type
             nr_pages = self.cmd.mfu_get_emu_pages_count()
 
