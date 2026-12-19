@@ -94,6 +94,10 @@ static uint8_t m_nfc_tx_buffer[MAX_NFC_TX_BUFFER_SIZE] = { 0x00 };
 static uint8_t m_uid_incomplete_sak[] = { 0x04, 0xda, 0x17 };
 // Reset nfc peripheral after field lost?
 static bool reset_if_field_lost = false; // default is 'false', Unless there is a genuine need for a reset.
+// True from STARTTX until that reply's TXFRAMEEND.
+static volatile bool m_tx_scheduled = false;
+// True if a reply in this field session started while the NFCT wasn't in its FrameDelay state.
+static volatile bool m_tx_outside_frame_delay = false;
 
 
 /**
@@ -286,6 +290,8 @@ uint16_t nfc_tag_14a_unwrap_frame(const uint8_t *pbtFrame, const size_t szFrameB
         }                                                                                                        \
         NRF_NFCT->TXD.FRAMECONFIG = reg;                                                                         \
         NRF_NFCT->INTENSET = (NRF_NFCT_INT_TXFRAMESTART_MASK | NRF_NFCT_INT_TXFRAMEEND_MASK);                    \
+        if (NRF_NFCT->NFCTAGSTATE != NFCT_NFCTAGSTATE_NFCTAGSTATE_FrameDelay) m_tx_outside_frame_delay = true;  \
+        m_tx_scheduled = true;                                                                                   \
         NRF_NFCT->TASKS_STARTTX = 1;                                                                             \
     } while(0);                                                                                                  \
 
@@ -315,6 +321,8 @@ void nfc_tag_14a_tx_bytes(uint8_t *data, uint32_t bytes, bool appendCrc) {
         NRF_NFCT->INTENSET = (NRF_NFCT_INT_TXFRAMESTART_MASK | NRF_NFCT_INT_TXFRAMEEND_MASK);   \
         NRF_NFCT->FRAMEDELAYMODE = mode;                                                        \
         NRF_NFCT->TXD.FRAMECONFIG = NFCT_TXD_FRAMECONFIG_SOF_Msk;                               \
+        if (NRF_NFCT->NFCTAGSTATE != NFCT_NFCTAGSTATE_NFCTAGSTATE_FrameDelay) m_tx_outside_frame_delay = true; \
+        m_tx_scheduled = true;                                                                  \
         NRF_NFCT->TASKS_STARTTX = 1;                                                            \
     } while(0);                                                                                 \
 
@@ -688,12 +696,16 @@ void nfc_tag_14a_event_callback(nrfx_nfct_evt_t const *p_event) {
             TAG_FIELD_LED_OFF()
             m_tag_state_14a = NFC_TAG_STATE_14A_IDLE;
 
-            if (reset_if_field_lost) {
+            // After a reply that started outside FrameDelay, or one the field cut off, the NFCT can send every later
+            // frame from the RX buffer. Only a power-cycle of the NFCT clears that.
+            if (reset_if_field_lost || m_tx_scheduled || m_tx_outside_frame_delay) {
                 // Fix a bug where certain special conditions prevent triggering TX start events and actually transmit incorrect data to the card reader.
                 // After more more more testing, I found that simply going into sleep mode and restarting can restore work.
                 // Therefore, I suspect that there may be some issues with the NFC peripheral that require a reset to resolve.
                 nrf_nfct_reset();
             }
+            m_tx_scheduled = false;
+            m_tx_outside_frame_delay = false;
 
             NRF_LOG_INFO("HF FIELD LOST");
             break;
@@ -711,6 +723,7 @@ void nfc_tag_14a_event_callback(nrfx_nfct_evt_t const *p_event) {
             break;
         }
         case NRFX_NFCT_EVT_TX_FRAMEEND: {
+            m_tx_scheduled = false;
             // NRF_LOG_INFO("TX end.\n");
             // After the transmission is over, you need to be able to receive it
             NRFX_NFCT_RX_BYTES
