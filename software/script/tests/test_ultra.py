@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 
+import os
 import sys
 import re
 import unittest
@@ -10,10 +11,17 @@ from chameleon_cli_main import ChameleonCLI  # noqa: E402
 import chameleon_cli_unit  # noqa: E402
 from tests.output_grabber import OutputGrabber  # noqa: E402
 
+# These tests reset the settings of the device they connect to.
+# They connect only to CHAMELEON_PORT, and skip if it is unset.
+PORT = os.environ.get("CHAMELEON_PORT")
+CONNECT = f"hw connect -p {PORT}"
+
 
 class TestCLI(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
+        if not PORT:
+            raise unittest.SkipTest("set CHAMELEON_PORT to run hardware tests")
         chameleon_cli_unit.check_tools()
         cls.cli = ChameleonCLI()
 
@@ -43,7 +51,7 @@ class TestCLI(unittest.TestCase):
 
     def test_000_info(self):
         self.r("hw version", r"Please connect")
-        self.r("hw connect", r"Chameleon Ultra connected: v[0-9]+\.[0-9]+")
+        self.r(CONNECT, r"Chameleon Ultra connected: v[0-9]+\.[0-9]+")
         self.r("hw chipid", r"Device chip ID: [0-9a-f]{16}")
         self.r("hw address", r"Device address: [0-9a-f]{12}")
         self.r(
@@ -57,7 +65,7 @@ class TestCLI(unittest.TestCase):
         self.eval("hw disconnect")
 
     def test_010_mode(self):
-        self.eval("hw connect")
+        self.eval(CONNECT)
         self.r("hw mode", r"Tag Emulator")
         self.r("hw mode -r", r"Tag Reader.*successfully")
         self.r("hw mode", r"Tag Reader")
@@ -66,13 +74,13 @@ class TestCLI(unittest.TestCase):
 
     @unittest.skip("factory reset skipped")
     def test_020_factory(self):
-        self.eval("hw connect")
-        self.r("hw connect", r"Chameleon Ultra connected: v[0-9]+\.[0-9]+")
+        self.eval(CONNECT)
+        self.r(CONNECT, r"Chameleon Ultra connected: v[0-9]+\.[0-9]+")
         self.r("hw factory_reset", r"really sure")
         self.r("hw factory_reset --force", r"Reset successful")
 
     def test_030_settings(self):
-        self.eval("hw connect")
+        self.eval(CONNECT)
         self.r("hw settings reset", r"really sure")
         self.r("hw settings reset --force", r"Reset success")
         self.r("hw settings animation", r"Full animation")
@@ -95,7 +103,7 @@ class TestCLI(unittest.TestCase):
         self.eval("hw disconnect")
 
     def test_040_slots(self):
-        self.eval("hw connect")
+        self.eval(CONNECT)
         self.r(
             "hw slot list",
             r" Slot 1:.*active"
