@@ -16,7 +16,7 @@ import struct
 import queue
 from enum import Enum
 from multiprocessing import Pool, cpu_count
-from typing import Union
+from typing import ClassVar, Union
 from platform import uname
 from datetime import datetime
 import hardnested_utils
@@ -5674,6 +5674,403 @@ class HFMFUULCG(ReaderRequiredUnit):
                     data = bytes(key_swapped[i * 4 : (i + 1) * 4])
                     self.write_block(block, data)
                 print("[+] Key restored on the card")
+
+
+@hf_mfu.command("nfcimport")
+class HFMFUNfcImport(SlotIndexArgsUnit):
+    # Mapping from Flipper Zero device type strings to CU TagSpecificType
+    FLIPPER_TYPE_MAP: ClassVar[dict[str, TagSpecificType]] = {
+        "NTAG203": TagSpecificType.NTAG_215,  # best-effort: no native NTAG203 support
+        "NTAG210": TagSpecificType.NTAG_210,
+        "NTAG212": TagSpecificType.NTAG_212,
+        "NTAG213": TagSpecificType.NTAG_213,
+        "NTAG215": TagSpecificType.NTAG_215,
+        "NTAG216": TagSpecificType.NTAG_216,
+        "NTAGI2C1K": TagSpecificType.NTAG_216,  # best-effort
+        "NTAGI2C2K": TagSpecificType.NTAG_216,  # best-effort
+        "NTAGI2CPlus1K": TagSpecificType.NTAG_216,  # best-effort
+        "NTAGI2CPlus2K": TagSpecificType.NTAG_216,  # best-effort
+        "Mifare Ultralight": TagSpecificType.MF0ICU1,
+        "Mifare Ultralight C": TagSpecificType.MF0ICU2,
+        "Mifare Ultralight 11": TagSpecificType.MF0UL11,
+        "Mifare Ultralight 21": TagSpecificType.MF0UL21,
+    }
+
+    # Page capacities from nfc_mf0_ntag.h. I2C emulation is best-effort only.
+    PAGE_LIMITS: ClassVar[dict[TagSpecificType, int]] = {
+        TagSpecificType.MF0ICU1: 16,
+        TagSpecificType.MF0ICU2: 48,
+        TagSpecificType.MF0UL11: 20,
+        TagSpecificType.MF0UL21: 41,
+        TagSpecificType.NTAG_210: 20,
+        TagSpecificType.NTAG_212: 41,
+        TagSpecificType.NTAG_213: 45,
+        TagSpecificType.NTAG_215: 135,
+        TagSpecificType.NTAG_216: 231,
+    }
+
+    def args_parser(self) -> ArgumentParserNoExit:
+        parser = ArgumentParserNoExit()
+        parser.description = (
+            "Import a Flipper Zero .nfc file into a MIFARE Ultralight / NTAG "
+            "emulator slot"
+        )
+        self.add_slot_args(parser)
+        parser.add_argument(
+            "-f",
+            "--file",
+            required=True,
+            type=str,
+            help="Path to Flipper Zero .nfc file",
+        )
+        parser.add_argument(
+            "--amiibo",
+            action="store_true",
+            default=False,
+            help="Derive and write correct PWD/PACK for amiibo (NTAG215)",
+        )
+        return parser
+
+    prev_slot_num: Union[SlotNumber, None] = None
+    slot_num: SlotNumber
+    switched: bool
+
+    def before_exec(self, args: argparse.Namespace):
+        # SlotIndexArgsAndGoUnit would switch slots before validating the file.
+        if not super().before_exec(args):
+            return False
+        self.prev_slot_num = SlotNumber.from_fw(self.cmd.get_active_slot())
+        self.slot_num = (
+            SlotNumber(args.slot) if args.slot is not None else self.prev_slot_num
+        )
+        self.switched = False
+        return True
+
+    def after_exec(self, args: argparse.Namespace):
+        if self.switched and self.prev_slot_num is not None:
+            self.cmd.set_active_slot(self.prev_slot_num)
+        return super().after_exec(args)
+
+    @staticmethod
+    def _hex_field(name: str, value: str, *sizes: int) -> bytes:
+        try:
+            data = bytes.fromhex(value)
+        except ValueError as exc:
+            raise ValueError(f"Invalid hex in {name}.") from exc
+        if len(data) not in sizes:
+            expected = "/".join(map(str, sizes))
+            raise ValueError(f"Invalid {name} length (expected {expected} bytes).")
+        return data
+
+    @staticmethod
+    def _number(name: str, value: str) -> int:
+        if not value.isdecimal():
+            raise ValueError(f"Invalid number in {name}.")
+        return int(value)
+
+    @staticmethod
+    def _read_fields(file_path: str) -> dict[str, str]:
+        fields = {}
+        with open(file_path, encoding="utf-8-sig") as f:
+            for line_num, line in enumerate(f, 1):
+                line = line.strip()
+                if not line or line.startswith("#"):
+                    continue
+                key, sep, value = line.partition(":")
+                key = key.strip()
+                if not sep or not key:
+                    raise ValueError(f"Invalid line {line_num}.")
+                if key in fields:
+                    raise ValueError(f"Duplicate field: {key}.")
+                fields[key] = value.strip()
+
+        for key in ("Device type", "UID", "ATQA", "SAK", "Version"):
+            if not fields.get(key):
+                raise ValueError(f"No '{key}' found in .nfc file.")
+        if fields.get("Filetype") != "Flipper NFC device":
+            raise ValueError("Expected a Flipper NFC device file.")
+        return fields
+
+    def on_exec(self, args: argparse.Namespace) -> None:
+        file_path = args.file
+        file_name = os.path.basename(file_path)
+        # Parse and validate the complete file before any slot changes.
+        try:
+            fields = self._read_fields(file_path)
+            file_version = self._number("Version", fields["Version"])
+            if file_version == 0:
+                raise ValueError("Invalid Flipper file version.")
+            if "Data format version" in fields:
+                self._number("Data format version", fields["Data format version"])
+            device_type = fields["Device type"]
+            if device_type == "NTAG/Ultralight":
+                device_type = fields.get("NTAG/Ultralight type", "")
+                if not device_type:
+                    raise ValueError("Missing NTAG/Ultralight type.")
+            elif fields.get("NTAG/Ultralight type", device_type) != device_type:
+                raise ValueError("Conflicting device type and NTAG/Ultralight type.")
+
+            uid = self._hex_field("UID", fields["UID"], 4, 7, 10)
+            atqa = self._hex_field("ATQA", fields["ATQA"], 2)
+            # Flipper switched to MSB-first ATQA in file version 3.
+            if file_version >= 3:
+                atqa = atqa[::-1]
+            sak = self._hex_field("SAK", fields["SAK"], 1)
+            signature = version = None
+            if "Signature" in fields:
+                signature = self._hex_field("Signature", fields["Signature"], 32)
+            if "Mifare version" in fields:
+                version = self._hex_field("Mifare version", fields["Mifare version"], 8)
+
+            pages = {}
+            counters = {}
+            tearing = {}
+            for key, value in fields.items():
+                if not key.startswith(("Page ", "Counter ", "Tearing ")):
+                    continue
+                kind, index = key.split(maxsplit=1)
+                i = self._number(key, index)
+                if kind == "Page":
+                    if i in pages:
+                        raise ValueError(f"Duplicate page {i}.")
+                    pages[i] = self._hex_field(key, value, 4)
+                elif i > 2:
+                    raise ValueError(f"Invalid index for {key}.")
+                elif kind == "Counter":
+                    if i in counters:
+                        raise ValueError(f"Duplicate counter {i}.")
+                    counters[i] = self._number(key, value)
+                    if counters[i] > 0xFFFFFF:
+                        raise ValueError(f"{key} exceeds 24 bits.")
+                else:
+                    if i in tearing:
+                        raise ValueError(f"Duplicate tearing flag {i}.")
+                    tearing[i] = self._hex_field(key, value, 1)[0]
+
+            nr_pages = self._number(
+                "Pages total", fields.get("Pages total", str(len(pages)))
+            )
+            if not pages or len(pages) != nr_pages or max(pages) >= nr_pages:
+                raise ValueError(
+                    "Expected consecutive pages from 0 matching Pages total."
+                )
+            if "Pages read" in fields:
+                pages_read = self._number("Pages read", fields["Pages read"])
+                if not 0 < pages_read <= nr_pages:
+                    raise ValueError("Pages read must be between 1 and Pages total.")
+                if pages_read < nr_pages:
+                    print(
+                        color_string(
+                            (
+                                CY,
+                                f"Warning: Flipper read only {pages_read}/{nr_pages} pages.",
+                            )
+                        )
+                    )
+        except FileNotFoundError:
+            print(color_string((CR, f"File not found: {file_path}")))
+            return
+        except OSError as e:
+            print(color_string((CR, f"Error reading file: {e}")))
+            return
+        except ValueError as e:
+            print(color_string((CR, f"Invalid .nfc file: {e}")))
+            return
+
+        # Accept both Flipper's spaced I2C names and the old compact spelling.
+        lookup = (
+            device_type.replace(" ", "")
+            if device_type.startswith("NTAG I2C ")
+            else device_type
+        )
+        tag_type = self.FLIPPER_TYPE_MAP.get(lookup)
+        if tag_type is None and device_type.startswith("Mifare Ultralight EV1"):
+            # Disambiguate EV1 by page count.
+            tag_type = (
+                TagSpecificType.MF0UL11 if nr_pages <= 20 else TagSpecificType.MF0UL21
+            )
+
+        if tag_type is None:
+            print(
+                color_string((CR, f"Unsupported Flipper device type: '{device_type}'"))
+            )
+            print(
+                "  Supported types: "
+                f"{', '.join(sorted(self.FLIPPER_TYPE_MAP.keys()))}, "
+                "Mifare Ultralight EV1"
+            )
+            return
+
+        capacity = self.PAGE_LIMITS[tag_type]
+        if nr_pages > capacity:
+            print(
+                color_string(
+                    (
+                        CR,
+                        f"Cannot import {nr_pages} pages into {tag_type} ({capacity} pages).",
+                    )
+                )
+            )
+            return
+
+        print(f"Importing Flipper NFC file: {file_name}")
+        print(f"  Device type: {device_type} -> {tag_type}")
+        print(f"  UID: {uid.hex(' ').upper()}")
+        print(f"  ATQA: {atqa.hex(' ').upper()}  SAK: {sak.hex().upper()}")
+        if version:
+            print(f"  Version: {version.hex(' ').upper()}")
+        if signature:
+            print(f"  Signature: {signature.hex(' ').upper()}")
+        if counters:
+            counter_values = ", ".join(
+                str(counters.get(i, 0)) for i in range(max(counters.keys()) + 1)
+            )
+            print(f"  Counters: {counter_values}")
+        print(f"  Pages: {nr_pages}")
+        print()
+
+        # Changing a tag type loads its data into the shared HF buffer.
+        # Save the current slot by switching first, but only after validating the file.
+        if self.prev_slot_num is not None and self.slot_num != self.prev_slot_num:
+            self.switched = True
+            self.cmd.set_active_slot(self.slot_num)
+
+        print(f"Setting slot {self.slot_num} tag type to {tag_type}...")
+        self.cmd.set_slot_tag_type(self.slot_num, tag_type)
+        self.cmd.set_slot_data_default(self.slot_num, tag_type)
+        # Must re-activate slot after changing type so subsequent commands target the new type.
+        # Enable HF first: the firmware starts listening when it activates the slot.
+        self.cmd.set_slot_enable(self.slot_num, TagSenseType.HF, True)
+        self.cmd.set_active_slot(self.slot_num)
+
+        try:
+            slot_pages = self.cmd.mfu_get_emu_pages_count()
+        except (
+            IndexError,
+            UnexpectedResponseError,
+            TimeoutError,
+            chameleon_com.CMDInvalidException,
+        ):
+            # The page-count command can receive an empty payload on error.
+            print(color_string((CR, "Could not read slot capacity. Import stopped.")))
+            return
+
+        required_pages = nr_pages
+        if args.amiibo and device_type == "NTAG215" and len(uid) == 7:
+            # The optional final writes also need to fit on shorter input dumps.
+            required_pages = capacity
+        if required_pages > slot_pages:
+            print(
+                color_string(
+                    (CR, f"Device reports only {slot_pages} pages. Import stopped.")
+                )
+            )
+            return
+
+        print("Setting anti-collision data...")
+        self.cmd.hf14a_set_anti_coll_data(uid, atqa, sak)
+
+        # Original Ultralight and Ultralight C have no version, signature or counter storage.
+        has_metadata = tag_type not in (
+            TagSpecificType.MF0ICU1,
+            TagSpecificType.MF0ICU2,
+        )
+        if has_metadata and version:
+            print("Setting version data...")
+            try:
+                self.cmd.mf0_ntag_set_version_data(version)
+            except (ValueError, chameleon_com.CMDInvalidException, TimeoutError):
+                print(
+                    color_string(
+                        (CY, "  Warning: tag type does not support GET_VERSION.")
+                    )
+                )
+
+        if has_metadata and signature:
+            print("Setting signature data...")
+            try:
+                self.cmd.mf0_ntag_set_signature_data(signature)
+            except (ValueError, chameleon_com.CMDInvalidException, TimeoutError):
+                print(
+                    color_string((CY, "  Warning: tag type does not support READ_SIG."))
+                )
+
+        if has_metadata and counters:
+            print("Setting counter data...")
+            # NTAG types have a single counter accessed via NFC at index 2,
+            # but stored at firmware internal index 0.
+            ntag_types = {
+                TagSpecificType.NTAG_210,
+                TagSpecificType.NTAG_212,
+                TagSpecificType.NTAG_213,
+                TagSpecificType.NTAG_215,
+                TagSpecificType.NTAG_216,
+            }
+            for i in sorted(counters.keys()):
+                value = counters[i]
+                if tag_type in ntag_types:
+                    if i != 2:
+                        continue
+                    fw_index = 0
+                else:
+                    fw_index = i
+                tearing_val = tearing.get(i, 0x00)
+                reset_tearing = tearing_val == 0xBD or tearing_val == 0x00
+                try:
+                    self.cmd.mfu_write_emu_counter_data(fw_index, value, reset_tearing)
+                except (
+                    ValueError,
+                    chameleon_com.CMDInvalidException,
+                    UnexpectedResponseError,
+                    TimeoutError,
+                ):
+                    print(color_string((CY, f"  Warning: could not set counter {i}.")))
+
+        print(f"Writing {nr_pages} pages...", end=" ", flush=True)
+        for page in range(0, nr_pages, 16):
+            batch = b"".join(pages[p] for p in range(page, min(page + 16, nr_pages)))
+            self.cmd.mfu_write_emu_page_data(page, batch)
+        print("done")
+
+        if args.amiibo:
+            # NTAG203 also maps to an NTAG215 slot, but is not an amiibo dump.
+            if device_type != "NTAG215":
+                print(
+                    color_string(
+                        (
+                            CY,
+                            f"  Warning: --amiibo flag ignored (tag type is {device_type}, expected NTAG215).",
+                        )
+                    )
+                )
+            elif len(uid) != 7:
+                print(
+                    color_string(
+                        (CY, "  Warning: --amiibo flag ignored (UID is not 7 bytes).")
+                    )
+                )
+            else:
+                pwd = bytes(
+                    [
+                        0xAA ^ uid[1] ^ uid[3],
+                        0x55 ^ uid[2] ^ uid[4],
+                        0xAA ^ uid[3] ^ uid[5],
+                        0x55 ^ uid[4] ^ uid[6],
+                    ]
+                )
+                pack = bytes([0x80, 0x80, 0x00, 0x00])
+                print(
+                    f"Setting amiibo PWD: {pwd.hex(' ').upper()}, "
+                    f"PACK: {pack[:2].hex(' ').upper()}..."
+                )
+                self.cmd.mfu_write_emu_page_data(133, pwd)
+                self.cmd.mfu_write_emu_page_data(134, pack)
+
+        print()
+        print(
+            f" - Import complete. Slot {self.slot_num} configured for "
+            f"{device_type} ({file_name})"
+        )
 
 
 @hf_mfu.command("econfig")
