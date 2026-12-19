@@ -152,7 +152,7 @@ class BaseCLIUnit:
         """
         raise NotImplementedError("Please implement this")
 
-    def before_exec(self, args: argparse.Namespace):
+    def before_exec(self, args: argparse.Namespace) -> bool:
         """
             Call a function before exec cmd.
 
@@ -168,7 +168,7 @@ class BaseCLIUnit:
         """
         raise NotImplementedError("Please implement this")
 
-    def after_exec(self, args: argparse.Namespace):
+    def after_exec(self, args: argparse.Namespace) -> Union[bool, None]:
         """
             Call a function after exec cmd.
 
@@ -438,14 +438,14 @@ class MFUAuthArgsUnit(ReaderRequiredUnit):
 
         def key_parser(key: str) -> bytes:
             try:
-                key = bytes.fromhex(key)
+                key_bytes = bytes.fromhex(key)
             except ValueError:
                 raise ValueError("Key should be a hex string")
 
-            if len(key) not in [4, 16]:
+            if len(key_bytes) not in [4, 16]:
                 raise ValueError("Key should either be 4 or 16 bytes long")
 
-            return key
+            return key_bytes
 
         parser.add_argument(
             "-k",
@@ -1315,6 +1315,9 @@ class HWVersion(DeviceRequiredUnit):
 @hf_14a.command("config")
 class HF14AConfig(DeviceRequiredUnit):
     class Config(Enum):
+        _value_: int
+        desc: str
+
         def __new__(cls, value, desc):
             obj = object.__new__(cls)
             obj._value_ = value
@@ -1802,6 +1805,7 @@ class HFMFHardNested(ReaderRequiredUnit):
 
         # --- Outer loop for acquisition attempts ---
         acquisition_success = False  # Flag to indicate if any attempt was successful
+        total_raw_nonces_bytes = bytearray()
         for attempt in range(max_attempts):
             print(
                 f"\n--- Starting Acquisition Attempt {attempt + 1}/{max_attempts} ---"
@@ -4677,12 +4681,12 @@ class HFMFUSETKEY(ReaderRequiredUnit):
 
         def key16(key: str) -> bytes:
             try:
-                key = bytes.fromhex(key)
+                key_bytes = bytes.fromhex(key)
             except ValueError:
                 raise ValueError("Key should be a hex string")
-            if len(key) != 16:
+            if len(key_bytes) != 16:
                 raise ValueError("Ultralight-C 3DES key must be 16 bytes")
-            return key
+            return key_bytes
 
         parser.add_argument(
             "-k",
@@ -5689,7 +5693,12 @@ class HFMFUULCG(ReaderRequiredUnit):
         import signal
         import traceback
 
-        key_segment_values = {0: "00" * 4, 1: "00" * 4, 2: "00" * 4, 3: "00" * 4}
+        key_segment_values: dict[int, str] = {
+            0: "00" * 4,
+            1: "00" * 4,
+            2: "00" * 4,
+            3: "00" * 4,
+        }
         key_found = False
 
         print("[+] Cracking in progress...\033[?25l")
@@ -7539,7 +7548,7 @@ class HWSlotList(DeviceRequiredUnit):
         enabled = self.cmd.get_enabled_slots()
         maxnamelength = 0
 
-        slotnames = []
+        slotnames: list[dict[str, dict]] = []
         all_nicks = self.cmd.get_all_slot_nicks()
         for slot_data in all_nicks:
             hfn = {
@@ -11891,8 +11900,12 @@ _DESFIRE_HW_MAJOR = {
     0x30: "Light",
     0x33: "EV3",
 }
-_DESFIRE_STORAGE = {0x16: "2 KB", 0x18: "4 KB", 0x1A: "8 KB"}
-_DESFIRE_PROTOCOL = {
+_DESFIRE_STORAGE: dict[Union[int, None], str] = {
+    0x16: "2 KB",
+    0x18: "4 KB",
+    0x1A: "8 KB",
+}
+_DESFIRE_PROTOCOL: dict[Union[int, None], str] = {
     0x03: "ISO 14443-3",
     0x04: "ISO 14443-4",
     0x05: "ISO 14443-3, 14443-4",
