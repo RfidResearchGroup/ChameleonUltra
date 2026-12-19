@@ -22,20 +22,6 @@
       "severity": "error"
     },
     {
-      "column": 9,
-      "path": "script/chameleon_cli_unit.py",
-      "name": "missing-attribute",
-      "concise_description": "No attribute `_last_capture` in module `chameleon_cli_unit`",
-      "severity": "error"
-    },
-    {
-      "column": 12,
-      "path": "script/chameleon_cli_unit.py",
-      "name": "missing-attribute",
-      "concise_description": "No attribute `_last_capture` in module `chameleon_cli_unit`",
-      "severity": "error"
-    },
-    {
       "column": 49,
       "path": "script/chameleon_cli_unit.py",
       "name": "unbound-name",
