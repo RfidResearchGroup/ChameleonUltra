@@ -2859,9 +2859,12 @@ static data_frame_tx_t *cmd_processor_hf14a_4_reader_apdu(uint16_t cmd, uint16_t
         resp_chain_len += dlen;
     }
 
-    /* ISO14443-4 chaining: PCB bit5 (0x20) set means more blocks follow */
-    while (resp_pcb & 0x20) {
-        uint8_t rack = 0xA2 | (resp_pcb & 0x01); /* R(ACK) block_num matches received I-block */
+    /* A card that splits a long answer sets the chaining bit, 0x10 (PCB_CHAIN in
+     * nfc_14a_4.c), in every block but the last. */
+    while (resp_pcb & 0x10) {
+        /* An R(ACK) asks the card for its next block. The R(ACK) carries that
+         * block's number (the received block number, inverted). */
+        uint8_t rack = 0xA2 | ((resp_pcb & 0x01) ^ 1);
         uint8_t rack_frame[3];
         rack_frame[0] = rack;
         crc_14a_append(rack_frame, 1);
@@ -2916,7 +2919,6 @@ static bool tcl_apdu_(
     crc_14a_calculate(rbuf, rb - 2u, crc);
     if (rbuf[rb - 2] != crc[0] || rbuf[rb - 1] != crc[1]) return false;
 
-    *blk_p ^= 1;
     uint8_t  resp_pcb  = rbuf[0];
     uint16_t chain_len = 0;
     uint8_t  dlen      = (uint8_t)(rb - 3u);
@@ -2928,7 +2930,9 @@ static bool tcl_apdu_(
     /* Handle card-side chaining ---------------------------------------- */
     uint16_t chain_rbits = 0;   /* hoisted: used in both WTX and R(ACK) paths */
     uint8_t  chain_st    = STATUS_HF_TAG_OK;
-    while (resp_pcb & 0x20u) {
+    /* A card that splits a long answer sets the chaining bit, 0x10 (PCB_CHAIN in
+     * nfc_14a_4.c), in every block but the last. */
+    while (resp_pcb & 0x10u) {
         if ((resp_pcb & 0xC0u) != 0x00u) {
             /* S-block: handle S(WTX), reject others.
              * Some Visa/MC cards send WTX (PCB=0xF2) before their FCI,
@@ -2960,9 +2964,10 @@ static bool tcl_apdu_(
             break; /* other S-blocks (DESELECT etc.): stop */
         }
 
-        /* R(ACK) block_num must match the received I-block's block_num */
+        /* An R(ACK) asks the card for its next block. The R(ACK) carries that
+         * block's number (the received block number, inverted). */
         uint8_t rf[3];
-        rf[0] = 0xA2u | (resp_pcb & 0x01u);
+        rf[0] = 0xA2u | ((resp_pcb & 0x01u) ^ 1u);
         crc_14a_append(rf, 1);
 
         /* Use bytes_transfer for chain R(ACK) — clear stale RxIRq first */
@@ -2985,6 +2990,9 @@ static bool tcl_apdu_(
         }
     }
 
+    /* The next command's block number is the last received block number, inverted.
+     * A chained answer changes the block number once per block, not once per command. */
+    if ((resp_pcb & 0xC0u) == 0x00u) *blk_p = (resp_pcb & 0x01u) ^ 1u;
     *rdata_ptr = chain_buf;
     *rlen_ptr  = chain_len;
     return chain_len > 0u;
