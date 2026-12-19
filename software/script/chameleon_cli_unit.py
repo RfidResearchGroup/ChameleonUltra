@@ -10206,25 +10206,25 @@ class DataHexsamples(BaseCLIUnit):
         print(f" Buffer: {CG}{len(buf)}{C0} bytes total, showing {n}")
         print()
         for row in range(0, n, 16):
-            chunk = buf[row : row + 16]
-        hex_part = " ".join(f"{b:02x}" for b in chunk)
-        bar = ""
-        for b in chunk:
-            if b < 0x10:
-                bar += "_"
-            elif b < 0x40:
-                bar += "."
-            elif b < 0x80:
-                bar += "-"
-            elif b < 0xA0:
-                bar += "+"
-            elif b < 0xC0:
-                bar += "o"
-            elif b < 0xE0:
-                bar += "O"
-            else:
-                bar += "#"
-        print(f" {row // 16:02d} | {hex_part:<47s} | {bar}")
+            chunk = buf[row : min(row + 16, n)]
+            hex_part = " ".join(f"{b:02x}" for b in chunk)
+            bar = ""
+            for b in chunk:
+                if b < 0x10:
+                    bar += "_"
+                elif b < 0x40:
+                    bar += "."
+                elif b < 0x80:
+                    bar += "-"
+                elif b < 0xA0:
+                    bar += "+"
+                elif b < 0xC0:
+                    bar += "o"
+                elif b < 0xE0:
+                    bar += "O"
+                else:
+                    bar += "#"
+            print(f" {row // 16:02d} | {hex_part:<47s} | {bar}")
         print()
         print(" _ gap  . ringing  - low  + mid  o carrier  O high  # clipped")
 
