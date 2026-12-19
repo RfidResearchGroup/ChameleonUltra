@@ -4276,7 +4276,7 @@ class HFMFEConfig(SlotIndexArgsAndGoUnit, HF14AAntiCollArgsUnit, DeviceRequiredU
             change_requested = True
             if not strict_key_b_auth:
                 strict_key_b_auth = True
-                self.cmd.mf1_set_strict_key_b_auth(field_off_do_reset)
+                self.cmd.mf1_set_strict_key_b_auth(strict_key_b_auth)
                 change_done = True
             else:
                 print(
