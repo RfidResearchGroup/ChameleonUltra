@@ -1,90 +1,6 @@
 {
   "errors": [
     {
-      "column": 9,
-      "path": "script/chameleon_cli_unit.py",
-      "name": "bad-override",
-      "concise_description": "Class member `DeviceRequiredUnit.before_exec` overrides parent class `BaseCLIUnit` in an inconsistent manner",
-      "severity": "error"
-    },
-    {
-      "column": 9,
-      "path": "script/chameleon_cli_unit.py",
-      "name": "bad-override",
-      "concise_description": "Class member `SlotIndexArgsAndGoUnit.after_exec` overrides parent class `SlotIndexArgsUnit` in an inconsistent manner",
-      "severity": "error"
-    },
-    {
-      "column": 23,
-      "path": "script/chameleon_cli_unit.py",
-      "name": "bad-assignment",
-      "concise_description": "`bytes` is not assignable to variable `key` with type `str`",
-      "severity": "error"
-    },
-    {
-      "column": 20,
-      "path": "script/chameleon_cli_unit.py",
-      "name": "bad-return",
-      "concise_description": "Returned type `str` is not assignable to declared return type `bytes`",
-      "severity": "error"
-    },
-    {
-      "column": 13,
-      "path": "script/chameleon_cli_unit.py",
-      "name": "missing-attribute",
-      "concise_description": "Object of class `Config` has no attribute `desc`",
-      "severity": "error"
-    },
-    {
-      "column": 96,
-      "path": "script/chameleon_cli_unit.py",
-      "name": "missing-attribute",
-      "concise_description": "Object of class `Config` has no attribute `desc`",
-      "severity": "error"
-    },
-    {
-      "column": 35,
-      "path": "script/chameleon_cli_unit.py",
-      "name": "missing-attribute",
-      "concise_description": "Object of class `Config` has no attribute `desc`",
-      "severity": "error"
-    },
-    {
-      "column": 29,
-      "path": "script/chameleon_cli_unit.py",
-      "name": "unsupported-operation",
-      "concise_description": "Cannot set item in `dict[str, int]`",
-      "severity": "error"
-    },
-    {
-      "column": 29,
-      "path": "script/chameleon_cli_unit.py",
-      "name": "unsupported-operation",
-      "concise_description": "Cannot set item in `dict[str, int]`",
-      "severity": "error"
-    },
-    {
-      "column": 29,
-      "path": "script/chameleon_cli_unit.py",
-      "name": "unsupported-operation",
-      "concise_description": "Cannot set item in `dict[str, int]`",
-      "severity": "error"
-    },
-    {
-      "column": 30,
-      "path": "script/chameleon_cli_unit.py",
-      "name": "unsupported-operation",
-      "concise_description": "Cannot set item in `dict[str, int]`",
-      "severity": "error"
-    },
-    {
-      "column": 17,
-      "path": "script/chameleon_cli_unit.py",
-      "name": "unbound-name",
-      "concise_description": "`total_raw_nonces_bytes` may be uninitialized",
-      "severity": "error"
-    },
-    {
       "column": 17,
       "path": "script/chameleon_cli_unit.py",
       "name": "missing-attribute",
@@ -106,20 +22,6 @@
       "severity": "error"
     },
     {
-      "column": 23,
-      "path": "script/chameleon_cli_unit.py",
-      "name": "bad-assignment",
-      "concise_description": "`bytes` is not assignable to variable `key` with type `str`",
-      "severity": "error"
-    },
-    {
-      "column": 20,
-      "path": "script/chameleon_cli_unit.py",
-      "name": "bad-return",
-      "concise_description": "Returned type `str` is not assignable to declared return type `bytes`",
-      "severity": "error"
-    },
-    {
       "column": 30,
       "path": "script/chameleon_cli_unit.py",
       "name": "bad-argument-type",
@@ -131,27 +33,6 @@
       "path": "script/chameleon_cli_unit.py",
       "name": "bad-argument-type",
       "concise_description": "Argument `str` is not assignable to parameter `buffer` with type `Buffer` in function `_io._BufferedIOBase.write`",
-      "severity": "error"
-    },
-    {
-      "column": 59,
-      "path": "script/chameleon_cli_unit.py",
-      "name": "unsupported-operation",
-      "concise_description": "Cannot set item in `dict[int, LiteralString]`",
-      "severity": "error"
-    },
-    {
-      "column": 28,
-      "path": "script/chameleon_cli_unit.py",
-      "name": "unsupported-operation",
-      "concise_description": "`+` is not supported between `int` and `str`",
-      "severity": "error"
-    },
-    {
-      "column": 28,
-      "path": "script/chameleon_cli_unit.py",
-      "name": "unsupported-operation",
-      "concise_description": "`+` is not supported between `int` and `str`",
       "severity": "error"
     },
     {
@@ -215,27 +96,6 @@
       "path": "script/chameleon_cli_unit.py",
       "name": "missing-attribute",
       "concise_description": "Object of class `str` has no attribute `get`",
-      "severity": "error"
-    },
-    {
-      "column": 43,
-      "path": "script/chameleon_cli_unit.py",
-      "name": "no-matching-overload",
-      "concise_description": "No matching overload found for function `dict.get` called with arguments: (Unknown | None, str)",
-      "severity": "error"
-    },
-    {
-      "column": 43,
-      "path": "script/chameleon_cli_unit.py",
-      "name": "no-matching-overload",
-      "concise_description": "No matching overload found for function `dict.get` called with arguments: (Unknown | None, str)",
-      "severity": "error"
-    },
-    {
-      "column": 42,
-      "path": "script/chameleon_cli_unit.py",
-      "name": "no-matching-overload",
-      "concise_description": "No matching overload found for function `dict.get` called with arguments: (Unknown | None, str)",
       "severity": "error"
     },
     {
