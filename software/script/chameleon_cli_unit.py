@@ -20,6 +20,7 @@ from typing import ClassVar, Union
 from platform import uname
 from datetime import datetime
 import hardnested_utils
+from fdxb_country import describe_country_code
 
 import chameleon_com
 import chameleon_cmd
@@ -974,6 +975,7 @@ lf_paradox = lf.subgroup("paradox", "Paradox commands")
 lf_pac = lf.subgroup("pac", "PAC/Stanley commands")
 lf_viking = lf.subgroup("viking", "Viking commands")
 lf_jablotron = lf.subgroup("jablotron", "Jablotron commands")
+lf_fdxb = lf.subgroup("fdxb", "FDX-B animal tag commands (134.2 kHz)")
 lf_generic = lf.subgroup("generic", "Generic commands")
 lf_idteck = lf.subgroup("idteck", "IDTECK commands")
 lf_pyramid = lf.subgroup("pyramid", "Farpointe/Pyramid commands")
@@ -7895,6 +7897,277 @@ class LFJablotronEconfig(SlotIndexArgsAndGoUnit, LFJablotronIdArgsUnit):
             print(" - Get Jablotron tag id success.")
             print(f"ID: {response.hex().upper()}")
             print(f"Card: {card_id}")
+
+
+FDXB_FRAME_SIZE = 13
+
+
+def fdxb_reverse_bits(data: bytes) -> bytes:
+    """Reverse the order of the bits in each byte."""
+    return bytes(int(f"{byte:08b}"[::-1], 2) for byte in data)
+
+
+def fdxb_crc16(id_code: bytes) -> int:
+    """
+    CRC-16 of the 8 identification code bytes of an FDX-B frame: polynomial
+    0x1021, initial value 0, over the bytes in the order they are sent. A frame
+    carries it in bytes 8-9, high byte first.
+    """
+    crc = 0
+    for byte in id_code:
+        crc ^= byte << 8
+        for _ in range(8):
+            crc = ((crc << 1) ^ 0x1021 if crc & 0x8000 else crc << 1) & 0xFFFF
+    return crc
+
+
+def fdxb_frame_fields(frame: bytes) -> dict:
+    """
+    Split the 13 bytes of FDX-B frame data into the fields of ISO 11784.
+
+    The bytes hold the bits in the order they are sent, the first bit sent in
+    the top bit of byte 0. Proxmark3 prints the same bytes as "Raw". Each field
+    is sent LSB first, so with the bits of every byte reversed the frame is
+    three little-endian numbers: identification code (8 bytes), CRC (2 bytes)
+    and trailer (3 bytes). The CRC is shown as that number, as Proxmark3 does.
+    """
+    if len(frame) != FDXB_FRAME_SIZE:
+        raise ValueError("FDX-B frame data must be exactly 13 bytes")
+    lsb_first = fdxb_reverse_bits(frame)
+    code = int.from_bytes(lsb_first[0:8], "little")
+    crc_expected = fdxb_reverse_bits(fdxb_crc16(frame[0:8]).to_bytes(2, "big"))
+    return {
+        "national": code & ((1 << 38) - 1),
+        "country": (code >> 38) & 0x3FF,
+        "data_block": (code >> 48) & 0x1,
+        "rudi": (code >> 49) & 0x1,
+        "visual_start": (code >> 50) & 0x7,
+        "reserved": (code >> 53) & 0x3,
+        "user_info": (code >> 55) & 0x1F,
+        "retagging": (code >> 60) & 0x7,
+        "animal": (code >> 63) & 0x1,
+        "crc": int.from_bytes(lsb_first[8:10], "little"),
+        "crc_expected": int.from_bytes(crc_expected, "little"),
+        "trailer": int.from_bytes(lsb_first[10:13], "little"),
+    }
+
+
+def fdxb_build_frame(
+    country: int,
+    national: int,
+    animal: int = 1,
+    extended: Union[int, None] = None,
+) -> bytes:
+    """
+    Build the 13 bytes of FDX-B frame data for a country code and a national
+    code. Extended data, when given, goes in the trailer and sets the data
+    block flag, as Proxmark3 does. The other fields of the identification code
+    are left at 0.
+    """
+    if not 0 <= country <= 0x3FF:
+        raise ArgsParserError("country code must be 0-1023")
+    if not 0 <= national < (1 << 38):
+        raise ArgsParserError("national code must be 0-274877906943 (38 bits)")
+    if animal not in (0, 1):
+        raise ArgsParserError("animal flag must be 0 or 1")
+    data_block = 0 if extended is None else 1
+    trailer = 0 if extended is None else extended
+    if not 0 <= trailer <= 0xFFFFFF:
+        raise ArgsParserError("extended data must be 0-0xFFFFFF (24 bits)")
+
+    code = national | (country << 38) | (data_block << 48) | (animal << 63)
+    id_code = fdxb_reverse_bits(code.to_bytes(8, "little"))
+    crc = fdxb_crc16(id_code).to_bytes(2, "big")
+    return id_code + crc + fdxb_reverse_bits(trailer.to_bytes(3, "little"))
+
+
+def fdxb_scanned_frame(parsed) -> bytes:
+    """Check the frame data of a scan response."""
+    if not isinstance(parsed, bytes) or len(parsed) != FDXB_FRAME_SIZE:
+        raise UnexpectedResponseError("FDX-B scan returned invalid data")
+    return parsed
+
+
+def fdxb_animal_code(info: dict) -> str:
+    """Country code and national code, as the 3 and 12 digits printed on documents."""
+    return f"{info['country']:03d} {info['national']:012d}"
+
+
+def fdxb_print_frame(frame: bytes, show_raw: bool = False):
+    info = fdxb_frame_fields(frame)
+    if info["crc"] == info["crc_expected"]:
+        crc_status = color_string((CG, "ok"))
+    else:
+        crc_status = color_string((CR, f"expected 0x{info['crc_expected']:04X}"))
+    print(" FDX-B (ISO 11784/11785)")
+    print(f"   Animal code       : {color_string((CG, fdxb_animal_code(info)))}")
+    country = describe_country_code(info["country"], info["national"])
+    print(f"   Country code      : {country}")
+    print(f"   National code     : {info['national']}")
+    print(f"   Animal flag       : {info['animal']}")
+    print(f"   Data block flag   : {info['data_block']}")
+    print(f"   RUDI bit          : {info['rudi']}")
+    print(f"   Visual start digit: {info['visual_start']}")
+    print(f"   Reserved          : {info['reserved']}")
+    print(f"   User information  : {info['user_info']}")
+    print(f"   Retagging counter : {info['retagging']}")
+    print(f"   Trailer           : 0x{info['trailer']:06X}")
+    print(f"   CRC-16            : 0x{info['crc']:04X} ({crc_status})")
+    if show_raw:
+        print(f"   Raw               : {color_string((CY, frame.hex().upper()))}")
+
+
+@lf_fdxb.command("read")
+class LFFdxbRead(ReaderRequiredUnit):
+    def args_parser(self) -> ArgumentParserNoExit:
+        parser = ArgumentParserNoExit()
+        parser.description = "Scan FDX-B animal tag (134.2 kHz) and print its fields"
+        parser.add_argument(
+            "--raw",
+            action="store_true",
+            help="also print the 13 bytes of frame data, as 'lf fdxb write --id' takes them",
+        )
+        parser.add_argument(
+            "-@",
+            dest="continuous",
+            action="store_true",
+            help="keep scanning until <Enter> is pressed, one line for each read",
+        )
+        return parser
+
+    def on_exec(self, args: argparse.Namespace):
+        if not args.continuous:
+            fdxb_print_frame(fdxb_scanned_frame(self.cmd.fdxb_scan()), args.raw)
+            return
+
+        # A read does not stop the scan: while the tag is moved around, the
+        # lines keep coming where it reads.
+        print(" Scanning for FDX-B tags, press <Enter> to stop")
+        try:
+            while True:
+                resp = self.cmd.fdxb_scan_response()
+                if resp.status == Status.LF_TAG_OK:
+                    frame = fdxb_scanned_frame(resp.parsed)
+                    code = fdxb_animal_code(fdxb_frame_fields(frame))
+                    line = f" Animal code: {color_string((CG, code))}"
+                    if args.raw:
+                        line += f"  Raw: {color_string((CY, frame.hex().upper()))}"
+                    print(line)
+                elif resp.status != Status.LF_TAG_NO_FOUND:
+                    try:
+                        status_text = str(Status(resp.status))
+                    except ValueError:
+                        status_text = f"unknown status 0x{int(resp.status):02X}"
+                    raise UnexpectedResponseError(f"FDX-B scan failed: {status_text}")
+                if self._enter_pressed():
+                    break
+        except KeyboardInterrupt:
+            pass
+
+    @staticmethod
+    def _enter_pressed() -> bool:
+        """Check, without waiting, whether a line was typed."""
+        if sys.platform == "win32":
+            import msvcrt
+
+            pressed = False
+            while msvcrt.kbhit():
+                pressed = msvcrt.getwch() in "\r\n" or pressed
+            return pressed
+        import select
+
+        if select.select([sys.stdin], [], [], 0)[0]:
+            sys.stdin.readline()
+            return True
+        return False
+
+
+@lf_fdxb.command("write")
+class LFFdxbWriteT55xx(ReaderRequiredUnit):
+    DESCRIPTION = (
+        "Write FDX-B frame to t55xx, from a country and national code or from --id"
+    )
+
+    def args_parser(self) -> ArgumentParserNoExit:
+        parser = ArgumentParserNoExit()
+        parser.description = self.DESCRIPTION
+        parser.add_argument(
+            "--country",
+            type=int,
+            metavar="<0-1023>",
+            help="country or manufacturer code, e.g. 999 for a test tag",
+        )
+        parser.add_argument(
+            "--national",
+            type=int,
+            metavar="<dec>",
+            help="national code, up to 274877906943 (38 bits)",
+        )
+        parser.add_argument(
+            "--animal",
+            type=int,
+            choices=(0, 1),
+            help="animal flag (default 1)",
+        )
+        parser.add_argument(
+            "--extended",
+            type=str,
+            metavar="<hex>",
+            help="extended data for the 24-bit trailer, up to 6 hex digits; "
+            "giving it sets the data block flag",
+        )
+        parser.add_argument(
+            "--id",
+            type=str,
+            metavar="<hex>",
+            help="the 13 bytes of frame data as 26 hex digits, instead of the fields: "
+            "the bits in the order they are sent, as 'lf fdxb read --raw' and "
+            "Proxmark3's Raw line print them",
+        )
+        return parser
+
+    @staticmethod
+    def resolve_frame(args: argparse.Namespace) -> bytes:
+        fields = (args.country, args.national, args.animal, args.extended)
+        if args.id is not None:
+            if any(field is not None for field in fields):
+                raise ArgsParserError("--id cannot be used with the field options")
+            if not re.fullmatch(r"[a-fA-F0-9]{26}", args.id):
+                raise ArgsParserError("FDX-B --id must be 26 HEX symbols (13 bytes)")
+            frame = bytes.fromhex(args.id)
+            info = fdxb_frame_fields(frame)
+            if info["crc"] != info["crc_expected"]:
+                raise ArgsParserError(
+                    f"FDX-B --id has CRC-16 0x{info['crc']:04X}, "
+                    f"its identification code gives 0x{info['crc_expected']:04X}"
+                )
+            return frame
+        if args.country is None or args.national is None:
+            raise ArgsParserError("give --country and --national, or --id")
+        extended = None
+        if args.extended is not None:
+            if not re.fullmatch(r"(0[xX])?[a-fA-F0-9]{1,6}", args.extended):
+                raise ArgsParserError("FDX-B --extended must be 1 to 6 HEX symbols")
+            extended = int(args.extended, 16)
+        return fdxb_build_frame(
+            args.country,
+            args.national,
+            1 if args.animal is None else args.animal,
+            extended,
+        )
+
+    def on_exec(self, args: argparse.Namespace):
+        frame = self.resolve_frame(args)
+        info = fdxb_frame_fields(frame)
+        self.cmd.fdxb_write_to_t55xx(frame)
+        print(
+            f" - FDX-B {fdxb_animal_code(info)} (frame {frame.hex().upper()}) write done."
+        )
+
+
+@lf_fdxb.command("clone")
+class LFFdxbClone(LFFdxbWriteT55xx):
+    DESCRIPTION = "Same as 'lf fdxb write': " + LFFdxbWriteT55xx.DESCRIPTION
 
 
 @hw_slot.command("nick")

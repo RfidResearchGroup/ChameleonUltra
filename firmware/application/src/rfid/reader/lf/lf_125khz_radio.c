@@ -11,6 +11,9 @@
 #include "rfid_main.h"
 
 static bool m_reader_inited = false;
+// The carrier is 125 kHz (500 kHz / 4) unless lf_radio_set_carrier() changes it.
+static nrf_pwm_clk_t m_pwm_base_clock = NRF_PWM_CLK_500kHz;
+static uint16_t m_pwm_top_value = 4;
 nrfx_pwm_t m_pwm = NRFX_PWM_INSTANCE(0);
 nrfx_timer_t m_pwm_timer_counter = NRFX_TIMER_INSTANCE(2);
 nrf_ppi_channel_t m_pwm_saadc_sample_ppi_channel;
@@ -69,9 +72,9 @@ static void pwm_init(void) {
         config.output_pins[i] = NRFX_PWM_PIN_NOT_USED;
     }
     config.irq_priority = APP_IRQ_PRIORITY_LOW;
-    config.base_clock = (nrf_pwm_clk_t)NRF_PWM_CLK_500kHz;
+    config.base_clock = m_pwm_base_clock;
     config.count_mode = (nrf_pwm_mode_t)NRF_PWM_MODE_UP;
-    config.top_value = (uint16_t)4;
+    config.top_value = m_pwm_top_value;
     config.load_mode = (nrf_pwm_dec_load_t)NRF_PWM_LOAD_INDIVIDUAL;
     config.step_mode = (nrf_pwm_dec_step_t)NRF_PWM_STEP_AUTO;
 
@@ -172,5 +175,30 @@ void lf_125khz_radio_uninit(void) {
         nrfx_timer_uninit(&m_pwm_timer_counter);
         nrfx_pwm_uninit(&m_pwm);
         m_reader_inited = false;
+    }
+}
+
+/**
+ * Set the carrier frequency. Call this only while the radio is stopped.
+ *
+ *   125 kHz   : 500 kHz / 4
+ *   134.2 kHz : 16 MHz / 119 = 134.45 kHz, the closest the PWM gets (0.19% high)
+ */
+void lf_radio_set_carrier(lf_carrier_t carrier) {
+    if (carrier == LF_CARRIER_134KHZ) {
+        m_pwm_base_clock = NRF_PWM_CLK_16MHz;
+        m_pwm_top_value = 119;
+        m_lf_125khz_pwm_seq_val[0].channel_0 = 60;
+    } else {
+        m_pwm_base_clock = NRF_PWM_CLK_500kHz;
+        m_pwm_top_value = 4;
+        m_lf_125khz_pwm_seq_val[0].channel_0 = 2;
+    }
+
+    // The PPI channels use the addresses of this PWM's event registers, which
+    // stay the same when the PWM is set up again.
+    if (m_reader_inited) {
+        nrfx_pwm_uninit(&m_pwm);
+        pwm_init();
     }
 }
