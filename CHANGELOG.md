@@ -5,6 +5,7 @@ This project uses the changelog in accordance with [keepchangelog](http://keepac
 ## [unreleased][unreleased]
  - Fix LF Viking reads failing when nothing disturbs the field (@mfcarroll)
  - Fix LF Viking reads sometimes reporting a wrong card number (@mfcarroll)
+ - Fix LF reads disrupted by BLE advertising (@mfcarroll)
  - Added Paradox LF support for reading, emulation, and T55xx cloning. Reads validate CRC before accepting a frame. T55xx writes warn before enabling password mode and verify the result with one read-back attempt. (@ryodeushii)
  - Restored `hf mfu nfcimport` and its `--amiibo` PWD/PACK option, originally added by @fmuk in #357 and subsequently removed accidentally (@ZenithSeraph).
  - Fix reset when BLE bonds are deleted while connected (@mfcarroll)
