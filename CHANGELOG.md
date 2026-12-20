@@ -7,7 +7,7 @@ This project uses the changelog in accordance with [keepchangelog](http://keepac
  - Fix LF Viking reads failing when nothing disturbs the field (@mfcarroll)
  - Fix LF Viking reads sometimes reporting a wrong card number (@mfcarroll)
  - Fix LF reads disrupted by BLE advertising (@mfcarroll)
- - Added Paradox LF support for reading, emulation, and T55xx cloning. Reads validate CRC before accepting a frame. T55xx writes warn before enabling password mode and verify the result with one read-back attempt. (@ryodeushii)
+ - Added Paradox LF support for reading, emulation, and T55xx cloning. Reads validate CRC before accepting a frame. T55xx writes verify the result with one read-back attempt. (@ryodeushii)
  - Fix slow boot and emulation start when woken by an LF or HF field (@mfcarroll)
  - Fix reset at boot when an interrupt arrives during the crypto RNG setup (@mfcarroll)
  - Fix emulation waiting for Bluetooth to start when woken by a field (@mfcarroll)
@@ -20,6 +20,7 @@ This project uses the changelog in accordance with [keepchangelog](http://keepac
  - Fix the low-battery shutdown warning to require two consecutive 0% battery readings (@Sebastian-Schneider)
  - Fixed hf 14a APDU (6004) and EMV scan (6005) returning only the first block of a chained card response (@whitewhidow)
  - Fix hf 14a sniff showing a wrong key from two failed MIFARE Classic authentications (@unkernet)
+ - Changed LF T55xx write commands to leave the tag without a password unless one is requested. Write commands take an optional trailing flags byte (0x01 no password, 0x02 set the given key as password); without it no password is set. Tags protected by earlier firmware can still be rewritten. New command 3028 reports T55xx write features. CLI write and clone commands gain `--password`, and `--current-password` to rewrite or unlock a tag protected with a password of your own (#436) (@mfcarroll, @naaraxi)
 
 ## [v2.3.0][2026-10-24]
  - Added Farpointe/Pyramid LF protocol support: read and emulate (FSK2a, RF/50)
