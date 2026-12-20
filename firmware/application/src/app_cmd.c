@@ -312,10 +312,10 @@ static data_frame_tx_t *cmd_processor_set_long_press_threshold(uint16_t cmd, uin
     return data_frame_make(cmd, STATUS_SUCCESS, 0, NULL);
 }
 
-// The raw commands (3026, 3027, 5016, 5017) hold the payload's bit count (1 byte), then the payload in 6 bytes,
+// The raw commands (3033, 3034, 5018, 5019) hold the payload's bit count (1 byte), then the payload in 6 bytes,
 // big-endian. In a reply, a bit count of 0 means the slot holds no payload.
 
-// Builds the reply of 3026 and 5017: the fields (13 bytes), the bit count, then the payload.
+// Builds the reply of 3033 and 5019: the fields (13 bytes), the bit count, then the payload.
 #define HIDPROX_RAW_REPLY_SIZE (HIDPROX_FIELDS_SIZE + 1 + HIDPROX_SLOT_RAW_SIZE)
 static void hidprox_raw_reply(const uint8_t *slot, uint8_t *out) {
     memcpy(out, slot, HIDPROX_FIELDS_SIZE);

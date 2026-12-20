@@ -6609,7 +6609,7 @@ class LFHIDProxEconfig(SlotIndexArgsAndGoUnit, LFHIDIdArgsUnit):
             selected = SlotNumber.from_fw(self.cmd.get_active_slot())
             lf_tag_type = TagSpecificType(slotinfo[selected - 1]["lf"])
             if lf_tag_type != TagSpecificType.HIDProx:
-                # The firmware refuses 5016 on a slot whose LF type isn't HID Prox
+                # The firmware refuses 5018 on a slot whose LF type isn't HID Prox
                 print(
                     f"{color_string((CR, 'Failed'))}: Slot type not set to HIDProx. Set it with `hw slot type` first."
                 )
