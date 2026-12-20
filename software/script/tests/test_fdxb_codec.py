@@ -243,24 +243,24 @@ static void check_blocks(const uint8_t *data, const uint32_t *expected) {
 }
 
 /*
- * Blocks 1-4 are those of Proxmark3's `lf fdxb clone`. Block 0 is its
- * 0x00098080 with the password bit, which the T55xx writers here all set.
+ * The blocks are those of Proxmark3's `lf fdxb clone`. Block 0 has no password
+ * bit: the T55xx writer sets it when a password is asked for.
  */
 static void test_t55xx_blocks(void) {
     /* lf fdxb clone --country 999 --national 112233 --animal */
     const uint32_t tag_blocks[FDXB_T55XX_BLOCK_COUNT] = {
-        0x00098090, 0x0032D6DC, 0x0402079F, 0x80406253, 0xB8040201,
+        0x00098080, 0x0032D6DC, 0x0402079F, 0x80406253, 0xB8040201,
     };
     /* lf fdxb clone --country 0 --national 0 */
     const uint32_t zero_blocks[FDXB_T55XX_BLOCK_COUNT] = {
-        0x00098090, 0x00201008, 0x04020100, 0x80402010, 0x08040201,
+        0x00098080, 0x00201008, 0x04020100, 0x80402010, 0x08040201,
     };
     /* lf fdxb clone --country 1023 --national 274877906943 --animal --extended FFFFFF */
     const uint32_t full_blocks[FDXB_T55XX_BLOCK_COUNT] = {
-        0x00098090, 0x003FFFFF, 0xFFFFFFFF, 0xC0407615, 0x7FFFFFFF,
+        0x00098080, 0x003FFFFF, 0xFFFFFFFF, 0xC0407615, 0x7FFFFFFF,
     };
 
-    assert(T5577_FDXB_CONFIG == 0x00098090);
+    assert(T5577_FDXB_CONFIG == 0x00098080);
     check_blocks(tag, tag_blocks);
     check_blocks(zero, zero_blocks);
     check_blocks(full, full_blocks);

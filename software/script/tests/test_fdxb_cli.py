@@ -40,7 +40,10 @@ from fdxb_country import (  # noqa: E402
 # same bytes as "Raw" and the same CRC-16 for this tag.
 TEST_FRAME = bytes.fromhex("966D8000039F0001123B000000")
 TEST_CRC = 0xDC48
-T55XX_KEYS = bytes.fromhex("20206666 51243648 19920427")
+# The keys a tag may carry already, which the write tries.
+T55XX_OLD_KEYS = bytes.fromhex("20206666 51243648 19920427")
+# No password asked for: a blank block 7, the old keys, then the no-password flag.
+T55XX_KEYS = bytes(4) + T55XX_OLD_KEYS + b"\x01"
 
 # Every field of the identification code in use, with a trailer.
 ALL_FIELDS = {
@@ -110,6 +113,8 @@ class MockDevice(ChameleonCom):
     ) -> Response:
         self.calls.append((cmd, data))
         if cmd == Command.GET_DEVICE_MODE:
+            return Response(cmd, Status.SUCCESS, b"\x01")
+        if cmd == Command.LF_T55XX_WRITE_FEATURES:
             return Response(cmd, Status.SUCCESS, b"\x01")
         if cmd == Command.FDXB_SCAN:
             scan_status, scan_data = self.scans.pop(0)
@@ -204,7 +209,23 @@ class TestFdxbCommand(unittest.TestCase):
         device = MockDevice()
         ChameleonCMD(device).fdxb_write_to_t55xx(TEST_FRAME)
         self.assertEqual(
-            device.calls, [(Command.FDXB_WRITE_TO_T55XX, TEST_FRAME + T55XX_KEYS)]
+            device.sent(Command.FDXB_WRITE_TO_T55XX),
+            [(Command.FDXB_WRITE_TO_T55XX, TEST_FRAME + T55XX_KEYS)],
+        )
+
+    def test_write_with_password_sends_it_and_the_flag(self):
+        device = MockDevice()
+        password = bytes.fromhex("11223344")
+        current = bytes.fromhex("AABBCCDD")
+        ChameleonCMD(device).fdxb_write_to_t55xx(TEST_FRAME, password, current)
+        self.assertEqual(
+            device.sent(Command.FDXB_WRITE_TO_T55XX),
+            [
+                (
+                    Command.FDXB_WRITE_TO_T55XX,
+                    TEST_FRAME + password + current + T55XX_OLD_KEYS + b"\x02",
+                )
+            ],
         )
 
     def test_write_rejects_wrong_length_before_device_call(self):
@@ -338,6 +359,36 @@ class TestFdxbCli(unittest.TestCase):
             [(Command.FDXB_WRITE_TO_T55XX, ALL_FIELDS_FRAME + T55XX_KEYS)],
         )
 
+    def test_write_password_options(self):
+        for unit in (LFFdxbWriteT55xx(), LFFdxbClone()):
+            device = MockDevice()
+            run_unit(
+                unit,
+                device,
+                ["--id", TEST_FRAME.hex(), "--password", "11223344"],
+            )
+            ((_, payload),) = device.sent(Command.FDXB_WRITE_TO_T55XX)
+            self.assertEqual(
+                payload,
+                TEST_FRAME + bytes.fromhex("11223344") + T55XX_OLD_KEYS + b"\x02",
+            )
+
+        device = MockDevice()
+        run_unit(
+            LFFdxbWriteT55xx(),
+            device,
+            ["--id", TEST_FRAME.hex(), "--current-password", "aabbccdd"],
+        )
+        ((_, payload),) = device.sent(Command.FDXB_WRITE_TO_T55XX)
+        self.assertEqual(
+            payload,
+            TEST_FRAME
+            + bytes(4)
+            + bytes.fromhex("AABBCCDD")
+            + T55XX_OLD_KEYS
+            + b"\x01",
+        )
+
     def test_write_rejects_bad_arguments_before_device_write(self):
         bad_crc = bytearray(TEST_FRAME)
         bad_crc[0] ^= 0x01
@@ -355,6 +406,9 @@ class TestFdxbCli(unittest.TestCase):
             ["--country", "999", "--national", str(1 << 38)],
             ["--country", "999", "--national", "1", "--extended", "1000000"],
             ["--country", "999", "--national", "1", "--extended", "xyz"],
+            ["--id", TEST_FRAME.hex(), "--password", "112233"],
+            ["--id", TEST_FRAME.hex(), "--password", "1122334455"],
+            ["--id", TEST_FRAME.hex(), "--current-password", "xyz12345"],
         ):
             device = MockDevice()
             with self.assertRaises(ArgsParserError, msg=argv):
