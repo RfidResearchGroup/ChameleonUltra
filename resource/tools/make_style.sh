@@ -5,10 +5,6 @@ if ! command -v uv >/dev/null; then
     echo "Please install uv first: https://docs.astral.sh/uv/" ;
     exit 1
 fi
-if ! command -v autopep8 >/dev/null; then
-    echo "Please install 'python3-autopep8' package first" ;
-    exit 1
-fi
 # Remove spaces & tabs at EOL, add LF at EOF if needed on *.c, *.h, *.py, Makefile, *.txt
 find . \( -not -path "./.git/*" -and -not -path "./firmware/nrf52_sdk/*" -and -not -path "*/venv/*" -and -not -path "*/tmp/*" -and \
           \( -name "*.[ch]" -or -name "*.py" -or -name "Makefile" -or -name "*.txt" \) \) \
@@ -17,10 +13,8 @@ find . \( -not -path "./.git/*" -and -not -path "./firmware/nrf52_sdk/*" -and -n
     -exec sh -c "echo >> {}" \;
 # Apply clang-format on *.c, *.h
 "$(dirname "$0")/format_c.sh"
-# Apply autopep8 on *py
-find . \( -not -path "./.git/*" -and -not -path "./firmware/nrf52_sdk/*" -and -not -path "*/venv/*" -and -not -path "*/tmp/*" -and \
-          -name "*.py" \) \
-    -exec autopep8 --in-place --max-line-length 120 {} \;
+# Apply ruff format on the CLI
+(cd "$(git rev-parse --show-toplevel)/software" && uv run ruff format .)
 
 
 # Detecting tabs.

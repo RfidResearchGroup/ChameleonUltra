@@ -8440,7 +8440,6 @@ class HWSettingsLongPressThreshold(DeviceRequiredUnit):
 
 @hw_settings.command("bleadv")
 class HWBleAdvertising(DeviceRequiredUnit):
-
     def args_parser(self) -> ArgumentParserNoExit:
         parser = ArgumentParserNoExit()
         parser.description = "Show or configure BLE advertising (disable for USB-only mode; only USB can turn it back on)"
@@ -8449,7 +8448,10 @@ class HWBleAdvertising(DeviceRequiredUnit):
             "-e", "--enable", action="store_true", help="Enable BLE advertising"
         )
         set_group.add_argument(
-            "-d", "--disable", action="store_true", help="Disable BLE advertising (USB-only mode)"
+            "-d",
+            "--disable",
+            action="store_true",
+            help="Disable BLE advertising (USB-only mode)",
         )
         return parser
 
@@ -8459,7 +8461,14 @@ class HWBleAdvertising(DeviceRequiredUnit):
         try:
             self.cmd.set_ble_advertising_enable(enabled)
         except UnexpectedResponseError:
-            print(color_string((CR, "BLE advertising can only be changed while connected over USB.")))
+            print(
+                color_string(
+                    (
+                        CR,
+                        "BLE advertising can only be changed while connected over USB.",
+                    )
+                )
+            )
             return
         print(f" - Changed BLE advertising to {target_str}.")
         print(color_string((CY, "Do not forget to store your settings in flash!")))

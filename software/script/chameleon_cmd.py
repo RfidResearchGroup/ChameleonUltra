@@ -830,7 +830,9 @@ class ChameleonCMD:
         """
         if len(id_bytes) != 6:
             raise ValueError("The Paradox id bytes length must equal 6")
-        data = struct.pack(f'!6s4s{4 * len(old_keys)}s', id_bytes, new_key, b''.join(old_keys))
+        data = struct.pack(
+            f"!6s4s{4 * len(old_keys)}s", id_bytes, new_key, b"".join(old_keys)
+        )
         return self.device.send_cmd_sync(Command.PARADOX_WRITE_TO_T55XX, data)
 
     @expect_response(Status.LF_TAG_OK)
@@ -2111,12 +2113,12 @@ class ChameleonCMD:
         """
         resp = self.device.send_cmd_sync(Command.GET_BLE_ADVERTISING_ENABLE)
         if resp.status == Status.SUCCESS:
-            resp.parsed, = struct.unpack('!?', resp.data)
+            (resp.parsed,) = struct.unpack("!?", resp.data)
         return resp
 
     @expect_response(Status.SUCCESS)
     def set_ble_advertising_enable(self, enabled: bool):
-        data = struct.pack('!B', enabled)
+        data = struct.pack("!B", enabled)
         return self.device.send_cmd_sync(Command.SET_BLE_ADVERTISING_ENABLE, data)
 
     @expect_response(Status.SUCCESS)
