@@ -12,7 +12,7 @@
 #include "nrf_delay.h"
 #include "nrf_drv_gpiote.h"
 #include "nrf_drv_rng.h"
-#include "nfc_mf1.h"         // for nfc_tag_mf1_prng_seed
+#include "nfc_mf1.h" // for nfc_tag_mf1_prng_seed
 #include "nrf_clock.h"
 #include "nrf_power.h"
 #include "nrf_rng.h"
@@ -52,7 +52,7 @@ NRF_LOG_MODULE_REGISTER();
 
 // Defining soft timers
 APP_TIMER_DEF(m_button_check_timer); // Timer for button debounce
-#define BATTERY_STATUS_DISPLAY_DURATION_MS  5000U
+#define BATTERY_STATUS_DISPLAY_DURATION_MS 5000U
 
 static uint32_t m_last_btn_press = 0;
 
@@ -93,7 +93,6 @@ static uint32_t m_gpregret_val;
 #define BOOTLOADER_SKIP_CRC          (0xA9UL)
 
 extern bool g_is_low_battery_shutdown;
-
 
 /**@brief Function for assert macro callback.
  *
@@ -178,7 +177,8 @@ static void field_generator_rainbow_loop(void) {
     static uint8_t color_index = 0;
     static uint32_t last_update = 0;
 
-    if (!m_is_field_on) return;
+    if (!m_is_field_on)
+        return;
 
     uint32_t now = app_timer_cnt_get();
 
@@ -208,8 +208,9 @@ static void button_pin_handler(nrf_drv_gpiote_pin_t pin, nrf_gpiote_polarity_t a
     device_mode_t mode = get_device_mode();
     // Allow button operations in both tag and reader mode
     if (mode == DEVICE_MODE_TAG || mode == DEVICE_MODE_READER) {
-        static nrf_drv_gpiote_pin_t pin_static;                                  // Use static internal variables to store the GPIO where the current event occurred
-        pin_static = pin;                                                        // Cache the button that currently triggers the event into an internal variable
+        static nrf_drv_gpiote_pin_t
+            pin_static;   // Use static internal variables to store the GPIO where the current event occurred
+        pin_static = pin; // Cache the button that currently triggers the event into an internal variable
         app_timer_start(m_button_check_timer, APP_TIMER_TICKS(50), &pin_static); // Start timer anti-shake
     }
 }
@@ -341,15 +342,22 @@ static void system_off_enter(void) {
             }
         }
         if (animation_config == SettingsAnimationModeFull) {
-            if (m_system_off_processing) rgb_marquee_sweep_from_to(color, slot, dir ? 7 : 0);
-            if (m_system_off_processing) rgb_marquee_sweep_fade(color, dir, 7, 99, 75);
-            if (m_system_off_processing) rgb_marquee_sweep_fade(color, !dir, 7, 75, 50);
-            if (m_system_off_processing) rgb_marquee_sweep_fade(color, dir, 7, 50, 25);
-            if (m_system_off_processing) rgb_marquee_sweep_fade(color, !dir, 7, 25, 0);
+            if (m_system_off_processing)
+                rgb_marquee_sweep_from_to(color, slot, dir ? 7 : 0);
+            if (m_system_off_processing)
+                rgb_marquee_sweep_fade(color, dir, 7, 99, 75);
+            if (m_system_off_processing)
+                rgb_marquee_sweep_fade(color, !dir, 7, 75, 50);
+            if (m_system_off_processing)
+                rgb_marquee_sweep_fade(color, dir, 7, 50, 25);
+            if (m_system_off_processing)
+                rgb_marquee_sweep_fade(color, !dir, 7, 25, 0);
         } else if (animation_config == SettingsAnimationModeMinimal) {
-            if (m_system_off_processing) rgb_marquee_sweep_from_to(color, slot, !dir ? 7 : 0);
+            if (m_system_off_processing)
+                rgb_marquee_sweep_from_to(color, slot, !dir ? 7 : 0);
         } else if (animation_config == SettingsAnimationModeSymmetric) {
-            if (m_system_off_processing) rgb_marquee_symmetric_in(color, slot);
+            if (m_system_off_processing)
+                rgb_marquee_symmetric_in(color, slot);
         }
         rgb_marquee_stop();
         if (!m_system_off_processing) {
@@ -365,7 +373,8 @@ static void system_off_enter(void) {
     // Disable the HF NFC event first
     NRF_NFCT->INTENCLR = NRF_NFCT_DISABLE_ALL_INT;
     // Then disable the LF LPCOMP event
-    NRF_LPCOMP->INTENCLR = LPCOMP_INTENCLR_CROSS_Msk | LPCOMP_INTENCLR_UP_Msk | LPCOMP_INTENCLR_DOWN_Msk | LPCOMP_INTENCLR_READY_Msk;
+    NRF_LPCOMP->INTENCLR =
+        LPCOMP_INTENCLR_CROSS_Msk | LPCOMP_INTENCLR_UP_Msk | LPCOMP_INTENCLR_DOWN_Msk | LPCOMP_INTENCLR_READY_Msk;
 
     // Configure RAM hibernation hold
     uint32_t ram8_retention = // RAM8 Each section has 32KB capacity
@@ -381,11 +390,7 @@ static void system_off_enter(void) {
     // IOs that need to be configured as floating analog inputs ==> no pull-up or pull-down
     uint32_t gpio_cfg_default_no_pull[] = {
 #if defined(PROJECT_CHAMELEON_ULTRA)
-        HF_SPI_SELECT,
-        HF_SPI_MISO,
-        HF_SPI_MOSI,
-        HF_SPI_MOSI,
-        LF_OA_OUT,
+        HF_SPI_SELECT, HF_SPI_MISO, HF_SPI_MOSI, HF_SPI_MOSI, LF_OA_OUT,
 #endif
         BAT_SENSE_PIN,
     };
@@ -398,7 +403,7 @@ static void system_off_enter(void) {
 #if defined(PROJECT_CHAMELEON_ULTRA)
         HF_ANT_SEL,
 #endif
-        LED_FIELD, LED_R, LED_G, LED_B,
+        LED_FIELD,  LED_R, LED_G, LED_B,
     };
     for (int i = 0; i < ARRAY_SIZE(gpio_cfg_output_high); i++) {
         nrf_gpio_cfg_output(gpio_cfg_output_high[i]);
@@ -406,10 +411,9 @@ static void system_off_enter(void) {
     }
 
     // IOs that need to be configured as push-pull outputs and pulled low
-    uint32_t gpio_cfg_output_low[] = {
-        LED_1, LED_2, LED_3, LED_4, LED_5, LED_6, LED_7, LED_8, LF_MOD,
+    uint32_t gpio_cfg_output_low[] = {LED_1,        LED_2,        LED_3, LED_4, LED_5, LED_6, LED_7, LED_8, LF_MOD,
 #if defined(PROJECT_CHAMELEON_ULTRA)
-        READER_POWER, LF_ANT_DRIVER
+                                      READER_POWER, LF_ANT_DRIVER
 #endif
     };
     for (int i = 0; i < ARRAY_SIZE(gpio_cfg_output_low); i++) {
@@ -515,7 +519,6 @@ static void check_wakeup_src(void) {
     sd_power_gpregret_get(1, &m_gpregret_val);
     sd_power_gpregret_clr(1, GPREGRET_CLEAR_VALUE_DEFAULT);
 
-
     /*
      * Note: The hibernation described below is deep hibernation, stopping any non-wakeup source peripherals and stopping the CPU to achieve the lowest power consumption
      *
@@ -560,10 +563,10 @@ static void check_wakeup_src(void) {
 
         // wake up from hf field.
         if (m_reset_source & NRF_POWER_RESETREAS_NFC_MASK) {
-            color = 1;  // HF field show G.
+            color = 1; // HF field show G.
             NRF_LOG_INFO("WakeUp from HF");
         } else {
-            color = 2;  // LF filed show B.
+            color = 2; // LF filed show B.
             if (m_gpregret_val & RESET_ON_LF_FIELD_EXISTS_Msk) {
                 NRF_LOG_INFO("Reset by LF");
             } else {
@@ -684,18 +687,10 @@ static void battery_status_display_stop(void) {
 
 static void show_battery(void) {
     static const uint8_t health_colors[] = {
-        RGB_RED,
-        RGB_YELLOW,
-        RGB_YELLOW,
-        RGB_GREEN,
-        RGB_CYAN,
+        RGB_RED, RGB_YELLOW, RGB_YELLOW, RGB_GREEN, RGB_CYAN,
     };
     static const uint8_t health_blinks[] = {
-        2U,
-        1U,
-        0U,
-        0U,
-        0U,
+        2U, 1U, 0U, 0U, 0U,
     };
     rgb_marquee_stop();
     uint32_t *led_pins = hw_get_led_array();
@@ -711,9 +706,7 @@ static void show_battery(void) {
         }
         bsp_delay_ms(100);
     }
-    battery_health_t battery_health = battery_health_from_measurement(
-        batt_lvl_in_milli_volts,
-        percentage_batt_lvl);
+    battery_health_t battery_health = battery_health_from_measurement(batt_lvl_in_milli_volts, percentage_batt_lvl);
     uint8_t health_index = battery_health_to_code(battery_health);
     uint8_t fill_color = health_colors[health_index];
     uint8_t extra_blinks = health_blinks[health_index];
@@ -779,7 +772,8 @@ static void battery_status_display_process(void) {
     }
 
     uint32_t now = app_timer_cnt_get();
-    if (app_timer_cnt_diff_compute(now, m_battery_status_display_started_at) >= APP_TIMER_TICKS(BATTERY_STATUS_DISPLAY_DURATION_MS)) {
+    if (app_timer_cnt_diff_compute(now, m_battery_status_display_started_at) >=
+        APP_TIMER_TICKS(BATTERY_STATUS_DISPLAY_DURATION_MS)) {
         battery_status_display_stop();
     }
 }
@@ -881,7 +875,7 @@ static void btn_fn_copy_lf(uint8_t slot, tag_specific_type_t type) {
             }
 
             size = (new_type == TAG_TYPE_EM410X_ELECTRA) ? LF_EM410X_ELECTRA_TAG_ID_SIZE : LF_EM410X_TAG_ID_SIZE;
-            data = id_buffer + 2;  // skip tag type
+            data = id_buffer + 2; // skip tag type
             break;
         }
         case TAG_TYPE_VIKING:
@@ -1045,9 +1039,9 @@ static void run_button_function_by_settings(settings_button_function_t sbf) {
                 if (current_mode != DEVICE_MODE_READER) {
                     // Temporarily init reader hardware just for the field
                     nrf_gpio_cfg_output(READER_POWER);
-                    nrf_gpio_pin_set(READER_POWER);     // reader power enable
+                    nrf_gpio_pin_set(READER_POWER); // reader power enable
                     nrf_gpio_cfg_output(HF_ANT_SEL);
-                    nrf_gpio_pin_clear(HF_ANT_SEL);     // hf ant switch to reader mode
+                    nrf_gpio_pin_clear(HF_ANT_SEL); // hf ant switch to reader mode
 
                     pcd_14a_reader_init();
                     bsp_delay_ms(10);
@@ -1078,8 +1072,8 @@ static void run_button_function_by_settings(settings_button_function_t sbf) {
                 device_mode_t current_mode = get_device_mode();
                 if (current_mode != DEVICE_MODE_READER) {
                     pcd_14a_reader_uninit();
-                    nrf_gpio_pin_clear(READER_POWER);   // reader power disable
-                    nrf_gpio_pin_set(HF_ANT_SEL);       // hf ant switch back to tag mode
+                    nrf_gpio_pin_clear(READER_POWER); // reader power disable
+                    nrf_gpio_pin_set(HF_ANT_SEL);     // hf ant switch back to tag mode
                 }
 
                 // Restore normal LED
@@ -1192,29 +1186,29 @@ static void ble_passkey_init(void) {
 /**@brief Application main function.
  */
 int main(void) {
-    hw_connect_init();        // Remember to initialize the pins first
+    hw_connect_init(); // Remember to initialize the pins first
 
-    fds_util_init();          // Initialize fds tool
-    settings_load_config();   // Load settings from flash
+    fds_util_init();        // Initialize fds tool
+    settings_load_config(); // Load settings from flash
 
-    init_leds();              // LED initialization
-    log_init();               // Log initialization
-    gpio_te_init();           // Initialize GPIO matrix library
-    app_timers_init();        // Initialize soft timer
-    power_management_init();  // Power management initialization
-    usb_cdc_init();           // USB cdc emulation initialization
-    lfclk_start();            // Start the LFXO; the SoftDevice waits for it
+    init_leds();             // LED initialization
+    log_init();              // Log initialization
+    gpio_te_init();          // Initialize GPIO matrix library
+    app_timers_init();       // Initialize soft timer
+    power_management_init(); // Power management initialization
+    usb_cdc_init();          // USB cdc emulation initialization
+    lfclk_start();           // Start the LFXO; the SoftDevice waits for it
 
-    rng_seed_early();         // Seed rand() and the MIFARE Classic nonces before emulating
-    bsp_timer_init();         // Initialize timeout timer
-    bsp_timer_start();        // Start BSP TIMER and prepare it for processing business logic
-    button_init();            // Button initialization for handling business logic
-    sleep_timer_init();       // Soft timer initialization for hibernation
-    tag_emulation_init();     // Analog card initialization
-    rgb_marquee_init();       // Light effect initialization
+    rng_seed_early();     // Seed rand() and the MIFARE Classic nonces before emulating
+    bsp_timer_init();     // Initialize timeout timer
+    bsp_timer_start();    // Start BSP TIMER and prepare it for processing business logic
+    button_init();        // Button initialization for handling business logic
+    sleep_timer_init();   // Soft timer initialization for hibernation
+    tag_emulation_init(); // Analog card initialization
+    rgb_marquee_init();   // Light effect initialization
 
-    tag_mode_enter();         // Enter card emulation mode by default, before Bluetooth starts as a reader may be waiting
-    lfclk_wait();             // Must come before ble_slave_init(), see lfclk_wait()
+    tag_mode_enter(); // Enter card emulation mode by default, before Bluetooth starts as a reader may be waiting
+    lfclk_wait();     // Must come before ble_slave_init(), see lfclk_wait()
 
     ble_slave_init();         // Bluetooth protocol stack initialization
     rng_drv_and_srand_init(); // Random number generator initialization
@@ -1223,7 +1217,7 @@ int main(void) {
     // cmd callback register
     on_data_frame_complete(on_data_frame_received);
 
-    check_wakeup_src();       // Detect wake-up source and decide BLE broadcast and subsequent hibernation action according to the wake-up source
+    check_wakeup_src(); // Detect wake-up source and decide BLE broadcast and subsequent hibernation action according to the wake-up source
 
     // usbd event listener
     APP_ERROR_CHECK(app_usbd_power_events_enable());
@@ -1253,9 +1247,11 @@ int main(void) {
         // Data pack process
         data_frame_process();
         // Log print process
-        while (NRF_LOG_PROCESS());
+        while (NRF_LOG_PROCESS())
+            ;
         // USB event process
-        while (app_usbd_event_queue_process());
+        while (app_usbd_event_queue_process())
+            ;
         // WDT refresh
         bsp_wdt_feed();
         // No task to process, system sleep enter.

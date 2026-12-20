@@ -45,13 +45,13 @@ const nrf_pwm_sequence_t *m_pwm_seq = NULL;
 
 static void lf_field_lost(void) {
     // Open the incident interruption, so that the next event can be in and out normally
-    g_is_tag_emulating = false;  // Reset the flag in the emulation
+    g_is_tag_emulating = false; // Reset the flag in the emulation
     m_is_lf_emulating = false;
-    TAG_FIELD_LED_OFF()  // Make sure the indicator light of the LF field status
+    TAG_FIELD_LED_OFF() // Make sure the indicator light of the LF field status
     // Re-arm LPCOMP so the next field appearance triggers lpcomp_event_handler.
     NRF_LPCOMP->INTENSET = LPCOMP_INTENSET_UP_Msk;
     // call sleep_timer_start *after* unsetting g_is_tag_emulating
-    sleep_timer_start(SLEEP_DELAY_MS_FIELD_125KHZ_LOST);  // Start the timer to enter the sleep
+    sleep_timer_start(SLEEP_DELAY_MS_FIELD_125KHZ_LOST); // Start the timer to enter the sleep
     NRF_LOG_INFO("LF FIELD LOST");
 }
 
@@ -60,9 +60,9 @@ static void lf_field_lost(void) {
  */
 bool is_lf_field_exists(void) {
     nrfx_lpcomp_enable();
-    bsp_delay_us(30);  // Display for a period of time and sampling to avoid misjudgment
+    bsp_delay_us(30); // Display for a period of time and sampling to avoid misjudgment
     nrf_lpcomp_task_trigger(NRF_LPCOMP_TASK_SAMPLE);
-    return nrf_lpcomp_result_get() == 1;  // Determine the sampling results of the LF field status
+    return nrf_lpcomp_result_get() == 1; // Determine the sampling results of the LF field status
 }
 
 /**
@@ -83,7 +83,7 @@ static void lpcomp_event_handler(nrf_lpcomp_event_t event) {
         return;
     }
 
-    sleep_timer_stop();  // turn off dormant delay
+    sleep_timer_stop(); // turn off dormant delay
     // Disable LPCOMP during emulation — LF_RSSI fluctuates during load
     // modulation and would trigger spurious DOWN events with DETECT_CROSS.
     // Field-loss is checked periodically via EVT_END_SEQ0 in pwm_handler.
@@ -126,7 +126,7 @@ static void pwm_handler(nrfx_pwm_evt_type_t event_type) {
     // PWM has fully stopped — LF_MOD is released back to GPIO.
     // Now ANT_NO_MOD() and the settle delay are effective.
     ANT_NO_MOD();
-    bsp_delay_ms(2);  // let peak detector drain: ~2 ms time constant on LF_RSSI
+    bsp_delay_ms(2); // let peak detector drain: ~2 ms time constant on LF_RSSI
     if (is_lf_field_exists()) {
         // Field still present — play another finite burst then check again.
         nrfx_pwm_simple_playback(&m_broadcast, m_pwm_seq, 10, NRFX_PWM_FLAG_STOP);
@@ -217,7 +217,7 @@ static void lf_sense_enable(void) {
     hfclk_request();
 
     lpcomp_init();
-    pwm_init();  // use precise hardware pwm to broadcast card id
+    pwm_init(); // use precise hardware pwm to broadcast card id
     if (is_lf_field_exists()) {
         lpcomp_event_handler(NRF_LPCOMP_EVENT_UP);
     }
@@ -412,7 +412,7 @@ int lf_tag_viking_data_savecb(tag_specific_type_t type, tag_data_buffer_t *buffe
 bool lf_tag_data_factory(uint8_t slot, tag_specific_type_t tag_type, uint8_t *tag_id, uint16_t length) {
     // write data to flash
     tag_sense_type_t sense_type = get_sense_type_from_tag_type(tag_type);
-    fds_slot_record_map_t map_info;  // Get the special card slot FDS record information
+    fds_slot_record_map_t map_info; // Get the special card slot FDS record information
     get_fds_map_by_slot_sense_type_for_dump(slot, sense_type, &map_info);
     // Call the blocked FDS to write the function, and write the data of the specified field type of the card slot into the Flash
     bool ret = fds_write_sync(map_info.id, map_info.key, length, (uint8_t *)tag_id);
@@ -431,9 +431,8 @@ bool lf_tag_data_factory(uint8_t slot, tag_specific_type_t tag_type, uint8_t *ta
  */
 bool lf_tag_em410x_data_factory(uint8_t slot, tag_specific_type_t tag_type) {
     static const uint8_t tag_id_base[LF_EM410X_TAG_ID_SIZE] = {0xDE, 0xAD, 0xBE, 0xEF, 0x88};
-    static const uint8_t tag_id_electra[LF_EM410X_ELECTRA_TAG_ID_SIZE] = {0xDE, 0xAD, 0xBE, 0xEF, 0x88,
-                                                                          0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00
-                                                                         };
+    static const uint8_t tag_id_electra[LF_EM410X_ELECTRA_TAG_ID_SIZE] = {0xDE, 0xAD, 0xBE, 0xEF, 0x88, 0x00, 0x00,
+                                                                          0x00, 0x00, 0x00, 0x00, 0x00, 0x00};
 
     switch (tag_type) {
         case TAG_TYPE_EM410X_ELECTRA:
@@ -462,17 +461,14 @@ bool lf_tag_hidprox_data_factory(uint8_t slot, tag_specific_type_t tag_type) {
  * @return Whether the format is successful, if the formatting is successful, it will return to True, otherwise False will be returned
  */
 bool lf_tag_ioprox_data_factory(uint8_t slot, tag_specific_type_t tag_type) {
-    uint8_t tag_id[16] = {
-        0x01, 0xAA, 0x30, 0x39, 0x00, 0x78, 0x6A, 0xA0, 0x33, 0x09, 0xCF, 0xEF, 0x00, 0x00, 0x00, 0x00
-    };
+    uint8_t tag_id[16] = {0x01, 0xAA, 0x30, 0x39, 0x00, 0x78, 0x6A, 0xA0,
+                          0x33, 0x09, 0xCF, 0xEF, 0x00, 0x00, 0x00, 0x00};
     return lf_tag_data_factory(slot, tag_type, tag_id, sizeof(tag_id));
 }
 
 /** @brief Paradox default data. */
 bool lf_tag_paradox_data_factory(uint8_t slot, tag_specific_type_t tag_type) {
-    static const uint8_t tag_id[LF_PARADOX_TAG_ID_SIZE] = {
-        0x00, 0x00, 0x40, 0x00, 0x7A, 0xF0
-    };
+    static const uint8_t tag_id[LF_PARADOX_TAG_ID_SIZE] = {0x00, 0x00, 0x40, 0x00, 0x7A, 0xF0};
     return lf_tag_data_factory(slot, tag_type, (uint8_t *)tag_id, sizeof(tag_id));
 }
 
@@ -515,8 +511,8 @@ int lf_tag_idteck_data_savecb(tag_specific_type_t type, tag_data_buffer_t *buffe
 /** @brief IDTECK default frame: preamble "IDTK" + 32-bit placeholder card data. */
 bool lf_tag_idteck_data_factory(uint8_t slot, tag_specific_type_t tag_type) {
     uint8_t tag_id[LF_IDTECK_TAG_ID_SIZE] = {
-        0x49, 0x44, 0x54, 0x4B,   // "IDTK" preamble (MSB first)
-        0xDE, 0xAD, 0xBE, 0xEF,   // default card data
+        0x49, 0x44, 0x54, 0x4B, // "IDTK" preamble (MSB first)
+        0xDE, 0xAD, 0xBE, 0xEF, // default card data
     };
     return lf_tag_data_factory(slot, tag_type, tag_id, sizeof(tag_id));
 }
@@ -530,8 +526,7 @@ int lf_tag_pyramid_data_savecb(tag_specific_type_t type, tag_data_buffer_t *buff
 bool lf_tag_pyramid_data_factory(uint8_t slot, tag_specific_type_t tag_type) {
     // A valid 26-bit Pyramid frame (preamble + Wiegand + parity + CRC-8/Maxim).
     uint8_t tag_id[LF_PYRAMID_TAG_ID_SIZE] = {
-        0x00, 0x01, 0x01, 0x4A, 0x3E, 0x01, 0x01, 0x01,
-        0x01, 0x01, 0x01, 0x4A, 0xE3, 0x5E, 0x7F, 0x4F,
+        0x00, 0x01, 0x01, 0x4A, 0x3E, 0x01, 0x01, 0x01, 0x01, 0x01, 0x01, 0x4A, 0xE3, 0x5E, 0x7F, 0x4F,
     };
     return lf_tag_data_factory(slot, tag_type, tag_id, sizeof(tag_id));
 }

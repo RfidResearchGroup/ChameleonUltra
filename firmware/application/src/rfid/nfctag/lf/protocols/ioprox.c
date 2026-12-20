@@ -6,16 +6,16 @@
 #include "t55xx.h"
 #include "tag_base_type.h"
 
-#define IOPROX_SOF (0x1d)
-#define IOPROX_T55XX_BLOCK_COUNT (3)
-#define DEMOD_BUFFER_SIZE (32)
-#define IOPROX_RAW_SIZE (96)
+#define IOPROX_SOF                     (0x1d)
+#define IOPROX_T55XX_BLOCK_COUNT       (3)
+#define DEMOD_BUFFER_SIZE              (32)
+#define IOPROX_RAW_SIZE                (96)
 
 // NOTE: These LF_FSK2a_* defines are intentionally local to this .c file
 // to allow per-protocol timing tuning (do not move to a shared header).
-#define LF_FSK2a_PWM_LO_FREQ_LOOP (6)
+#define LF_FSK2a_PWM_LO_FREQ_LOOP      (6)
 #define LF_FSK2a_PWM_LO_FREQ_TOP_VALUE (11)
-#define LF_FSK2a_PWM_HI_FREQ_LOOP (8)
+#define LF_FSK2a_PWM_HI_FREQ_LOOP      (8)
 #define LF_FSK2a_PWM_HI_FREQ_TOP_VALUE (8)
 
 static nrf_pwm_values_wave_form_t m_ioprox_pwm_seq_vals[IOPROX_RAW_SIZE * 6] = {};
@@ -86,7 +86,8 @@ static inline uint8_t ioprox_checksum5(uint8_t b1, uint8_t b2, uint8_t b3, uint8
 // Preamble is 9 zeros followed by 1 one (inverted when inv=true).
 static bool preamble_match(const uint8_t *d, uint16_t off, bool inv) {
     for (int k = 0; k < 9; k++) {
-        if ((d[off + k] & 1u) != (inv ? 1u : 0u)) return false;
+        if ((d[off + k] & 1u) != (inv ? 1u : 0u))
+            return false;
     }
     return ((d[off + 9] & 1u) == (inv ? 0u : 1u));
 }
@@ -110,12 +111,12 @@ static bool preamble_match(const uint8_t *d, uint16_t off, bool inv) {
 //   [4-11]  raw8 frame bytes (for debugging and storage)
 //   [12-15] reserved (0x00)
 static bool decode_and_pack(ioprox_codec_t *d, uint16_t idx, bool inv) {
-    uint8_t  b1, b2, b3, b4, b5, b6;
+    uint8_t b1, b2, b3, b4, b5, b6;
     uint16_t number;
     uint32_t raw_block1;
     uint32_t raw_block2;
 
-    b1 = bytebits_to_u8_msb_inv(d->bits, (uint16_t)(idx + 9),  inv);
+    b1 = bytebits_to_u8_msb_inv(d->bits, (uint16_t)(idx + 9), inv);
     b2 = bytebits_to_u8_msb_inv(d->bits, (uint16_t)(idx + 18), inv);
     b3 = bytebits_to_u8_msb_inv(d->bits, (uint16_t)(idx + 27), inv);
     b4 = bytebits_to_u8_msb_inv(d->bits, (uint16_t)(idx + 36), inv);
@@ -126,8 +127,8 @@ static bool decode_and_pack(ioprox_codec_t *d, uint16_t idx, bool inv) {
         return false;
     }
 
-    number     = (uint16_t)(((uint16_t)b4 << 8) | b5);
-    raw_block1 = bytebits_to_byte(d->bits + idx,      32);
+    number = (uint16_t)(((uint16_t)b4 << 8) | b5);
+    raw_block1 = bytebits_to_byte(d->bits + idx, 32);
     raw_block2 = bytebits_to_byte(d->bits + idx + 32, 32);
 
     memset(d->data, 0, sizeof(d->data));
@@ -138,13 +139,13 @@ static bool decode_and_pack(ioprox_codec_t *d, uint16_t idx, bool inv) {
     d->data[3] = (uint8_t)(number & 0xFF); // card number low byte
 
     // Raw frame bytes (human-readable, stable across re-reads)
-    d->data[4]  = (uint8_t)(raw_block1 >> 24);
-    d->data[5]  = (uint8_t)(raw_block1 >> 16);
-    d->data[6]  = (uint8_t)(raw_block1 >>  8);
-    d->data[7]  = (uint8_t)(raw_block1);
-    d->data[8]  = (uint8_t)(raw_block2 >> 24);
-    d->data[9]  = (uint8_t)(raw_block2 >> 16);
-    d->data[10] = (uint8_t)(raw_block2 >>  8);
+    d->data[4] = (uint8_t)(raw_block1 >> 24);
+    d->data[5] = (uint8_t)(raw_block1 >> 16);
+    d->data[6] = (uint8_t)(raw_block1 >> 8);
+    d->data[7] = (uint8_t)(raw_block1);
+    d->data[8] = (uint8_t)(raw_block2 >> 24);
+    d->data[9] = (uint8_t)(raw_block2 >> 16);
+    d->data[10] = (uint8_t)(raw_block2 >> 8);
     d->data[11] = (uint8_t)(raw_block2);
     // d->data[12..15] zeroed by memset above
 
@@ -175,7 +176,8 @@ static void write_bits_msb(uint8_t *bits, uint16_t pos, uint8_t v) {
 // The encoded frame uses 8+1 bit framing (8 data bits + 1 separator per group).
 // Returns false if output pointer is NULL.
 bool ioprox_encode_params_to_data(uint8_t version, uint8_t facility, uint16_t number, uint8_t *output) {
-    if (!output) return false;
+    if (!output)
+        return false;
 
     uint8_t b0 = 0x00;
     uint8_t b1 = 0xF0;
@@ -188,9 +190,9 @@ bool ioprox_encode_params_to_data(uint8_t version, uint8_t facility, uint16_t nu
     uint8_t bits[64] = {0};
 
     // Pack 7 data bytes using 8+1 framing (data bits + separator)
-    write_bits_msb(bits,  0, b0);
-    bits[ 8] = 0;
-    write_bits_msb(bits,  9, b1);
+    write_bits_msb(bits, 0, b0);
+    bits[8] = 0;
+    write_bits_msb(bits, 9, b1);
     bits[17] = 1;
     write_bits_msb(bits, 18, b2);
     bits[26] = 1;
@@ -226,7 +228,8 @@ bool ioprox_encode_params_to_data(uint8_t version, uint8_t facility, uint16_t nu
 // Returns true if a valid frame (checksum OK) was decoded into d->data.
 static bool scan_tail(ioprox_codec_t *d) {
     // Need at least 128 bits to verify two consecutive 64-bit frames
-    if (d->bit_len < 128) return false;
+    if (d->bit_len < 128)
+        return false;
 
     // Limit scan to the last 320 bits (~5 frames) for performance
     uint16_t start_from = (d->bit_len > 320) ? (uint16_t)(d->bit_len - 320) : 0;
@@ -236,31 +239,44 @@ static bool scan_tail(ioprox_codec_t *d) {
             bool inv = (inv_i == 1);
 
             // Require two consecutive preambles 64 bits apart (Proxmark-style sync check)
-            if (!preamble_match(d->bits, i, inv)) continue;
-            if (!preamble_match(d->bits, i + 64, inv)) continue;
+            if (!preamble_match(d->bits, i, inv))
+                continue;
+            if (!preamble_match(d->bits, i + 64, inv))
+                continue;
 
             // Try small phase offsets to tolerate minor bit-alignment jitter
             for (int8_t phase = -2; phase <= 2; phase++) {
                 int32_t idx_i = (int32_t)i + (int32_t)phase;
 
-                if (idx_i < 0) continue;
-                if (idx_i + 64 > d->bit_len) continue;
+                if (idx_i < 0)
+                    continue;
+                if (idx_i + 64 > d->bit_len)
+                    continue;
 
                 uint16_t idx = (uint16_t)idx_i;
 
                 // Validate separator/stop bits within the frame
                 int bad = 0;
-                if (((d->bits[idx +  8] & 1u) ^ inv) != 0) bad++;
-                if (((d->bits[idx + 17] & 1u) ^ inv) != 1) bad++;
-                if (((d->bits[idx + 26] & 1u) ^ inv) != 1) bad++;
-                if (((d->bits[idx + 35] & 1u) ^ inv) != 1) bad++;
-                if (((d->bits[idx + 44] & 1u) ^ inv) != 1) bad++;
-                if (((d->bits[idx + 53] & 1u) ^ inv) != 1) bad++;
-                if (((d->bits[idx + 62] & 1u) ^ inv) != 1) bad++;
-                if (((d->bits[idx + 63] & 1u) ^ inv) != 1) bad++;
+                if (((d->bits[idx + 8] & 1u) ^ inv) != 0)
+                    bad++;
+                if (((d->bits[idx + 17] & 1u) ^ inv) != 1)
+                    bad++;
+                if (((d->bits[idx + 26] & 1u) ^ inv) != 1)
+                    bad++;
+                if (((d->bits[idx + 35] & 1u) ^ inv) != 1)
+                    bad++;
+                if (((d->bits[idx + 44] & 1u) ^ inv) != 1)
+                    bad++;
+                if (((d->bits[idx + 53] & 1u) ^ inv) != 1)
+                    bad++;
+                if (((d->bits[idx + 62] & 1u) ^ inv) != 1)
+                    bad++;
+                if (((d->bits[idx + 63] & 1u) ^ inv) != 1)
+                    bad++;
 
                 // Tolerate up to 2 bad bits to handle noise
-                if (bad > 2) continue;
+                if (bad > 2)
+                    continue;
 
                 if (decode_and_pack(d, idx, inv)) {
                     return true;
@@ -275,7 +291,8 @@ static bool scan_tail(ioprox_codec_t *d) {
 
 static void *ioprox_codec_alloc(void) {
     ioprox_codec_t *d = (ioprox_codec_t *)malloc(sizeof(ioprox_codec_t));
-    if (!d) return NULL;
+    if (!d)
+        return NULL;
     memset(d, 0, sizeof(*d));
     d->modem = fsk_alloc(FSK_BITRATE_IOPROX);
     if (d->modem) {
@@ -288,7 +305,8 @@ static void *ioprox_codec_alloc(void) {
 
 static void ioprox_codec_free(void *codec) {
     ioprox_codec_t *d = (ioprox_codec_t *)codec;
-    if (!d) return;
+    if (!d)
+        return;
     if (d->modem) {
         fsk_free(d->modem);
         d->modem = NULL;
@@ -311,7 +329,8 @@ static void ioprox_decoder_start(void *codec, uint8_t format_hint) {
 
 static bool ioprox_decoder_feed(void *codec, uint16_t val) {
     ioprox_codec_t *d = (ioprox_codec_t *)codec;
-    if (!d || !d->modem) return false;
+    if (!d || !d->modem)
+        return false;
 
     bool bit = false;
     if (!fsk_feed(d->modem, val, &bit)) {
@@ -339,14 +358,14 @@ static bool ioprox_decoder_feed(void *codec, uint16_t val) {
 static inline void ioprox_emit_bit(int *k, bool bit) {
     if (!bit) {
         for (int j = 0; j < LF_FSK2a_PWM_HI_FREQ_LOOP; j++) {
-            m_ioprox_pwm_seq_vals[*k].channel_0    = LF_FSK2a_PWM_HI_FREQ_TOP_VALUE / 2;
-            m_ioprox_pwm_seq_vals[*k].counter_top  = LF_FSK2a_PWM_HI_FREQ_TOP_VALUE;
+            m_ioprox_pwm_seq_vals[*k].channel_0 = LF_FSK2a_PWM_HI_FREQ_TOP_VALUE / 2;
+            m_ioprox_pwm_seq_vals[*k].counter_top = LF_FSK2a_PWM_HI_FREQ_TOP_VALUE;
             (*k)++;
         }
     } else {
         for (int j = 0; j < LF_FSK2a_PWM_LO_FREQ_LOOP; j++) {
-            m_ioprox_pwm_seq_vals[*k].channel_0    = LF_FSK2a_PWM_LO_FREQ_TOP_VALUE / 2;
-            m_ioprox_pwm_seq_vals[*k].counter_top  = LF_FSK2a_PWM_LO_FREQ_TOP_VALUE;
+            m_ioprox_pwm_seq_vals[*k].channel_0 = LF_FSK2a_PWM_LO_FREQ_TOP_VALUE / 2;
+            m_ioprox_pwm_seq_vals[*k].counter_top = LF_FSK2a_PWM_LO_FREQ_TOP_VALUE;
             (*k)++;
         }
     }
@@ -373,18 +392,16 @@ const nrf_pwm_sequence_t *ioprox_modulator(ioprox_codec_t *d, uint8_t *buf) {
     return &m_ioprox_pwm_seq;
 }
 
-const protocol ioprox = {
-    .tag_type = TAG_TYPE_IOPROX,
-    .data_size = IOPROX_DATA_SIZE,
-    .alloc = (codec_alloc)ioprox_codec_alloc,
-    .free = (codec_free)ioprox_codec_free,
-    .get_data = (codec_get_data)ioprox_get_data,
-    .modulator = (modulator)ioprox_modulator,
-    .decoder = {
-        .start = (decoder_start)ioprox_decoder_start,
-        .feed  = (decoder_feed)ioprox_decoder_feed,
-    }
-};
+const protocol ioprox = {.tag_type = TAG_TYPE_IOPROX,
+                         .data_size = IOPROX_DATA_SIZE,
+                         .alloc = (codec_alloc)ioprox_codec_alloc,
+                         .free = (codec_free)ioprox_codec_free,
+                         .get_data = (codec_get_data)ioprox_get_data,
+                         .modulator = (modulator)ioprox_modulator,
+                         .decoder = {
+                             .start = (decoder_start)ioprox_decoder_start,
+                             .feed = (decoder_feed)ioprox_decoder_feed,
+                         }};
 
 // Packs the raw card bitstream into T5577 blocks for writing.
 // Block 0: T5577 config word for ioProx (FSK2a, RF/64, max block 2)
@@ -394,14 +411,8 @@ uint8_t ioprox_t55xx_writer(uint8_t *buf, uint32_t *blks) {
     uint8_t *raw = &buf[4];
 
     blks[0] = T5577_IOPROX_CONFIG;
-    blks[1] = ((uint32_t)raw[0] << 24) |
-              ((uint32_t)raw[1] << 16) |
-              ((uint32_t)raw[2] <<  8) |
-              ((uint32_t)raw[3]);
-    blks[2] = ((uint32_t)raw[4] << 24) |
-              ((uint32_t)raw[5] << 16) |
-              ((uint32_t)raw[6] <<  8) |
-              ((uint32_t)raw[7]);
+    blks[1] = ((uint32_t)raw[0] << 24) | ((uint32_t)raw[1] << 16) | ((uint32_t)raw[2] << 8) | ((uint32_t)raw[3]);
+    blks[2] = ((uint32_t)raw[4] << 24) | ((uint32_t)raw[5] << 16) | ((uint32_t)raw[6] << 8) | ((uint32_t)raw[7]);
 
     return IOPROX_T55XX_BLOCK_COUNT;
 }

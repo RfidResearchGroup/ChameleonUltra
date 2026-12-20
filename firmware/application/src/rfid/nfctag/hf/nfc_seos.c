@@ -19,14 +19,14 @@
 
 // Only AES128/SHA256 are currently available. 3DES and SHA1 would have to be implemented in software.
 
-#define SEOS_ENCRYPTION_2K3DES      0x02
-#define SEOS_ENCRYPTION_3K3DES      0x03
-#define SEOS_ENCRYPTION_AES         0x09
+#define SEOS_ENCRYPTION_2K3DES 0x02
+#define SEOS_ENCRYPTION_3K3DES 0x03
+#define SEOS_ENCRYPTION_AES    0x09
 
-#define SEOS_HASHING_SHA1           0x06
-#define SEOS_HASHING_SHA256         0x07
+#define SEOS_HASHING_SHA1      0x06
+#define SEOS_HASHING_SHA256    0x07
 
-const uint8_t SEOS_AID[] = { 0xA0, 0x00, 0x00, 0x04, 0x40, 0x00, 0x01, 0x01, 0x00, 0x01 };
+const uint8_t SEOS_AID[] = {0xA0, 0x00, 0x00, 0x04, 0x40, 0x00, 0x01, 0x01, 0x00, 0x01};
 
 static uint8_t block_size(uint8_t algorithm) {
     if (algorithm == SEOS_ENCRYPTION_AES) {
@@ -53,18 +53,15 @@ static nrf_crypto_aes_context_t nrf_aes_ctx;
 static nrf_crypto_hash_context_t nrf_hash_ctx;
 
 static uint8_t cryptogram_iv[16] = {0x00};
-static bool generate_cryptogram(uint8_t *key, bool use_iv, uint8_t *input, size_t length, uint8_t *output, uint8_t algorithm) {
+static bool generate_cryptogram(uint8_t *key, bool use_iv, uint8_t *input, size_t length, uint8_t *output,
+                                uint8_t algorithm) {
     if (!use_iv) {
         memset(cryptogram_iv, 0x00, 16);
     }
 
     if (algorithm == SEOS_ENCRYPTION_AES) {
-        ret_code_t result = nrf_crypto_aes_crypt(
-            &nrf_aes_ctx, &g_nrf_crypto_aes_cbc_128_info, NRF_CRYPTO_ENCRYPT,
-            key, cryptogram_iv,
-            input, length,
-            output, &length
-        );
+        ret_code_t result = nrf_crypto_aes_crypt(&nrf_aes_ctx, &g_nrf_crypto_aes_cbc_128_info, NRF_CRYPTO_ENCRYPT, key,
+                                                 cryptogram_iv, input, length, output, &length);
 
         if (result != NRF_SUCCESS) {
             NRF_LOG_ERROR("Seos: Error decrypting cryptogram: %s", nrf_crypto_error_string_get(result));
@@ -82,12 +79,8 @@ static bool decrypt_cryptogram(uint8_t *key, uint8_t *input, size_t length, uint
     memset(cryptogram_iv, 0x00, 16);
 
     if (algorithm == SEOS_ENCRYPTION_AES) {
-        ret_code_t result = nrf_crypto_aes_crypt(
-            &nrf_aes_ctx, &g_nrf_crypto_aes_cbc_128_info, NRF_CRYPTO_DECRYPT,
-            key, cryptogram_iv,
-            input, length,
-            output, &length
-        );
+        ret_code_t result = nrf_crypto_aes_crypt(&nrf_aes_ctx, &g_nrf_crypto_aes_cbc_128_info, NRF_CRYPTO_DECRYPT, key,
+                                                 cryptogram_iv, input, length, output, &length);
 
         if (result != NRF_SUCCESS) {
             NRF_LOG_ERROR("Seos: Error decrypting cryptogram: %s", nrf_crypto_error_string_get(result));
@@ -106,12 +99,9 @@ static bool generate_cmac(uint8_t *key, uint8_t *input, size_t length, uint8_t *
 
     if (encryption_algorithm == SEOS_ENCRYPTION_AES) {
         size_t hash_size = NRF_CRYPTO_AES_BLOCK_SIZE;
-        ret_code_t result = nrf_crypto_aes_crypt(
-            &nrf_aes_ctx, &g_nrf_crypto_aes_cmac_128_info, NRF_CRYPTO_MAC_CALCULATE,
-            key, cryptogram_iv,
-            input, length,
-            output, &hash_size
-        );
+        ret_code_t result =
+            nrf_crypto_aes_crypt(&nrf_aes_ctx, &g_nrf_crypto_aes_cmac_128_info, NRF_CRYPTO_MAC_CALCULATE, key,
+                                 cryptogram_iv, input, length, output, &hash_size);
 
         if (result != NRF_SUCCESS) {
             NRF_LOG_ERROR("Seos: Error generating CMAC: %s", nrf_crypto_error_string_get(result));
@@ -128,8 +118,9 @@ static bool generate_cmac(uint8_t *key, uint8_t *input, size_t length, uint8_t *
     return true;
 }
 
-static void seos_kdf(bool forEncryption, uint8_t *masterKey, uint8_t keyslot, uint8_t *work_buffer,
-                     uint8_t *adfOid, size_t adfoid_len, uint8_t *diversifier, uint8_t diversifier_len, uint8_t *out, int encryption_algorithm, int hash_algorithm) {
+static void seos_kdf(bool forEncryption, uint8_t *masterKey, uint8_t keyslot, uint8_t *work_buffer, uint8_t *adfOid,
+                     size_t adfoid_len, uint8_t *diversifier, uint8_t diversifier_len, uint8_t *out,
+                     int encryption_algorithm, int hash_algorithm) {
 
     // Encryption key      = 04
     // KEK Encryption key  = 05
@@ -171,24 +162,25 @@ static nfc_tag_14a_coll_res_reference_t m_shadow_coll_res;
 static nfc_tag_14a_4_tcl_state_t m_tcl_session_state;
 
 // These values are determined at runtime
-static uint8_t RND_ICC[8] = { 0x00 };
-static uint8_t RND_IFD[8] = { 0x00 };
-static uint8_t KEY_ICC[16] = { 0x00 };
-static uint8_t KEY_IFD[16] = { 0x00 };
-static uint8_t diver_encr_key[16] = { 0x00 };
-static uint8_t diver_cmac_key[16] = { 0x00 };
+static uint8_t RND_ICC[8] = {0x00};
+static uint8_t RND_IFD[8] = {0x00};
+static uint8_t KEY_ICC[16] = {0x00};
+static uint8_t KEY_IFD[16] = {0x00};
+static uint8_t diver_encr_key[16] = {0x00};
+static uint8_t diver_cmac_key[16] = {0x00};
 
 /* ------------------------------------------------------------------ */
 /*  Anti-collision resource                                             */
 /* ------------------------------------------------------------------ */
 
 nfc_tag_14a_coll_res_reference_t *nfc_tag_seos_get_coll_res(void) {
-    if (m_tag_information == NULL) return NULL;
-    m_shadow_coll_res.sak  = m_tag_information->res_coll.sak;
+    if (m_tag_information == NULL)
+        return NULL;
+    m_shadow_coll_res.sak = m_tag_information->res_coll.sak;
     m_shadow_coll_res.atqa = m_tag_information->res_coll.atqa;
-    m_shadow_coll_res.uid  = m_tag_information->res_coll.uid;
+    m_shadow_coll_res.uid = m_tag_information->res_coll.uid;
     m_shadow_coll_res.size = &m_tag_information->res_coll.size;
-    m_shadow_coll_res.ats  = &m_tag_information->res_coll.ats;
+    m_shadow_coll_res.ats = &m_tag_information->res_coll.ats;
     return &m_shadow_coll_res;
 }
 
@@ -198,7 +190,8 @@ nfc_tag_14a_coll_res_reference_t *nfc_tag_seos_get_coll_res(void) {
 
 static void nfc_tag_seos_state_handler(uint8_t *data, uint16_t szBytes) {
     // Only continue if we have a full APDU ready
-    if (!nfc_tag_14a_4_base_handler(&m_tcl_session_state, data, szBytes)) return;
+    if (!nfc_tag_14a_4_base_handler(&m_tcl_session_state, data, szBytes))
+        return;
 
     uint8_t *receivedCmd = m_tcl_session_state.m_apdu_buf;
     m_tcl_session_state.m_resp_len = 0;
@@ -209,10 +202,11 @@ static void nfc_tag_seos_state_handler(uint8_t *data, uint16_t szBytes) {
     const uint8_t bs = block_size(m_tag_information->encr_alg);
     const uint8_t half_bs = bs >> 1;
 
-    NRF_LOG_DEBUG("Seos: INS %02X CLA %02X P1 %02X P2 %02X", receivedCmd[0], receivedCmd[1], receivedCmd[2], receivedCmd[3]);
+    NRF_LOG_DEBUG("Seos: INS %02X CLA %02X P1 %02X P2 %02X", receivedCmd[0], receivedCmd[1], receivedCmd[2],
+                  receivedCmd[3]);
 
     switch (receivedCmd[1]) { // APDU Class Byte
-        case 0xA4: {  // SELECT FILE
+        case 0xA4: {          // SELECT FILE
             // Select File AID uses the following format for GlobalPlatform
             //
             // | 00 | A4 | 04 | 00 | xx | AID | 00 |
@@ -222,7 +216,8 @@ static void nfc_tag_seos_state_handler(uint8_t *data, uint16_t szBytes) {
             uint8_t aid_len = receivedCmd[4];
             uint8_t *aid = &receivedCmd[5];
 
-            if ((aid_len == sizeof(SEOS_AID)) && (memcmp(SEOS_AID, aid, sizeof(SEOS_AID)) == 0)) { // Evaluate the AID sent by the Reader to the AID supplied
+            if ((aid_len == sizeof(SEOS_AID)) && (memcmp(SEOS_AID, aid, sizeof(SEOS_AID)) ==
+                                                  0)) { // Evaluate the AID sent by the Reader to the AID supplied
                 // Format as TLV and acknowledge
                 /*
                 6F 0C
@@ -231,10 +226,10 @@ static void nfc_tag_seos_state_handler(uint8_t *data, uint16_t szBytes) {
                 90 00
                 */
 
-                m_tcl_session_state.m_resp_buf[0] = 0x6F; // Tag
+                m_tcl_session_state.m_resp_buf[0] = 0x6F;        // Tag
                 m_tcl_session_state.m_resp_buf[1] = aid_len + 2; // Length
-                m_tcl_session_state.m_resp_buf[2] = 0x84; // Inner Tag
-                m_tcl_session_state.m_resp_buf[3] = aid_len; // Inner Length
+                m_tcl_session_state.m_resp_buf[2] = 0x84;        // Inner Tag
+                m_tcl_session_state.m_resp_buf[3] = aid_len;     // Inner Length
                 memcpy(m_tcl_session_state.m_resp_buf + 4, aid, aid_len);
                 m_tcl_session_state.m_resp_len = 4 + aid_len;
 
@@ -242,10 +237,9 @@ static void nfc_tag_seos_state_handler(uint8_t *data, uint16_t szBytes) {
                 apdu_status[0] = 0x90;
                 apdu_status[1] = 0x00;
             } // Any other SELECT FILE command will return with a Not Found
-        }
-        break;
+        } break;
 
-        case 0xA5: {  // SELECT OID
+        case 0xA5: { // SELECT OID
             // This is specific to Seos
             // Should be a TLV structure with the OID stored in tag 0x06
             uint8_t received_tlv_len = receivedCmd[4];
@@ -281,9 +275,10 @@ static void nfc_tag_seos_state_handler(uint8_t *data, uint16_t szBytes) {
             if (selected_oid) {
                 // Synthesized IV: half a block of random data followed by half of the CMAC of that data
                 memset(cryptogram_iv, 0, half_bs); // TODO: Maybe actually use random data?
-                if (!generate_cmac(m_tag_information->privmac, cryptogram_iv, half_bs, work_buffer_a, m_tag_information->encr_alg)) {
-                   NRF_LOG_ERROR("Seos: Select ADF failed: Failed to create IV CMAC.");
-                   break;
+                if (!generate_cmac(m_tag_information->privmac, cryptogram_iv, half_bs, work_buffer_a,
+                                   m_tag_information->encr_alg)) {
+                    NRF_LOG_ERROR("Seos: Select ADF failed: Failed to create IV CMAC.");
+                    break;
                 }
                 memcpy(cryptogram_iv + half_bs, work_buffer_a, half_bs);
 
@@ -316,13 +311,14 @@ static void nfc_tag_seos_state_handler(uint8_t *data, uint16_t szBytes) {
                 m_tcl_session_state.m_resp_buf[tlv_idx++] = m_tag_information->encr_alg;
                 m_tcl_session_state.m_resp_buf[tlv_idx++] = m_tag_information->hash_alg;
 
-                m_tcl_session_state.m_resp_buf[tlv_idx++] = 0x85; // Tag: cryptogram
+                m_tcl_session_state.m_resp_buf[tlv_idx++] = 0x85;           // Tag: cryptogram
                 m_tcl_session_state.m_resp_buf[tlv_idx++] = reply_len + bs; // Length
                 memcpy(m_tcl_session_state.m_resp_buf + tlv_idx, cryptogram_iv, bs);
                 tlv_idx += bs;
-                
+
                 // Generate cryptogram directly into response buffer
-                if (!generate_cryptogram(m_tag_information->privenc, true, reply, reply_len, m_tcl_session_state.m_resp_buf + tlv_idx, m_tag_information->encr_alg)) {
+                if (!generate_cryptogram(m_tag_information->privenc, true, reply, reply_len,
+                                         m_tcl_session_state.m_resp_buf + tlv_idx, m_tag_information->encr_alg)) {
                     NRF_LOG_ERROR("Select ADF failed: Failed to create reply cryptogram.");
                     break;
                 }
@@ -331,12 +327,13 @@ static void nfc_tag_seos_state_handler(uint8_t *data, uint16_t szBytes) {
                 // Always an 8-byte CMAC
                 const uint8_t cmac_size = 8;
                 uint8_t *cmac = work_buffer_a;
-                if (!generate_cmac(m_tag_information->privmac, m_tcl_session_state.m_resp_buf, tlv_idx, cmac, m_tag_information->encr_alg)) {
+                if (!generate_cmac(m_tag_information->privmac, m_tcl_session_state.m_resp_buf, tlv_idx, cmac,
+                                   m_tag_information->encr_alg)) {
                     NRF_LOG_ERROR("Seos: Select ADF failed: Failed to create reply CMAC.");
                     break;
                 }
 
-                m_tcl_session_state.m_resp_buf[tlv_idx++] = 0x8E; // Tag: CMAC
+                m_tcl_session_state.m_resp_buf[tlv_idx++] = 0x8E;      // Tag: CMAC
                 m_tcl_session_state.m_resp_buf[tlv_idx++] = cmac_size; // Length
                 memcpy(m_tcl_session_state.m_resp_buf + tlv_idx, cmac, cmac_size);
                 tlv_idx += cmac_size;
@@ -347,10 +344,9 @@ static void nfc_tag_seos_state_handler(uint8_t *data, uint16_t szBytes) {
                 apdu_status[0] = 0x90;
                 apdu_status[1] = 0x00;
             } // No error message here because readers may request multiple OIDs before reaching ours
-        }
-        break;
+        } break;
 
-        case 0x87: {  // MUTUAL AUTH
+        case 0x87: { // MUTUAL AUTH
             // This is specific to Seos
             // Should be a TLV structure with the OID stored in tag 0x16
             uint8_t *received_tlv = &receivedCmd[5];
@@ -366,10 +362,10 @@ static void nfc_tag_seos_state_handler(uint8_t *data, uint16_t szBytes) {
                 // Request for RND.ICC
                 uint8_t tlv_idx = 0;
 
-                m_tcl_session_state.m_resp_buf[tlv_idx++] = 0x7C; // Tag: mutual auth
+                m_tcl_session_state.m_resp_buf[tlv_idx++] = 0x7C;                // Tag: mutual auth
                 m_tcl_session_state.m_resp_buf[tlv_idx++] = sizeof(RND_ICC) + 2; // Length
-                m_tcl_session_state.m_resp_buf[tlv_idx++] = 0x81; // Tag: request for RND.ICC
-                m_tcl_session_state.m_resp_buf[tlv_idx++] = sizeof(RND_ICC); // Length
+                m_tcl_session_state.m_resp_buf[tlv_idx++] = 0x81;                // Tag: request for RND.ICC
+                m_tcl_session_state.m_resp_buf[tlv_idx++] = sizeof(RND_ICC);     // Length
                 memcpy(m_tcl_session_state.m_resp_buf + tlv_idx, RND_ICC, sizeof(RND_ICC));
                 tlv_idx += sizeof(RND_ICC);
 
@@ -395,8 +391,12 @@ static void nfc_tag_seos_state_handler(uint8_t *data, uint16_t szBytes) {
 
                 uint8_t keyslot = receivedCmd[3]; // APDU P2 byte
 
-                seos_kdf(true, m_tag_information->authkey, keyslot, work_buffer_a, m_tag_information->oid, m_tag_information->oid_len, m_tag_information->diversifier, m_tag_information->diversifier_len, diver_encr_key, m_tag_information->encr_alg, m_tag_information->hash_alg);
-                seos_kdf(false, m_tag_information->authkey, keyslot, work_buffer_a, m_tag_information->oid, m_tag_information->oid_len, m_tag_information->diversifier, m_tag_information->diversifier_len, diver_cmac_key, m_tag_information->encr_alg, m_tag_information->hash_alg);
+                seos_kdf(true, m_tag_information->authkey, keyslot, work_buffer_a, m_tag_information->oid,
+                         m_tag_information->oid_len, m_tag_information->diversifier, m_tag_information->diversifier_len,
+                         diver_encr_key, m_tag_information->encr_alg, m_tag_information->hash_alg);
+                seos_kdf(false, m_tag_information->authkey, keyslot, work_buffer_a, m_tag_information->oid,
+                         m_tag_information->oid_len, m_tag_information->diversifier, m_tag_information->diversifier_len,
+                         diver_cmac_key, m_tag_information->encr_alg, m_tag_information->hash_alg);
 
                 // Verify CMAC (last 8 bytes)
                 uint8_t request_len = received_tlv_len - 8;
@@ -413,7 +413,8 @@ static void nfc_tag_seos_state_handler(uint8_t *data, uint16_t szBytes) {
                 memset(work_buffer_a, 0xDD, WORK_BUFFER_SIZE);
 
                 uint8_t *request = work_buffer_a;
-                if (!decrypt_cryptogram(diver_encr_key, received_tlv, request_len, request, m_tag_information->encr_alg)) {
+                if (!decrypt_cryptogram(diver_encr_key, received_tlv, request_len, request,
+                                        m_tag_information->encr_alg)) {
                     NRF_LOG_ERROR("Seos: Mutual auth failed: Failed to decrypt cryptogram.");
                     break;
                 }
@@ -436,18 +437,20 @@ static void nfc_tag_seos_state_handler(uint8_t *data, uint16_t szBytes) {
                 // Generate cryptogram + 8-byte CMAC
                 const uint8_t reply_len = reply_plain_len + 8;
                 uint8_t *reply = work_buffer_b;
-                generate_cryptogram(diver_encr_key, false, reply_plain, reply_plain_len, reply, m_tag_information->encr_alg);
-                if (!generate_cmac(diver_cmac_key, reply, reply_plain_len, reply + reply_plain_len, m_tag_information->encr_alg)) {
+                generate_cryptogram(diver_encr_key, false, reply_plain, reply_plain_len, reply,
+                                    m_tag_information->encr_alg);
+                if (!generate_cmac(diver_cmac_key, reply, reply_plain_len, reply + reply_plain_len,
+                                   m_tag_information->encr_alg)) {
                     NRF_LOG_ERROR("Seos: Mutual auth failed: Failed to create reply CMAC.");
                     break;
                 }
 
                 uint8_t tlv_idx = 0;
 
-                m_tcl_session_state.m_resp_buf[tlv_idx++] = 0x7C; // Tag: mutual auth
+                m_tcl_session_state.m_resp_buf[tlv_idx++] = 0x7C;          // Tag: mutual auth
                 m_tcl_session_state.m_resp_buf[tlv_idx++] = reply_len + 2; // Length
-                m_tcl_session_state.m_resp_buf[tlv_idx++] = 0x82; // Tag: request for challenge
-                m_tcl_session_state.m_resp_buf[tlv_idx++] = reply_len; // Length
+                m_tcl_session_state.m_resp_buf[tlv_idx++] = 0x82;          // Tag: request for challenge
+                m_tcl_session_state.m_resp_buf[tlv_idx++] = reply_len;     // Length
                 memcpy(m_tcl_session_state.m_resp_buf + tlv_idx, reply, reply_len);
                 tlv_idx += reply_len;
 
@@ -483,10 +486,8 @@ static void nfc_tag_seos_state_handler(uint8_t *data, uint16_t szBytes) {
                 uint8_t *hash_output = work_buffer_b;
                 if (m_tag_information->hash_alg == SEOS_HASHING_SHA256) {
                     size_t hash_size = 32;
-                    ret_code_t result = nrf_crypto_hash_calculate(&nrf_hash_ctx,
-                        &g_nrf_crypto_hash_sha256_info,
-                        hash_input, hash_idx, hash_output, &hash_size
-                    );
+                    ret_code_t result = nrf_crypto_hash_calculate(&nrf_hash_ctx, &g_nrf_crypto_hash_sha256_info,
+                                                                  hash_input, hash_idx, hash_output, &hash_size);
 
                     if (result != NRF_SUCCESS) {
                         NRF_LOG_ERROR("Seos: Error generating SHA256 hash: %s", nrf_crypto_error_string_get(result));
@@ -505,8 +506,7 @@ static void nfc_tag_seos_state_handler(uint8_t *data, uint16_t szBytes) {
             } else {
                 NRF_LOG_ERROR("Seos: Mutual auth failed: Incorrect tag %02X found.", received_tlv[0]);
             }
-        }
-        break;
+        } break;
 
         case 0xDA:   // PUT DATA
         case 0xCB: { // GET DATA
@@ -630,11 +630,13 @@ static void nfc_tag_seos_state_handler(uint8_t *data, uint16_t szBytes) {
                 } else {
                     //5c 02 ff 00
                     if (request[0] != 0x5C) {
-                        NRF_LOG_ERROR("Seos: Get Data failed: Invalid request TLV. Expected tag 5C, but got %02X.", request[0]);
+                        NRF_LOG_ERROR("Seos: Get Data failed: Invalid request TLV. Expected tag 5C, but got %02X.",
+                                      request[0]);
                         break;
                     }
 
-                    if (request[1] != m_tag_information->data_tag_len || memcmp(request + 2, m_tag_information->data_tag, m_tag_information->data_tag_len) != 0) {
+                    if (request[1] != m_tag_information->data_tag_len ||
+                        memcmp(request + 2, m_tag_information->data_tag, m_tag_information->data_tag_len) != 0) {
                         NRF_LOG_ERROR("Seos: Get Data failed: Requested invalid data tag.");
                         break;
                     }
@@ -651,7 +653,7 @@ static void nfc_tag_seos_state_handler(uint8_t *data, uint16_t szBytes) {
                     uint8_t reply_idx = 0;
                     memcpy(reply + reply_idx, m_tag_information->data_tag, m_tag_information->data_tag_len); // Tag
                     reply_idx += m_tag_information->data_tag_len;
-                    reply[reply_idx++] = m_tag_information->data_len; // Length
+                    reply[reply_idx++] = m_tag_information->data_len;                                // Length
                     memcpy(reply + reply_idx, m_tag_information->data, m_tag_information->data_len); // Value
                     reply_idx += m_tag_information->data_len;
 
@@ -662,7 +664,8 @@ static void nfc_tag_seos_state_handler(uint8_t *data, uint16_t szBytes) {
                     }
 
                     uint8_t *reply_cryptogram = work_buffer_b;
-                    if (!generate_cryptogram(diver_encr_key, false, reply, reply_len, reply_cryptogram, m_tag_information->encr_alg)) {
+                    if (!generate_cryptogram(diver_encr_key, false, reply, reply_len, reply_cryptogram,
+                                             m_tag_information->encr_alg)) {
                         NRF_LOG_ERROR("Seos: Get Data failed: Failed to create reply cryptogram.");
                         break;
                     }
@@ -674,7 +677,7 @@ static void nfc_tag_seos_state_handler(uint8_t *data, uint16_t szBytes) {
                     }
 
                     // Only include a cryptogram for GET DATA
-                    m_tcl_session_state.m_resp_buf[tlv_idx++] = 0x85; // Tag: cryptogram
+                    m_tcl_session_state.m_resp_buf[tlv_idx++] = 0x85;      // Tag: cryptogram
                     m_tcl_session_state.m_resp_buf[tlv_idx++] = reply_len; // Length
                     memcpy(m_tcl_session_state.m_resp_buf + tlv_idx, reply_cryptogram, reply_len);
                     tlv_idx += reply_len;
@@ -690,7 +693,8 @@ static void nfc_tag_seos_state_handler(uint8_t *data, uint16_t szBytes) {
                 //  the same counter from above, but increment it again
                 for (int8_t i = bs - 1; i >= 0; i--) {
                     rndCounter[i]++;
-                    if (rndCounter[i] != 0x00) break;
+                    if (rndCounter[i] != 0x00)
+                        break;
                 }
 
                 mac_input_idx = 0;
@@ -722,7 +726,7 @@ static void nfc_tag_seos_state_handler(uint8_t *data, uint16_t szBytes) {
                     break;
                 }
 
-                m_tcl_session_state.m_resp_buf[tlv_idx++] = 0x8E; // Tag: CMAC
+                m_tcl_session_state.m_resp_buf[tlv_idx++] = 0x8E;      // Tag: CMAC
                 m_tcl_session_state.m_resp_buf[tlv_idx++] = cmac_size; // Length
                 memcpy(m_tcl_session_state.m_resp_buf + tlv_idx, cmac, cmac_size);
                 tlv_idx += cmac_size;
@@ -735,11 +739,11 @@ static void nfc_tag_seos_state_handler(uint8_t *data, uint16_t szBytes) {
             } else {
                 NRF_LOG_ERROR("Seos: Get Data failed: No cryptogram or CMAC found in request.");
             }
-        }
-        break;
+        } break;
     }
 
-    NRF_LOG_DEBUG("Seos: Responding with %d bytes, SW=%02X%02X.", m_tcl_session_state.m_resp_len, apdu_status[0], apdu_status[1]);
+    NRF_LOG_DEBUG("Seos: Responding with %d bytes, SW=%02X%02X.", m_tcl_session_state.m_resp_len, apdu_status[0],
+                  apdu_status[1]);
     NRF_LOG_HEXDUMP_DEBUG(m_tcl_session_state.m_resp_buf, m_tcl_session_state.m_resp_len);
 
     // Add APDU status code to end of response
@@ -770,20 +774,18 @@ void nfc_tag_seos_reset_handler(void) {
 int nfc_tag_seos_data_loadcb(tag_specific_type_t type, tag_data_buffer_t *buffer) {
     int info_size = sizeof(nfc_tag_seos_information_t);
     if (buffer->length < info_size) {
-        NRF_LOG_ERROR("SEOS loadcb: buffer too small (%d < %d)",
-                      buffer->length, info_size);
+        NRF_LOG_ERROR("SEOS loadcb: buffer too small (%d < %d)", buffer->length, info_size);
         return info_size;
     }
     m_tag_information = (nfc_tag_seos_information_t *)buffer->buffer;
 
     nfc_tag_14a_handler_t handler = {
         .get_coll_res = nfc_tag_seos_get_coll_res,
-        .cb_state     = nfc_tag_seos_state_handler,
-        .cb_reset     = nfc_tag_seos_reset_handler,
+        .cb_state = nfc_tag_seos_state_handler,
+        .cb_reset = nfc_tag_seos_reset_handler,
     };
     nfc_tag_14a_set_handler(&handler);
-    NRF_LOG_INFO("SEOS loadcb OK: SAK=%02x uid_sz=%d",
-                 m_tag_information->res_coll.sak[0],
+    NRF_LOG_INFO("SEOS loadcb OK: SAK=%02x uid_sz=%d", m_tag_information->res_coll.sak[0],
                  m_tag_information->res_coll.size);
     return info_size;
 }
@@ -793,7 +795,8 @@ int nfc_tag_seos_data_savecb(tag_specific_type_t type, tag_data_buffer_t *buffer
 }
 
 bool nfc_tag_seos_data_factory(uint8_t slot, tag_specific_type_t tag_type) {
-    if (tag_type != TAG_TYPE_SEOS) return false;
+    if (tag_type != TAG_TYPE_SEOS)
+        return false;
 
     /* Build factory defaults on stack and write directly to FDS
      * (same pattern as nfc_tag_mf1_data_factory). */
@@ -801,18 +804,16 @@ bool nfc_tag_seos_data_factory(uint8_t slot, tag_specific_type_t tag_type) {
     memset(&info, 0, sizeof(info));
 
     /* Placeholder 4-byte NXP-style UID */
-    info.res_coll.size    = NFC_TAG_14A_UID_SINGLE_SIZE;
+    info.res_coll.size = NFC_TAG_14A_UID_SINGLE_SIZE;
     info.res_coll.atqa[0] = 0x01;
     info.res_coll.atqa[1] = 0x00;
-    info.res_coll.sak[0]  = 0x20;   /* ISO14443-4 */
-    info.res_coll.uid[0]  = 0x08;
-    info.res_coll.uid[1]  = 0x01;
-    info.res_coll.uid[2]  = 0x02;
-    info.res_coll.uid[3]  = 0x03;
+    info.res_coll.sak[0] = 0x20; /* ISO14443-4 */
+    info.res_coll.uid[0] = 0x08;
+    info.res_coll.uid[1] = 0x01;
+    info.res_coll.uid[2] = 0x02;
+    info.res_coll.uid[3] = 0x03;
 
-    static const uint8_t default_ats[] = {
-        0x05, 0x78, 0x77, 0x80, 0x02
-    };
+    static const uint8_t default_ats[] = {0x05, 0x78, 0x77, 0x80, 0x02};
     info.res_coll.ats.length = sizeof(default_ats);
     memcpy(info.res_coll.ats.data, default_ats, sizeof(default_ats));
 

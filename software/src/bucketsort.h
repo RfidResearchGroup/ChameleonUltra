@@ -19,8 +19,7 @@ typedef struct bucket_info {
     uint32_t numbuckets;
 } bucket_info_t;
 
-void bucket_sort_intersect(uint32_t *const estart, uint32_t *const estop,
-                           uint32_t *const ostart, uint32_t *const ostop,
+void bucket_sort_intersect(uint32_t *const estart, uint32_t *const estop, uint32_t *const ostart, uint32_t *const ostop,
                            bucket_info_t *bucket_info, bucket_array_t bucket);
 
 #endif

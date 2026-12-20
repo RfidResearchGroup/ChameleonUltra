@@ -6,14 +6,12 @@
 #include "nrf_log_ctrl.h"
 #include "nrf_log_default_backends.h"
 
-
-APP_TIMER_DEF(m_app_sleep_timer);       //The timer for equipment sleep
+APP_TIMER_DEF(m_app_sleep_timer); //The timer for equipment sleep
 static volatile bool m_system_off_enter = false;
 
-extern bool g_is_ble_connected; //Link to log in BLE
-extern bool g_is_tag_emulating; //The status of the logo emulation card
+extern bool g_is_ble_connected;     //Link to log in BLE
+extern bool g_is_tag_emulating;     //The status of the logo emulation card
 extern volatile bool m_is_field_on; //NFC field generator state from app_main.c
-
 
 /** @brief Equipment sleep timer event
  * @param none

@@ -11,7 +11,6 @@
 #include "nrf_log_default_backends.h"
 NRF_LOG_MODULE_REGISTER();
 
-
 static settings_data_t config;
 static uint16_t m_config_crc;
 static bool m_ble_pairing_enable_first_load_value;
@@ -116,7 +115,8 @@ void settings_migrate(void) {
             settings_update_version_for_config();
             break;
         default:
-            NRF_LOG_ERROR("Unsupported configuration migration attempted! (%d -> %d)", config.version, SETTINGS_CURRENT_VERSION);
+            NRF_LOG_ERROR("Unsupported configuration migration attempted! (%d -> %d)", config.version,
+                          SETTINGS_CURRENT_VERSION);
             break;
     }
 }
@@ -133,11 +133,14 @@ void settings_load_config(void) {
         settings_init_config();
     }
     if (config.version > SETTINGS_CURRENT_VERSION) {
-        NRF_LOG_WARNING("Config version %d is greater than current firmware supports (%d). Default config will be loaded.", config.version, SETTINGS_CURRENT_VERSION);
+        NRF_LOG_WARNING(
+            "Config version %d is greater than current firmware supports (%d). Default config will be loaded.",
+            config.version, SETTINGS_CURRENT_VERSION);
         settings_init_config();
     }
     if (config.version < SETTINGS_CURRENT_VERSION) {
-        NRF_LOG_INFO("Config version (%d) is not latest, performing migration to %d", config.version, SETTINGS_CURRENT_VERSION);
+        NRF_LOG_INFO("Config version (%d) is not latest, performing migration to %d", config.version,
+                     SETTINGS_CURRENT_VERSION);
         settings_migrate();
     }
     if (config_did_change()) {
@@ -150,7 +153,7 @@ void settings_load_config(void) {
 
 uint8_t settings_save_config(void) {
     // We are saving the configuration, we need to calculate the crc code of the current configuration to judge whether the following data is updated
-    if (config_did_change()) {    // Before saving, make sure that the configuration has changed
+    if (config_did_change()) { // Before saving, make sure that the configuration has changed
         NRF_LOG_INFO("Save config start.");
         bool ret = fds_write_sync(FDS_SETTINGS_FILE_ID, FDS_SETTINGS_RECORD_KEY, sizeof(config), (uint8_t *)&config);
         if (ret) {

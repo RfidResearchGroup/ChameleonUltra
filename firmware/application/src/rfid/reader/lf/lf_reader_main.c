@@ -150,11 +150,12 @@ static void try_reset_t55xx_passwd(uint32_t new_passwd, uint8_t *old_passwds, ui
 /**
  * Write card data to t55xx
  */
-static uint8_t write_t55xx(uint32_t *blks, uint8_t blk_count, uint8_t *new_passwd, uint8_t *old_passwds, uint8_t old_passwd_count) {
+static uint8_t write_t55xx(uint32_t *blks, uint8_t blk_count, uint8_t *new_passwd, uint8_t *old_passwds,
+                           uint8_t old_passwd_count) {
     uint32_t passwd = bytes_to_num(new_passwd, 4);
 
     start_lf_125khz_radio();
-    bsp_delay_ms(1);  // Delays for a while after starting the field
+    bsp_delay_ms(1); // Delays for a while after starting the field
 
     try_reset_t55xx_passwd(passwd, old_passwds, old_passwd_count);
     t55xx_write_data(passwd, blks, blk_count);
@@ -177,7 +178,8 @@ uint8_t write_em410x_to_t55xx(uint8_t *uid, uint8_t *new_passwd, uint8_t *old_pa
     return write_t55xx(blks, blk_count, new_passwd, old_passwds, old_passwd_count);
 }
 
-uint8_t write_em410x_electra_to_t55xx(uint8_t *uid, uint8_t *new_passwd, uint8_t *old_passwds, uint8_t old_passwd_count) {
+uint8_t write_em410x_electra_to_t55xx(uint8_t *uid, uint8_t *new_passwd, uint8_t *old_passwds,
+                                      uint8_t old_passwd_count) {
     uint32_t blks[7] = {0x00};
     uint8_t blk_count = em410x_electra_t55xx_writer(uid, blks);
     if (blk_count == 0) {
@@ -189,7 +191,8 @@ uint8_t write_em410x_electra_to_t55xx(uint8_t *uid, uint8_t *new_passwd, uint8_t
 /**
  * Write hidprox card data to t55xx
  */
-uint8_t write_hidprox_to_t55xx(uint8_t format, uint32_t fc, uint64_t cn, uint32_t il, uint32_t oem, uint8_t *new_passwd, uint8_t *old_passwds, uint8_t old_passwd_count) {
+uint8_t write_hidprox_to_t55xx(uint8_t format, uint32_t fc, uint64_t cn, uint32_t il, uint32_t oem, uint8_t *new_passwd,
+                               uint8_t *old_passwds, uint8_t old_passwd_count) {
     wiegand_card_t card = {
         .format = format,
         .card_number = cn,
@@ -236,7 +239,8 @@ uint8_t write_viking_to_t55xx(uint8_t *uid, uint8_t *new_passwd, uint8_t *old_pa
 uint8_t write_pac_to_t55xx(uint8_t *data, uint8_t *new_passwd, uint8_t *old_passwds, uint8_t old_passwd_count) {
     uint32_t blks[7] = {0x00};
     uint8_t blk_count = pac_t55xx_writer(data, blks);
-    if (blk_count == 0) return STATUS_PAR_ERR;
+    if (blk_count == 0)
+        return STATUS_PAR_ERR;
     return write_t55xx(blks, blk_count, new_passwd, old_passwds, old_passwd_count);
 }
 
@@ -258,7 +262,8 @@ uint8_t write_jablotron_to_t55xx(uint8_t *uid, uint8_t *new_passwd, uint8_t *old
 uint8_t write_idteck_to_t55xx(uint8_t *data, uint8_t *new_passwd, uint8_t *old_passwds, uint8_t old_passwd_count) {
     uint32_t blks[7] = {0x00};
     uint8_t blk_count = idteck_t55xx_writer(data, blks);
-    if (blk_count == 0) return STATUS_PAR_ERR;
+    if (blk_count == 0)
+        return STATUS_PAR_ERR;
     return write_t55xx(blks, blk_count, new_passwd, old_passwds, old_passwd_count);
 }
 
@@ -272,14 +277,17 @@ uint8_t write_idteck_to_t55xx(uint8_t *data, uint8_t *new_passwd, uint8_t *old_p
 uint8_t write_paradox_to_t55xx(uint8_t *data, uint8_t *new_passwd, uint8_t *old_passwds, uint8_t old_passwd_count) {
     uint32_t blks[PARADOX_T55XX_BLOCK_COUNT] = {0x00};
     uint8_t blk_count = paradox_t55xx_writer(data, blks);
-    if (blk_count == 0) return STATUS_PAR_ERR;
+    if (blk_count == 0)
+        return STATUS_PAR_ERR;
     return write_t55xx(blks, blk_count, new_passwd, old_passwds, old_passwd_count);
 }
 
 /**
  * Set the LF card scanning timeout value (in milliseconds).
  */
-void set_scan_tag_timeout(uint32_t ms) { g_timeout_readem_ms = ms; }
+void set_scan_tag_timeout(uint32_t ms) {
+    g_timeout_readem_ms = ms;
+}
 
 #if defined(PROJECT_CHAMELEON_ULTRA)
 /**
@@ -303,7 +311,7 @@ uint8_t lf_t55xx_write_block(uint8_t block, uint32_t word, uint32_t passwd, bool
     uint32_t *pwd_ptr = use_passwd ? &passwd : NULL;
 
     start_lf_125khz_radio();
-    bsp_delay_ms(1);  // Delay for a while after starting the field
+    bsp_delay_ms(1); // Delay for a while after starting the field
 
     t55xx_send_cmd(opcode, pwd_ptr, 0, &word, block);
     t55xx_send_cmd(T5577_OPCODE_RESET, NULL, 0, NULL, 0);

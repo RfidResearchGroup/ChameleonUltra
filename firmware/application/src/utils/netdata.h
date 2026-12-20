@@ -5,7 +5,7 @@
 #include <stdbool.h>
 #include "utils.h"
 
-#define NETDATA_MAX_DATA_LENGTH   4096
+#define NETDATA_MAX_DATA_LENGTH 4096
 
 /*
  * *********************************************************************************************************************************

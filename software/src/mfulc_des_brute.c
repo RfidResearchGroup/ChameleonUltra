@@ -11,35 +11,31 @@
 #include <openssl/des.h>
 
 #ifdef _MSC_VER
-# define bswap64 _byteswap_uint64
+#define bswap64 _byteswap_uint64
 #else
-# define bswap64 __builtin_bswap64
+#define bswap64 __builtin_bswap64
 #endif
 
-#define BLOCK_SIZE 8   // DES (and 3DES) block size in bytes
-#define KEY_SIZE   16  // Full 2TDEA key size (K1 || K2)
+#define BLOCK_SIZE              8  // DES (and 3DES) block size in bytes
+#define KEY_SIZE                16 // Full 2TDEA key size (K1 || K2)
 #define BENCHMARK_FULL_KEYSPACE 0
 
 // Global flag to signal that a key has been found.
 volatile int key_found = 0;
 
-typedef enum {
-    LFSR_UNDEF = 0,
-    LFSR_ULCG = 1,
-    LFSR_USCUIDUL = 2
-} lfsr_t;
+typedef enum { LFSR_UNDEF = 0, LFSR_ULCG = 1, LFSR_USCUIDUL = 2 } lfsr_t;
 
 typedef struct {
-    uint32_t start;               // starting candidate (inclusive)
-    uint32_t end;                 // ending candidate (exclusive)
-    int key_mode;                 // 0 to 3 (i.e. brute force segment 1-4 as 0-indexed)
+    uint32_t start; // starting candidate (inclusive)
+    uint32_t end;   // ending candidate (exclusive)
+    int key_mode;   // 0 to 3 (i.e. brute force segment 1-4 as 0-indexed)
     unsigned char init_ciphertext[BLOCK_SIZE];
-    unsigned char prev_ciphertext[BLOCK_SIZE];  // "IV" of ciphertext for CBC mode in reader mode
+    unsigned char prev_ciphertext[BLOCK_SIZE]; // "IV" of ciphertext for CBC mode in reader mode
     unsigned char ciphertext[BLOCK_SIZE];
-    unsigned char base_key[KEY_SIZE];  // the 3DES base key provided by the user
+    unsigned char base_key[KEY_SIZE]; // the 3DES base key provided by the user
     int thread_id;
     lfsr_t lfsr_type;
-    bool is_reader_mode;          // true for -r mode, false for -c mode
+    bool is_reader_mode; // true for -r mode, false for -c mode
 } thread_args_t;
 
 // Converts a hex string to bytes. The hex string must be exactly 2*len hex digits long.
@@ -50,7 +46,7 @@ static int hex_to_bytes(const char *hex, unsigned char *buf, size_t len) {
         unsigned int byte;
         if (sscanf(hex + 2 * i, "%2x", &byte) != 1)
             return 0;
-        buf[i] = (unsigned char) byte;
+        buf[i] = (unsigned char)byte;
     }
     return 1;
 }
@@ -66,26 +62,34 @@ static bool valid_lfsr_ulcg(uint64_t x64) {
     x64 = bswap64(x64);
     uint16_t x16 = x64 >> 48;
     x16 = x16 << 15 | ((x16 >> 1) ^ ((x16 >> 3 ^ x16 >> 4 ^ x16 >> 6) & 1));
-    if (x16 != ((x64 >> 32) & 0xFFFF)) return false;
+    if (x16 != ((x64 >> 32) & 0xFFFF))
+        return false;
     x16 = x16 << 15 | ((x16 >> 1) ^ ((x16 >> 3 ^ x16 >> 4 ^ x16 >> 6) & 1));
-    if (x16 != ((x64 >> 16) & 0xFFFF)) return false;
+    if (x16 != ((x64 >> 16) & 0xFFFF))
+        return false;
     x16 = x16 << 15 | ((x16 >> 1) ^ ((x16 >> 3 ^ x16 >> 4 ^ x16 >> 6) & 1));
-    if (x16 != (x64 & 0xFFFF)) return false;
+    if (x16 != (x64 & 0xFFFF))
+        return false;
     return true;
 }
 
 static bool valid_lfsr_uscuidul(uint64_t x64) {
     x64 = bswap64(x64);
     uint16_t x16 = x64 & 0xFFFF;
-    for (int i = 0; i < 16; i++) x16 = x16 >> 1 | (x16 ^ x16 >> 2 ^ x16 >> 3 ^ x16 >> 5) << 15;
-    if (x16 != ((x64 >> 16) & 0xFFFF)) return false;
-    for (int i = 0; i < 16; i++) x16 = x16 >> 1 | (x16 ^ x16 >> 2 ^ x16 >> 3 ^ x16 >> 5) << 15;
-    if (x16 != ((x64 >> 32) & 0xFFFF)) return false;
-    for (int i = 0; i < 16; i++) x16 = x16 >> 1 | (x16 ^ x16 >> 2 ^ x16 >> 3 ^ x16 >> 5) << 15;
-    if (x16 != ((x64 >> 48) & 0xFFFF)) return false;
+    for (int i = 0; i < 16; i++)
+        x16 = x16 >> 1 | (x16 ^ x16 >> 2 ^ x16 >> 3 ^ x16 >> 5) << 15;
+    if (x16 != ((x64 >> 16) & 0xFFFF))
+        return false;
+    for (int i = 0; i < 16; i++)
+        x16 = x16 >> 1 | (x16 ^ x16 >> 2 ^ x16 >> 3 ^ x16 >> 5) << 15;
+    if (x16 != ((x64 >> 32) & 0xFFFF))
+        return false;
+    for (int i = 0; i < 16; i++)
+        x16 = x16 >> 1 | (x16 ^ x16 >> 2 ^ x16 >> 3 ^ x16 >> 5) << 15;
+    if (x16 != ((x64 >> 48) & 0xFFFF))
+        return false;
     return true;
 }
-
 
 static bool valid_lfsr(uint64_t x64, lfsr_t lfsr_type) {
     switch (lfsr_type) {
@@ -115,10 +119,10 @@ static lfsr_t detect_lfsr_type(unsigned char *init_ciphertext) {
 
 // Worker thread function using low-level DES functions.
 static void *worker(void *arg) {
-    thread_args_t *targs = (thread_args_t *) arg;
+    thread_args_t *targs = (thread_args_t *)arg;
     uint32_t start = targs->start;
-    uint32_t end   = targs->end;
-    int key_mode   = targs->key_mode;
+    uint32_t end = targs->end;
+    int key_mode = targs->key_mode;
 
     // Determine which half is being brute forced.
     // For key_mode 0 or 1 the candidate is in K1; for key_mode 2 or 3 the candidate is in K2.
@@ -153,7 +157,7 @@ static void *worker(void *arg) {
     // Loop over the candidate key indices in this thread's range.
     for (uint32_t idx = start; idx < end; idx++) {
         if (key_found && !BENCHMARK_FULL_KEYSPACE)
-            break;  // Some other thread already found the key.
+            break; // Some other thread already found the key.
         // Convert the candidate index (28 bits) into 4 bytes.
         // Each candidate byte is constructed from a 7-bit chunk shifted left by 1 so that the LSB is zero.
         uint8_t b0 = ((idx) & 0x7F) << 1;
@@ -163,7 +167,7 @@ static void *worker(void *arg) {
         // Build the candidate half key by starting with the fixed base half and substituting candidate bytes.
         DES_cblock candidate_half;
         memcpy(candidate_half, base_half, 8);
-        candidate_half[var_offset    ] = b0;
+        candidate_half[var_offset] = b0;
         candidate_half[var_offset + 1] = b1;
         candidate_half[var_offset + 2] = b2;
         candidate_half[var_offset + 3] = b3;
@@ -176,11 +180,11 @@ static void *worker(void *arg) {
         // If candidate is in K1: decryption = DES_ecb3_encrypt(cipher, out, candidate, fixed, candidate, DES_DECRYPT)
         // If candidate is in K2: decryption = DES_ecb3_encrypt(cipher, out, fixed, candidate, fixed, DES_DECRYPT)
         if (candidate_in_K1) {
-            DES_ecb3_encrypt((DES_cblock *)targs->ciphertext, (DES_cblock *)&out,
-                             &candidate_schedule, &fixed_schedule, &candidate_schedule, DES_DECRYPT);
+            DES_ecb3_encrypt((DES_cblock *)targs->ciphertext, (DES_cblock *)&out, &candidate_schedule, &fixed_schedule,
+                             &candidate_schedule, DES_DECRYPT);
         } else {
-            DES_ecb3_encrypt((DES_cblock *)targs->ciphertext, (DES_cblock *)&out,
-                             &fixed_schedule, &candidate_schedule, &fixed_schedule, DES_DECRYPT);
+            DES_ecb3_encrypt((DES_cblock *)targs->ciphertext, (DES_cblock *)&out, &fixed_schedule, &candidate_schedule,
+                             &fixed_schedule, DES_DECRYPT);
         }
 
         bool match = false;
@@ -188,11 +192,11 @@ static void *worker(void *arg) {
             // In reader mode, also decrypt init_ciphertext and check for rotation relationship
             // Apply XOR block to the second decrypted block (for CBC mode)
             if (candidate_in_K1) {
-                DES_ecb3_encrypt((DES_cblock *)targs->init_ciphertext, (DES_cblock *)&init_out,
-                                 &candidate_schedule, &fixed_schedule, &candidate_schedule, DES_DECRYPT);
+                DES_ecb3_encrypt((DES_cblock *)targs->init_ciphertext, (DES_cblock *)&init_out, &candidate_schedule,
+                                 &fixed_schedule, &candidate_schedule, DES_DECRYPT);
             } else {
-                DES_ecb3_encrypt((DES_cblock *)targs->init_ciphertext, (DES_cblock *)&init_out,
-                                 &fixed_schedule, &candidate_schedule, &fixed_schedule, DES_DECRYPT);
+                DES_ecb3_encrypt((DES_cblock *)targs->init_ciphertext, (DES_cblock *)&init_out, &fixed_schedule,
+                                 &candidate_schedule, &fixed_schedule, DES_DECRYPT);
             }
             // Apply XOR block to the second decrypted block (for CBC mode)
             out ^= *(uint64_t *)targs->prev_ciphertext;
@@ -209,13 +213,13 @@ static void *worker(void *arg) {
         }
 
         if (match) {
-            key_found = 1;  // signal to other threads
+            key_found = 1; // signal to other threads
 
             // Build the full 16-byte key: start with the base key and substitute the candidate 4 bytes.
             unsigned char full_key[KEY_SIZE];
             memcpy(full_key, targs->base_key, KEY_SIZE);
-            int seg_offset = key_mode * 4;  // key_mode: 0->bytes0, 1->bytes4, 2->bytes8, 3->bytes12.
-            full_key[seg_offset]     = b0;
+            int seg_offset = key_mode * 4; // key_mode: 0->bytes0, 1->bytes4, 2->bytes8, 3->bytes12.
+            full_key[seg_offset] = b0;
             full_key[seg_offset + 1] = b1;
             full_key[seg_offset + 2] = b2;
             full_key[seg_offset + 3] = b3;
@@ -233,11 +237,12 @@ static void print_help_and_exit(const char *cmd_name) {
     fprintf(stderr,
             "Usage:\n"
             "   * Counterfeit key recovery:\n"
-            "       %s -c <null key ERndB (8 hex digits)> <target key ERndB (8 hex digits)> <3DES base key hex (32 hex digits)> <key segment (1-4)> <num threads>\n"
+            "       %s -c <null key ERndB (8 hex digits)> <target key ERndB (8 hex digits)> <3DES base key hex (32 hex "
+            "digits)> <key segment (1-4)> <num threads>\n"
             "   * Reader nonce key recovery:\n"
-            "       %s -r <ERndB (8 hex digits)> <ERndARndB' (16 hex digits)> <3DES base key hex (32 hex digits)> <key segment (1-4)> <num threads>\n",
-            cmd_name,
-            cmd_name);
+            "       %s -r <ERndB (8 hex digits)> <ERndARndB' (16 hex digits)> <3DES base key hex (32 hex digits)> <key "
+            "segment (1-4)> <num threads>\n",
+            cmd_name, cmd_name);
     exit(1);
 }
 
@@ -343,7 +348,7 @@ int main(int argc, char **argv) {
     uint32_t current = 0;
     for (int i = 0; i < num_threads; i++) {
         targs[i].start = current;
-        targs[i].end   = current + chunk;
+        targs[i].end = current + chunk;
         if (i == num_threads - 1)
             targs[i].end += remainder;
         targs[i].key_mode = key_mode;

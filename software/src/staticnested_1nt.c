@@ -50,7 +50,8 @@ static int bin_to_uint8_arr(const char *bin_str, uint8_t bit_arr[], uint8_t arr_
     return 0;
 }
 
-static uint64_t *generate_keys(uint64_t authuid, uint32_t nt, uint32_t nt_enc, uint32_t nt_par_enc, uint32_t *keyCount) {
+static uint64_t *generate_keys(uint64_t authuid, uint32_t nt, uint32_t nt_enc, uint32_t nt_par_enc,
+                               uint32_t *keyCount) {
 
     uint64_t *result_keys = (uint64_t *)calloc(1, KEY_SPACE_SIZE * sizeof(uint64_t));
     if (result_keys == NULL) {
@@ -137,24 +138,12 @@ int main(int argc, char *const argv[]) {
 
     uint8_t nt_par_enc = ((nt_par_err_arr[0] ^ oddparity8((nt_enc >> 24) & 0xFF)) << 3) |
                          ((nt_par_err_arr[1] ^ oddparity8((nt_enc >> 16) & 0xFF)) << 2) |
-                         ((nt_par_err_arr[2] ^ oddparity8((nt_enc >>  8) & 0xFF)) << 1) |
-                         ((nt_par_err_arr[3] ^ oddparity8((nt_enc >>  0) & 0xFF)) << 0);
+                         ((nt_par_err_arr[2] ^ oddparity8((nt_enc >> 8) & 0xFF)) << 1) |
+                         ((nt_par_err_arr[3] ^ oddparity8((nt_enc >> 0) & 0xFF)) << 0);
 
-    printf("uid=%08x nt=%08x nt_enc=%08x nt_par_err=%u%u%u%u nt_par_enc=%u%u%u%u ks1=%08x\n"
-           , authuid
-           , nt
-           , nt_enc
-           , nt_par_err_arr[0]
-           , nt_par_err_arr[1]
-           , nt_par_err_arr[2]
-           , nt_par_err_arr[3]
-           , (uint8_t)((nt_par_enc >> 3) & 1)
-           , (uint8_t)((nt_par_enc >> 2) & 1)
-           , (uint8_t)((nt_par_enc >> 1) & 1)
-           , (uint8_t)(nt_par_enc & 1)
-           , nt ^ nt_enc
-          );
-
+    printf("uid=%08x nt=%08x nt_enc=%08x nt_par_err=%u%u%u%u nt_par_enc=%u%u%u%u ks1=%08x\n", authuid, nt, nt_enc,
+           nt_par_err_arr[0], nt_par_err_arr[1], nt_par_err_arr[2], nt_par_err_arr[3], (uint8_t)((nt_par_enc >> 3) & 1),
+           (uint8_t)((nt_par_enc >> 2) & 1), (uint8_t)((nt_par_enc >> 1) & 1), (uint8_t)(nt_par_enc & 1), nt ^ nt_enc);
 
     printf("Finding key candidates...\n");
     keys = generate_keys(authuid, nt, nt_enc, nt_par_enc, &keyCount);

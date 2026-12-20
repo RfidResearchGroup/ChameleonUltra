@@ -7,18 +7,18 @@
 #include "nordic_common.h"
 #include "parity.h"
 
-#define PREAMBLE_26BIT (0x801)
-#define PREAMBLE_27BIT (0x401)
-#define PREAMBLE_28BIT (0x201)
-#define PREAMBLE_29BIT (0x101)
-#define PREAMBLE_30BIT (0x081)
-#define PREAMBLE_31BIT (0x041)
-#define PREAMBLE_32BIT (0x021)
-#define PREAMBLE_33BIT (0x011)
-#define PREAMBLE_34BIT (0x009)
-#define PREAMBLE_35BIT (0x005)
-#define PREAMBLE_36BIT (0x003)
-#define PREAMBLE_ACTP  (0x095)
+#define PREAMBLE_26BIT  (0x801)
+#define PREAMBLE_27BIT  (0x401)
+#define PREAMBLE_28BIT  (0x201)
+#define PREAMBLE_29BIT  (0x101)
+#define PREAMBLE_30BIT  (0x081)
+#define PREAMBLE_31BIT  (0x041)
+#define PREAMBLE_32BIT  (0x021)
+#define PREAMBLE_33BIT  (0x011)
+#define PREAMBLE_34BIT  (0x009)
+#define PREAMBLE_35BIT  (0x005)
+#define PREAMBLE_36BIT  (0x003)
+#define PREAMBLE_ACTP   (0x095)
 
 /**@brief Set a bit in the uint64 word.
  *
@@ -52,10 +52,8 @@ static uint64_t get_nonlinear_fields(uint64_t n, const uint8_t *map, size_t size
     return bits;
 }
 
-static uint64_t pack_nonlinear(
-    wiegand_card_t *card,
-    const uint8_t *fc_map, size_t fc_map_size,
-    const uint8_t *cn_map, size_t cn_map_size) {
+static uint64_t pack_nonlinear(wiegand_card_t *card, const uint8_t *fc_map, size_t fc_map_size, const uint8_t *cn_map,
+                               size_t cn_map_size) {
     uint64_t bits = PREAMBLE_27BIT;
     bits <<= 27;
     bits |= get_nonlinear_fields(card->facility_code, fc_map, fc_map_size);
@@ -63,10 +61,8 @@ static uint64_t pack_nonlinear(
     return bits;
 }
 
-static wiegand_card_t *unpack_nonlinear(
-    uint64_t hi, uint64_t lo,
-    const uint8_t *fc_map, size_t fc_map_size,
-    const uint8_t *cn_map, size_t cn_map_size) {
+static wiegand_card_t *unpack_nonlinear(uint64_t hi, uint64_t lo, const uint8_t *fc_map, size_t fc_map_size,
+                                        const uint8_t *cn_map, size_t cn_map_size) {
     wiegand_card_t *d = wiegand_card_alloc();
     for (int i = fc_map_size - 1; i >= 0; i--) {
         d->facility_code <<= 1;
@@ -85,10 +81,10 @@ static wiegand_card_t *unpack_nonlinear(
 
 static uint64_t pack_h10301(wiegand_card_t *card) {
     uint64_t bits = PREAMBLE_26BIT;
-    bits <<= 1;  // even parity bit
+    bits <<= 1; // even parity bit
     bits = (bits << 8) | (card->facility_code & 0xff);
     bits = (bits << 16) | (card->card_number & 0xffff);
-    bits <<= 1;  // odd parity bit
+    bits <<= 1; // odd parity bit
     if (oddparity32((bits >> 1) & 0xfff)) {
         SET_BIT64(bits, 0);
     }
@@ -99,8 +95,7 @@ static uint64_t pack_h10301(wiegand_card_t *card) {
 }
 
 static wiegand_card_t *unpack_h10301(uint64_t hi, uint64_t lo) {
-    if (!((IS_SET(lo, 0) == oddparity32((lo >> 1) & 0xfff)) &&
-            (IS_SET(lo, 25) == evenparity32((lo >> 13) & 0xfff)))) {
+    if (!((IS_SET(lo, 0) == oddparity32((lo >> 1) & 0xfff)) && (IS_SET(lo, 25) == evenparity32((lo >> 13) & 0xfff)))) {
         return NULL;
     }
     wiegand_card_t *d = wiegand_card_alloc();
@@ -111,13 +106,13 @@ static wiegand_card_t *unpack_h10301(uint64_t hi, uint64_t lo) {
 
 static uint64_t pack_ind26(wiegand_card_t *card) {
     uint64_t bits = PREAMBLE_26BIT;
-    bits <<= 1;  // even parity bit
+    bits <<= 1; // even parity bit
 
     bits = (bits << 12) | (card->facility_code & 0xfff);
     bits = (bits << 12) | (card->card_number & 0xfff);
 
     uint8_t odd_parity = oddparity32(bits & 0xfff);
-    bits <<= 1;  // odd parity bit
+    bits <<= 1; // odd parity bit
     if (odd_parity) {
         bits |= 0x01;
     }
@@ -129,10 +124,10 @@ static uint64_t pack_ind26(wiegand_card_t *card) {
 }
 
 static wiegand_card_t *unpack_ind26(uint64_t hi, uint64_t lo) {
-    uint32_t odd = (lo >> 1) & 0xfff;         // 32..43
-    uint8_t odd_parity = lo & 0x01;           // 44
-    uint32_t even = (lo >> 13) & 0xfff;       // 19..31
-    uint8_t even_parity = (lo >> 25) & 0x01;  // 18
+    uint32_t odd = (lo >> 1) & 0xfff;        // 32..43
+    uint8_t odd_parity = lo & 0x01;          // 44
+    uint32_t even = (lo >> 13) & 0xfff;      // 19..31
+    uint8_t even_parity = (lo >> 25) & 0x01; // 18
     if (!(oddparity32(odd) == odd_parity) && (evenparity32(even) == even_parity)) {
         return NULL;
     }
@@ -177,7 +172,7 @@ static uint64_t pack_2804w(wiegand_card_t *card) {
     bits <<= 4;
     bits = (bits << 8) | (card->facility_code & 0xff);
     bits = (bits << 15) | (card->card_number & 0x7fff);
-    bits <<= 1;  // parity bit
+    bits <<= 1; // parity bit
     if (oddparity32(bits & 0xDB6DB6)) {
         SET_BIT64(bits, 25);
     }
@@ -192,8 +187,8 @@ static uint64_t pack_2804w(wiegand_card_t *card) {
 
 static wiegand_card_t *unpack_2804w(uint64_t hi, uint64_t lo) {
     if (!(((lo >> 27) & 0x1) == (evenparity32((lo >> 14) & 0x1fff)) &&
-            (((lo >> 25) & 0x1) == (oddparity32(lo & 0xDB6DB6))) &&
-            (((lo >> 0) & 0x1) == (oddparity32((lo >> 1) & 0x7ffffff))))) {
+          (((lo >> 25) & 0x1) == (oddparity32(lo & 0xDB6DB6))) &&
+          (((lo >> 0) & 0x1) == (oddparity32((lo >> 1) & 0x7ffffff))))) {
         return NULL;
     }
     wiegand_card_t *d = wiegand_card_alloc();
@@ -232,8 +227,7 @@ static uint64_t pack_atsw30(wiegand_card_t *card) {
 }
 
 static wiegand_card_t *unpack_atsw30(uint64_t hi, uint64_t lo) {
-    if (!(IS_SET(lo, 29) == evenparity32((lo >> 17) & 0xfff) &&
-            IS_SET(lo, 0) == oddparity32((lo >> 1) & 0xffff))) {
+    if (!(IS_SET(lo, 29) == evenparity32((lo >> 17) & 0xfff) && IS_SET(lo, 0) == oddparity32((lo >> 1) & 0xffff))) {
         return NULL;
     }
     wiegand_card_t *d = wiegand_card_alloc();
@@ -244,7 +238,7 @@ static wiegand_card_t *unpack_atsw30(uint64_t hi, uint64_t lo) {
 
 static uint64_t pack_adt31(wiegand_card_t *card) {
     uint64_t bits = PREAMBLE_31BIT;
-    bits <<= 1;  // parity bit, unknown
+    bits <<= 1; // parity bit, unknown
     bits = (bits << 4) | (card->facility_code & 0xf);
     bits = (bits << 23) | (card->card_number & 0x7fffff);
     bits <<= 3;
@@ -289,26 +283,25 @@ static wiegand_card_t *unpack_hpp32(uint64_t hi, uint64_t lo) {
 
 static uint64_t pack_kastle(wiegand_card_t *card) {
     uint64_t bits = PREAMBLE_32BIT;
-    bits = (bits << 2) | 0x1;  // Always 1
+    bits = (bits << 2) | 0x1; // Always 1
     bits = (bits << 5) | (card->issue_level & 0x1f);
     bits = (bits << 8) | (card->facility_code & 0xff);
     bits = (bits << 16) | (card->card_number & 0xffff);
     bits <<= 1;
     if (evenparity32((bits >> 15) & 0xffff)) {
-        SET_BIT64(bits, 31);  // even parity bit
+        SET_BIT64(bits, 31); // even parity bit
     }
     if (oddparity32((bits >> 1) & 0x1ffff)) {
-        SET_BIT64(bits, 0);  // odd parity bit
+        SET_BIT64(bits, 0); // odd parity bit
     }
     return bits;
 }
 
 static wiegand_card_t *unpack_kastle(uint64_t hi, uint64_t lo) {
-    if (!IS_SET(lo, 30)) {  // Always 1 in this format
+    if (!IS_SET(lo, 30)) { // Always 1 in this format
         return NULL;
     }
-    if (!(IS_SET(lo, 31) == evenparity32((lo >> 15) & 0xffff) &&
-            IS_SET(lo, 0) == oddparity32((lo >> 1) & 0x1ffff))) {
+    if (!(IS_SET(lo, 31) == evenparity32((lo >> 15) & 0xffff) && IS_SET(lo, 0) == oddparity32((lo >> 1) & 0x1ffff))) {
         return NULL;
     }
     wiegand_card_t *d = wiegand_card_alloc();
@@ -366,7 +359,7 @@ static uint64_t pack_d10202(wiegand_card_t *card) {
 
 static wiegand_card_t *unpack_d10202(uint64_t hi, uint64_t lo) {
     if (!((IS_SET(lo, 32) == evenparity32((lo >> 16) & 0xffff)) &&
-            (IS_SET(lo, 0) == oddparity32((lo >> 1) & 0xffff)))) {
+          (IS_SET(lo, 0) == oddparity32((lo >> 1) & 0xffff)))) {
         return NULL;
     }
     wiegand_card_t *d = wiegand_card_alloc();
@@ -392,7 +385,7 @@ static uint64_t pack_h10306(wiegand_card_t *card) {
 
 static wiegand_card_t *unpack_h10306(uint64_t hi, uint64_t lo) {
     if (!((IS_SET(lo, 33) == evenparity32((lo >> 17) & 0xffff)) &&
-            (IS_SET(lo, 0) == oddparity32((lo >> 1) & 0xffff)))) {
+          (IS_SET(lo, 0) == oddparity32((lo >> 1) & 0xffff)))) {
         return NULL;
     }
     wiegand_card_t *d = wiegand_card_alloc();
@@ -418,7 +411,7 @@ static uint64_t pack_n10002(wiegand_card_t *card) {
 
 static wiegand_card_t *unpack_n10002(uint64_t hi, uint64_t lo) {
     if (!((IS_SET(lo, 33) == evenparity32((lo >> 17) & 0xffff)) &&
-            (IS_SET(lo, 0) == oddparity32((lo >> 1) & 0xffff)))) {
+          (IS_SET(lo, 0) == oddparity32((lo >> 1) & 0xffff)))) {
         return NULL;
     }
     wiegand_card_t *d = wiegand_card_alloc();
@@ -479,7 +472,7 @@ static uint64_t pack_bqt34(wiegand_card_t *card) {
 
 static wiegand_card_t *unpack_bqt34(uint64_t hi, uint64_t lo) {
     if (!((IS_SET(lo, 33) == evenparity32((lo >> 17) & 0xffff)) &&
-            (IS_SET(lo, 0) == oddparity32((lo >> 1) & 0xffff)))) {
+          (IS_SET(lo, 0) == oddparity32((lo >> 1) & 0xffff)))) {
         return NULL;
     }
     wiegand_card_t *d = wiegand_card_alloc();
@@ -493,7 +486,7 @@ static uint64_t pack_c1k35s(wiegand_card_t *card) {
     bits <<= 2;
     bits = (bits << 12) | (card->facility_code & 0xfff);
     bits = (bits << 20) | (card->card_number & 0xfffff);
-    bits <<= 1;  // parity bit
+    bits <<= 1; // parity bit
     if (evenparity32((bits >> 1) & 0xDB6DB6DB)) {
         SET_BIT64(bits, 33);
     }
@@ -508,8 +501,8 @@ static uint64_t pack_c1k35s(wiegand_card_t *card) {
 
 static wiegand_card_t *unpack_c1k35s(uint64_t hi, uint64_t lo) {
     if (!(IS_SET(lo, 33) == (evenparity32((lo >> 1) & 0xDB6DB6DB)) &&
-            IS_SET(lo, 0) == (oddparity32((lo >> 2) & 0xDB6DB6DB)) &&
-            IS_SET(lo, 34) == (oddparity32(((lo >> 32) & 0x3) ^ (lo & 0xFFFFFFFF))))) {
+          IS_SET(lo, 0) == (oddparity32((lo >> 2) & 0xDB6DB6DB)) &&
+          IS_SET(lo, 34) == (oddparity32(((lo >> 32) & 0x3) ^ (lo & 0xFFFFFFFF))))) {
         return NULL;
     }
     wiegand_card_t *d = wiegand_card_alloc();
@@ -538,8 +531,7 @@ static uint64_t pack_c15001(wiegand_card_t *card) {
 }
 
 static wiegand_card_t *unpack_c15001(uint64_t hi, uint64_t lo) {
-    if (!(IS_SET(lo, 35) == evenparity32((lo >> 18) & 0x1ffff) &&
-            IS_SET(lo, 0) == oddparity32((lo >> 1) & 0x1ffff))) {
+    if (!(IS_SET(lo, 35) == evenparity32((lo >> 18) & 0x1ffff) && IS_SET(lo, 0) == oddparity32((lo >> 1) & 0x1ffff))) {
         return NULL;
     }
     wiegand_card_t *d = wiegand_card_alloc();
@@ -569,8 +561,7 @@ static uint64_t pack_actprox(wiegand_card_t *card) {
 }
 
 static wiegand_card_t *unpack_actprox(uint64_t hi, uint64_t lo) {
-    if (!(IS_SET(lo, 35) == evenparity32((lo >> 18) & 0x1ffff) &&
-            IS_SET(lo, 0) == oddparity32((lo >> 1) & 0x1ffff))) {
+    if (!(IS_SET(lo, 35) == evenparity32((lo >> 18) & 0x1ffff) && IS_SET(lo, 0) == oddparity32((lo >> 1) & 0x1ffff))) {
         return NULL;
     }
     wiegand_card_t *d = wiegand_card_alloc();
@@ -597,8 +588,7 @@ static uint64_t pack_s12906(wiegand_card_t *card) {
 }
 
 static wiegand_card_t *unpack_s12906(uint64_t hi, uint64_t lo) {
-    if (!(IS_SET(lo, 35) == oddparity32((lo >> 18) & 0x1ffff) &&
-            IS_SET(lo, 0) == oddparity32((lo >> 1) & 0x3ffff))) {
+    if (!(IS_SET(lo, 35) == oddparity32((lo >> 18) & 0x1ffff) && IS_SET(lo, 0) == oddparity32((lo >> 1) & 0x3ffff))) {
         return NULL;
     }
     wiegand_card_t *d = wiegand_card_alloc();
@@ -625,7 +615,7 @@ static uint64_t pack_sie36(wiegand_card_t *card) {
 
 static wiegand_card_t *unpack_sie36(uint64_t hi, uint64_t lo) {
     if (!(IS_SET(lo, 35) == oddparity32((lo & 0xB6DB6DB6) ^ ((lo >> 32) & 0x05)) &&
-            IS_SET(lo, 0) == evenparity32((lo & 0xDB6DB6DA) ^ ((lo >> 32) & 0x06)))) {
+          IS_SET(lo, 0) == evenparity32((lo & 0xDB6DB6DA) ^ ((lo >> 32) & 0x06)))) {
         return NULL;
     }
     wiegand_card_t *d = wiegand_card_alloc();
@@ -635,7 +625,7 @@ static wiegand_card_t *unpack_sie36(uint64_t hi, uint64_t lo) {
 }
 
 static uint64_t pack_h10320(wiegand_card_t *card) {
-    uint64_t bits = 0x01;  // first bit is ONE.
+    uint64_t bits = 0x01; // first bit is ONE.
     // This card is BCD-encoded rather than binary. Set the 4-bit groups independently.
     uint64_t n = 10000000;
     for (uint32_t i = 0; i < 8; i++) {
@@ -664,9 +654,9 @@ static wiegand_card_t *unpack_h10320(uint64_t hi, uint64_t lo) {
     }
 
     if (!((IS_SET(lo, 3) == evenparity32((lo >> 4) & 0x88888888)) &&
-            (IS_SET(lo, 2) == oddparity32((lo >> 4) & 0x44444444)) &&
-            (IS_SET(lo, 1) == evenparity32((lo >> 4) & 0x22222222)) &&
-            (IS_SET(lo, 0) == evenparity32((lo >> 4) & 0x11111111)))) {
+          (IS_SET(lo, 2) == oddparity32((lo >> 4) & 0x44444444)) &&
+          (IS_SET(lo, 1) == evenparity32((lo >> 4) & 0x22222222)) &&
+          (IS_SET(lo, 0) == evenparity32((lo >> 4) & 0x11111111)))) {
         return NULL;
     }
 
@@ -676,7 +666,7 @@ static wiegand_card_t *unpack_h10320(uint64_t hi, uint64_t lo) {
     for (uint32_t i = 0; i < 8; i++) {
         lo >>= 4;
         uint64_t val = lo & 0xf;
-        if (val > 9) {  // violation of BCD; Zero and exit.
+        if (val > 9) { // violation of BCD; Zero and exit.
             return NULL;
         }
         cn += val * n;
@@ -702,8 +692,7 @@ static uint64_t pack_h10302(wiegand_card_t *card) {
 }
 
 static wiegand_card_t *unpack_h10302(uint64_t hi, uint64_t lo) {
-    if (!(IS_SET(lo, 36) == evenparity32((lo >> 18) & 0x3ffff) &&
-            IS_SET(lo, 0) == oddparity32((lo >> 1) & 0x3ffff))) {
+    if (!(IS_SET(lo, 36) == evenparity32((lo >> 18) & 0x3ffff) && IS_SET(lo, 0) == oddparity32((lo >> 1) & 0x3ffff))) {
         return NULL;
     }
     wiegand_card_t *d = wiegand_card_alloc();
@@ -727,8 +716,7 @@ static uint64_t pack_h10304(wiegand_card_t *card) {
 }
 
 static wiegand_card_t *unpack_h10304(uint64_t hi, uint64_t lo) {
-    if (!(IS_SET(lo, 36) == evenparity32((lo >> 18) & 0x3ffff) &&
-            IS_SET(lo, 0) == oddparity32((lo >> 1) & 0x3ffff))) {
+    if (!(IS_SET(lo, 36) == evenparity32((lo >> 18) & 0x3ffff) && IS_SET(lo, 0) == oddparity32((lo >> 1) & 0x3ffff))) {
         return NULL;
     }
     wiegand_card_t *d = wiegand_card_alloc();
@@ -759,7 +747,7 @@ static uint64_t pack_hgeneric37(wiegand_card_t *card) {
     uint64_t bits = 0x00;
     bits <<= 4;
     bits = (bits << 32) | (card->card_number & 0xffffffff);
-    bits = (bits << 1) | 0x1;  // Always 1
+    bits = (bits << 1) | 0x1; // Always 1
     // even1
     if (evenparity32((bits >> 4) & 0x11111111)) {
         SET_BIT64(bits, 36);
@@ -776,12 +764,11 @@ static uint64_t pack_hgeneric37(wiegand_card_t *card) {
 }
 
 static wiegand_card_t *unpack_hgeneric37(uint64_t hi, uint64_t lo) {
-    if (!IS_SET(lo, 0)) {  // Always 1 in this format
+    if (!IS_SET(lo, 0)) { // Always 1 in this format
         return NULL;
     }
-    if (!(IS_SET(lo, 36) == evenparity32((lo >> 4) & 0x11111111) &&
-            IS_SET(lo, 34) == oddparity32(lo & 0x44444444) &&
-            IS_SET(lo, 33) == evenparity32(lo & 0x22222222))) {
+    if (!(IS_SET(lo, 36) == evenparity32((lo >> 4) & 0x11111111) && IS_SET(lo, 34) == oddparity32(lo & 0x44444444) &&
+          IS_SET(lo, 33) == evenparity32(lo & 0x22222222))) {
         return NULL;
     }
     wiegand_card_t *d = wiegand_card_alloc();
@@ -805,8 +792,7 @@ static uint64_t pack_mdi37(wiegand_card_t *card) {
 }
 
 static wiegand_card_t *unpack_mdi37(uint64_t hi, uint64_t lo) {
-    if (!(IS_SET(lo, 36) == evenparity32((lo >> 18) & 0x3ffff) &&
-            IS_SET(lo, 0) == oddparity32((lo >> 1) & 0x3ffff))) {
+    if (!(IS_SET(lo, 36) == evenparity32((lo >> 18) & 0x3ffff) && IS_SET(lo, 0) == oddparity32((lo >> 1) & 0x3ffff))) {
         return NULL;
     }
     wiegand_card_t *d = wiegand_card_alloc();
@@ -821,36 +807,36 @@ static wiegand_card_t *unpack_mdi37(uint64_t hi, uint64_t lo) {
 // https://acre.my.site.com/knowledgearticles/s/article/x107
 // https://www.everythingid.com.au/hid-card-formats-i-15
 static const card_format_table_t formats[] = {
-    {H10301, pack_h10301, unpack_h10301, 26, {1, 0xFF, 0xFFFF, 0, 0}},           // HID H10301 26-bit
-    {IND26, pack_ind26, unpack_ind26, 26, {1, 0xFFF, 0xFFF, 0, 0}},              // Indala 26-bit
-    {IND27, pack_ind27, unpack_ind27, 27, {0, 0x1FFF, 0x3FFF, 0, 0}},            // Indala 27-bit
-    {INDASC27, pack_indasc27, unpack_indasc27, 27, {0, 0x1FFF, 0x3FFF, 0, 0}},   // Indala ASC 27-bit
-    {TECOM27, pack_tecom27, unpack_tecom27, 27, {0, 0x7FF, 0xFFFF, 0, 0}},       // Tecom 27-bit
-    {W2804, pack_2804w, unpack_2804w, 28, {1, 0xFF, 0x7FFF, 0, 0}},              // 2804 Wiegand 28-bit
-    {IND29, pack_ind29, unpack_ind29, 29, {0, 0x1FFF, 0xFFFF, 0, 0}},            // Indala 29-bit
-    {ATSW30, pack_atsw30, unpack_atsw30, 30, {1, 0xFFF, 0xFFFF, 0, 0}},          // ATS Wiegand 30-bit
-    {ADT31, pack_adt31, unpack_adt31, 31, {0, 0xF, 0x7FFFFF, 0, 0}},             // HID ADT 31-bit
-    {HCP32, pack_hcp32, unpack_hcp32, 32, {0, 0, 0x3FFF, 0, 0}},                 // HID Check Point 32-bit
-    {HPP32, pack_hpp32, unpack_hpp32, 32, {0, 0xFFF, 0x7FFFF, 0, 0}},            // HID Hewlett-Packard 32-bit
-    {KASTLE, pack_kastle, unpack_kastle, 32, {1, 0xFF, 0xFFFF, 0x1F, 0}},        // Kastle 32-bit
-    {KANTECH, pack_kantech, unpack_kantech, 32, {0, 0xFF, 0xFFFF, 0, 0}},        // Indala/Kantech KFS 32-bit
-    {WIE32, pack_wie32, unpack_wie32, 32, {0, 0xFFF, 0xFFFF, 0, 0}},             // Wiegand 32-bit
-    {D10202, pack_d10202, unpack_d10202, 33, {1, 0x7F, 0xFFFFFF, 0, 0}},         // HID D10202 33-bit
-    {H10306, pack_h10306, unpack_h10306, 34, {1, 0xFFFF, 0xFFFF, 0, 0}},         // HID H10306 34-bit
-    {N10002, pack_n10002, unpack_n10002, 34, {1, 0xFFFF, 0xFFFF, 0, 0}},         // Honeywell/Northern N10002 34-bit
-    {OPTUS34, pack_optus, unpack_optus, 34, {0, 0x3FF, 0xFFFF, 0, 0}},           // Indala Optus 34-bit
-    {SMP34, pack_smartpass, unpack_smartpass, 34, {0, 0x3FF, 0xFFFF, 0x7, 0}},   // Cardkey Smartpass 34-bit
-    {BQT34, pack_bqt34, unpack_bqt34, 34, {1, 0xFF, 0xFFFFFF, 0, 0}},            // BQT 34-bit
-    {C1K35S, pack_c1k35s, unpack_c1k35s, 35, {1, 0xFFF, 0xFFFFF, 0, 0}},         // HID Corporate 1000 35-bit Std
-    {C15001, pack_c15001, unpack_c15001, 36, {1, 0xFF, 0xFFFF, 0, 0x3FF}},       // HID KeyScan 36-bit
-    {S12906, pack_s12906, unpack_s12906, 36, {1, 0xFF, 0xFFFFFF, 0x3, 0}},       // HID Simplex 36-bit
-    {SIE36, pack_sie36, unpack_sie36, 36, {1, 0x3FFFF, 0xFFFF, 0, 0}},           // HID 36-bit Siemens
-    {H10320, pack_h10320, unpack_h10320, 37, {1, 0, 99999999, 0, 0}},            // HID H10320 37-bit BCD
-    {H10302, pack_h10302, unpack_h10302, 37, {1, 0, 0x7FFFFFFFF, 0, 0}},         // HID H10302 37-bit huge ID
-    {H10304, pack_h10304, unpack_h10304, 37, {1, 0xFFFF, 0x7FFFF, 0, 0}},        // HID H10304 37-bit
-    {P10004, pack_p10004, unpack_p10004, 37, {0, 0x1FFF, 0x3FFFF, 0, 0}},        // HID P10004 37-bit PCSC
-    {HGEN37, pack_hgeneric37, unpack_hgeneric37, 37, {1, 0, 0xFFFFFFFF, 0, 0}},  // HID Generic 37-bit
-    {MDI37, pack_mdi37, unpack_mdi37, 37, {1, 0xF, 0x1FFFFFFF, 0, 0}},           // PointGuard MDI 37-bit
+    {H10301, pack_h10301, unpack_h10301, 26, {1, 0xFF, 0xFFFF, 0, 0}},          // HID H10301 26-bit
+    {IND26, pack_ind26, unpack_ind26, 26, {1, 0xFFF, 0xFFF, 0, 0}},             // Indala 26-bit
+    {IND27, pack_ind27, unpack_ind27, 27, {0, 0x1FFF, 0x3FFF, 0, 0}},           // Indala 27-bit
+    {INDASC27, pack_indasc27, unpack_indasc27, 27, {0, 0x1FFF, 0x3FFF, 0, 0}},  // Indala ASC 27-bit
+    {TECOM27, pack_tecom27, unpack_tecom27, 27, {0, 0x7FF, 0xFFFF, 0, 0}},      // Tecom 27-bit
+    {W2804, pack_2804w, unpack_2804w, 28, {1, 0xFF, 0x7FFF, 0, 0}},             // 2804 Wiegand 28-bit
+    {IND29, pack_ind29, unpack_ind29, 29, {0, 0x1FFF, 0xFFFF, 0, 0}},           // Indala 29-bit
+    {ATSW30, pack_atsw30, unpack_atsw30, 30, {1, 0xFFF, 0xFFFF, 0, 0}},         // ATS Wiegand 30-bit
+    {ADT31, pack_adt31, unpack_adt31, 31, {0, 0xF, 0x7FFFFF, 0, 0}},            // HID ADT 31-bit
+    {HCP32, pack_hcp32, unpack_hcp32, 32, {0, 0, 0x3FFF, 0, 0}},                // HID Check Point 32-bit
+    {HPP32, pack_hpp32, unpack_hpp32, 32, {0, 0xFFF, 0x7FFFF, 0, 0}},           // HID Hewlett-Packard 32-bit
+    {KASTLE, pack_kastle, unpack_kastle, 32, {1, 0xFF, 0xFFFF, 0x1F, 0}},       // Kastle 32-bit
+    {KANTECH, pack_kantech, unpack_kantech, 32, {0, 0xFF, 0xFFFF, 0, 0}},       // Indala/Kantech KFS 32-bit
+    {WIE32, pack_wie32, unpack_wie32, 32, {0, 0xFFF, 0xFFFF, 0, 0}},            // Wiegand 32-bit
+    {D10202, pack_d10202, unpack_d10202, 33, {1, 0x7F, 0xFFFFFF, 0, 0}},        // HID D10202 33-bit
+    {H10306, pack_h10306, unpack_h10306, 34, {1, 0xFFFF, 0xFFFF, 0, 0}},        // HID H10306 34-bit
+    {N10002, pack_n10002, unpack_n10002, 34, {1, 0xFFFF, 0xFFFF, 0, 0}},        // Honeywell/Northern N10002 34-bit
+    {OPTUS34, pack_optus, unpack_optus, 34, {0, 0x3FF, 0xFFFF, 0, 0}},          // Indala Optus 34-bit
+    {SMP34, pack_smartpass, unpack_smartpass, 34, {0, 0x3FF, 0xFFFF, 0x7, 0}},  // Cardkey Smartpass 34-bit
+    {BQT34, pack_bqt34, unpack_bqt34, 34, {1, 0xFF, 0xFFFFFF, 0, 0}},           // BQT 34-bit
+    {C1K35S, pack_c1k35s, unpack_c1k35s, 35, {1, 0xFFF, 0xFFFFF, 0, 0}},        // HID Corporate 1000 35-bit Std
+    {C15001, pack_c15001, unpack_c15001, 36, {1, 0xFF, 0xFFFF, 0, 0x3FF}},      // HID KeyScan 36-bit
+    {S12906, pack_s12906, unpack_s12906, 36, {1, 0xFF, 0xFFFFFF, 0x3, 0}},      // HID Simplex 36-bit
+    {SIE36, pack_sie36, unpack_sie36, 36, {1, 0x3FFFF, 0xFFFF, 0, 0}},          // HID 36-bit Siemens
+    {H10320, pack_h10320, unpack_h10320, 37, {1, 0, 99999999, 0, 0}},           // HID H10320 37-bit BCD
+    {H10302, pack_h10302, unpack_h10302, 37, {1, 0, 0x7FFFFFFFF, 0, 0}},        // HID H10302 37-bit huge ID
+    {H10304, pack_h10304, unpack_h10304, 37, {1, 0xFFFF, 0x7FFFF, 0, 0}},       // HID H10304 37-bit
+    {P10004, pack_p10004, unpack_p10004, 37, {0, 0x1FFF, 0x3FFFF, 0, 0}},       // HID P10004 37-bit PCSC
+    {HGEN37, pack_hgeneric37, unpack_hgeneric37, 37, {1, 0, 0xFFFFFFFF, 0, 0}}, // HID Generic 37-bit
+    {MDI37, pack_mdi37, unpack_mdi37, 37, {1, 0xF, 0x1FFFFFFF, 0, 0}},          // PointGuard MDI 37-bit
     {ACTPHID, pack_actprox, unpack_actprox, 36, {1, 0xFF, 0xFFFF, 0x3FF, 0}},   // HID ACTProx 36-bit
 };
 

@@ -27,4 +27,6 @@ uint32_t get_lf_counter_value(void) {
 }
 
 // Clear the value of the counter
-void clear_lf_counter_value(void) { nrfx_timer_clear(&m_pwm_timer_counter); }
+void clear_lf_counter_value(void) {
+    nrfx_timer_clear(&m_pwm_timer_counter);
+}

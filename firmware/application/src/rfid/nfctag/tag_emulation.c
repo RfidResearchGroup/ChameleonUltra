@@ -51,11 +51,11 @@ bool is_tag_specific_type_valid(tag_specific_type_t tag_type) {
 /**
  * Tag data stored in flash. Total length must be aligned by 4 bytes (whole words).
  */
-static uint8_t m_tag_data_buffer_lf[20];  // LF card data buffer
+static uint8_t m_tag_data_buffer_lf[20]; // LF card data buffer
 static uint16_t m_tag_data_lf_crc;
 static tag_data_buffer_t m_tag_data_lf = {sizeof(m_tag_data_buffer_lf), m_tag_data_buffer_lf, &m_tag_data_lf_crc};
 
-static uint8_t m_tag_data_buffer_hf[4500];  // HF card data buffer
+static uint8_t m_tag_data_buffer_hf[4500]; // HF card data buffer
 static uint16_t m_tag_data_hf_crc;
 static tag_data_buffer_t m_tag_data_hf = {sizeof(m_tag_data_buffer_hf), m_tag_data_buffer_hf, &m_tag_data_hf_crc};
 
@@ -68,16 +68,57 @@ static tag_slot_config_t slotConfig ALIGN_U32 = {
     .active_slot = 0,
     // Configuration card slots
     // See tag_emulation_factory_init for actual tag content
-    .slots = {
-        { .enabled_hf = true,  .enabled_lf = true,  .tag_hf = TAG_TYPE_MIFARE_1024, .tag_lf = TAG_TYPE_EM410X,    },  // 1
-        { .enabled_hf = true,  .enabled_lf = false, .tag_hf = TAG_TYPE_MF0ICU1,     .tag_lf = TAG_TYPE_UNDEFINED, },  // 2
-        { .enabled_hf = false, .enabled_lf = true,  .tag_hf = TAG_TYPE_UNDEFINED,   .tag_lf = TAG_TYPE_EM410X,    },  // 3
-        { .enabled_hf = false, .enabled_lf = false, .tag_hf = TAG_TYPE_UNDEFINED,   .tag_lf = TAG_TYPE_UNDEFINED, },  // 4
-        { .enabled_hf = false, .enabled_lf = false, .tag_hf = TAG_TYPE_UNDEFINED,   .tag_lf = TAG_TYPE_UNDEFINED, },  // 5
-        { .enabled_hf = false, .enabled_lf = false, .tag_hf = TAG_TYPE_UNDEFINED,   .tag_lf = TAG_TYPE_UNDEFINED, },  // 6
-        { .enabled_hf = false, .enabled_lf = false, .tag_hf = TAG_TYPE_UNDEFINED,   .tag_lf = TAG_TYPE_UNDEFINED, },  // 7
-        { .enabled_hf = false, .enabled_lf = false, .tag_hf = TAG_TYPE_UNDEFINED,   .tag_lf = TAG_TYPE_UNDEFINED, },  // 8
-    },
+    .slots =
+        {
+            {
+                .enabled_hf = true,
+                .enabled_lf = true,
+                .tag_hf = TAG_TYPE_MIFARE_1024,
+                .tag_lf = TAG_TYPE_EM410X,
+            }, // 1
+            {
+                .enabled_hf = true,
+                .enabled_lf = false,
+                .tag_hf = TAG_TYPE_MF0ICU1,
+                .tag_lf = TAG_TYPE_UNDEFINED,
+            }, // 2
+            {
+                .enabled_hf = false,
+                .enabled_lf = true,
+                .tag_hf = TAG_TYPE_UNDEFINED,
+                .tag_lf = TAG_TYPE_EM410X,
+            }, // 3
+            {
+                .enabled_hf = false,
+                .enabled_lf = false,
+                .tag_hf = TAG_TYPE_UNDEFINED,
+                .tag_lf = TAG_TYPE_UNDEFINED,
+            }, // 4
+            {
+                .enabled_hf = false,
+                .enabled_lf = false,
+                .tag_hf = TAG_TYPE_UNDEFINED,
+                .tag_lf = TAG_TYPE_UNDEFINED,
+            }, // 5
+            {
+                .enabled_hf = false,
+                .enabled_lf = false,
+                .tag_hf = TAG_TYPE_UNDEFINED,
+                .tag_lf = TAG_TYPE_UNDEFINED,
+            }, // 6
+            {
+                .enabled_hf = false,
+                .enabled_lf = false,
+                .tag_hf = TAG_TYPE_UNDEFINED,
+                .tag_lf = TAG_TYPE_UNDEFINED,
+            }, // 7
+            {
+                .enabled_hf = false,
+                .enabled_lf = false,
+                .tag_hf = TAG_TYPE_UNDEFINED,
+                .tag_lf = TAG_TYPE_UNDEFINED,
+            }, // 8
+        },
 };
 // The card slot configuration unique CRC, once the slot configuration changes, can be checked by CRC
 static uint16_t m_slot_config_crc;
@@ -91,35 +132,59 @@ static uint16_t m_slot_config_crc;
  */
 static tag_base_handler_map_t tag_base_map[] = {
     // LF tag emulation
-    {TAG_SENSE_LF, TAG_TYPE_EM410X,      lf_tag_data_loadcb,           lf_tag_em410x_data_savecb,    lf_tag_em410x_data_factory,    &m_tag_data_lf},
-    {TAG_SENSE_LF, TAG_TYPE_EM410X_ELECTRA, lf_tag_data_loadcb,        lf_tag_em410x_data_savecb,    lf_tag_em410x_data_factory,    &m_tag_data_lf},
-    {TAG_SENSE_LF, TAG_TYPE_HID_PROX,    lf_tag_data_loadcb,           lf_tag_hidprox_data_savecb,   lf_tag_hidprox_data_factory,   &m_tag_data_lf},
-    {TAG_SENSE_LF, TAG_TYPE_IOPROX,      lf_tag_data_loadcb,           lf_tag_ioprox_data_savecb,    lf_tag_ioprox_data_factory,    &m_tag_data_lf},
-    {TAG_SENSE_LF, TAG_TYPE_PARADOX,     lf_tag_data_loadcb,           lf_tag_paradox_data_savecb,  lf_tag_paradox_data_factory,  &m_tag_data_lf},
-    {TAG_SENSE_LF, TAG_TYPE_VIKING,      lf_tag_data_loadcb,           lf_tag_viking_data_savecb,    lf_tag_viking_data_factory,    &m_tag_data_lf},
-    {TAG_SENSE_LF, TAG_TYPE_PAC,         lf_tag_data_loadcb,           lf_tag_pac_data_savecb,       lf_tag_pac_data_factory,       &m_tag_data_lf},
-    {TAG_SENSE_LF, TAG_TYPE_JABLOTRON,   lf_tag_data_loadcb,           lf_tag_jablotron_data_savecb, lf_tag_jablotron_data_factory, &m_tag_data_lf},
-    {TAG_SENSE_LF, TAG_TYPE_IDTECK,      lf_tag_data_loadcb,           lf_tag_idteck_data_savecb,    lf_tag_idteck_data_factory,    &m_tag_data_lf},
-    {TAG_SENSE_LF, TAG_TYPE_FARPOINTE_PYRAMID, lf_tag_data_loadcb,     lf_tag_pyramid_data_savecb,   lf_tag_pyramid_data_factory,   &m_tag_data_lf},
+    {TAG_SENSE_LF, TAG_TYPE_EM410X, lf_tag_data_loadcb, lf_tag_em410x_data_savecb, lf_tag_em410x_data_factory,
+     &m_tag_data_lf},
+    {TAG_SENSE_LF, TAG_TYPE_EM410X_ELECTRA, lf_tag_data_loadcb, lf_tag_em410x_data_savecb, lf_tag_em410x_data_factory,
+     &m_tag_data_lf},
+    {TAG_SENSE_LF, TAG_TYPE_HID_PROX, lf_tag_data_loadcb, lf_tag_hidprox_data_savecb, lf_tag_hidprox_data_factory,
+     &m_tag_data_lf},
+    {TAG_SENSE_LF, TAG_TYPE_IOPROX, lf_tag_data_loadcb, lf_tag_ioprox_data_savecb, lf_tag_ioprox_data_factory,
+     &m_tag_data_lf},
+    {TAG_SENSE_LF, TAG_TYPE_PARADOX, lf_tag_data_loadcb, lf_tag_paradox_data_savecb, lf_tag_paradox_data_factory,
+     &m_tag_data_lf},
+    {TAG_SENSE_LF, TAG_TYPE_VIKING, lf_tag_data_loadcb, lf_tag_viking_data_savecb, lf_tag_viking_data_factory,
+     &m_tag_data_lf},
+    {TAG_SENSE_LF, TAG_TYPE_PAC, lf_tag_data_loadcb, lf_tag_pac_data_savecb, lf_tag_pac_data_factory, &m_tag_data_lf},
+    {TAG_SENSE_LF, TAG_TYPE_JABLOTRON, lf_tag_data_loadcb, lf_tag_jablotron_data_savecb, lf_tag_jablotron_data_factory,
+     &m_tag_data_lf},
+    {TAG_SENSE_LF, TAG_TYPE_IDTECK, lf_tag_data_loadcb, lf_tag_idteck_data_savecb, lf_tag_idteck_data_factory,
+     &m_tag_data_lf},
+    {TAG_SENSE_LF, TAG_TYPE_FARPOINTE_PYRAMID, lf_tag_data_loadcb, lf_tag_pyramid_data_savecb,
+     lf_tag_pyramid_data_factory, &m_tag_data_lf},
     // MF1 tag emulation
-    {TAG_SENSE_HF, TAG_TYPE_MIFARE_Mini, nfc_tag_mf1_data_loadcb,      nfc_tag_mf1_data_savecb,      nfc_tag_mf1_data_factory,      &m_tag_data_hf},
-    {TAG_SENSE_HF, TAG_TYPE_MIFARE_1024, nfc_tag_mf1_data_loadcb,      nfc_tag_mf1_data_savecb,      nfc_tag_mf1_data_factory,      &m_tag_data_hf},
-    {TAG_SENSE_HF, TAG_TYPE_MIFARE_2048, nfc_tag_mf1_data_loadcb,      nfc_tag_mf1_data_savecb,      nfc_tag_mf1_data_factory,      &m_tag_data_hf},
-    {TAG_SENSE_HF, TAG_TYPE_MIFARE_4096, nfc_tag_mf1_data_loadcb,      nfc_tag_mf1_data_savecb,      nfc_tag_mf1_data_factory,      &m_tag_data_hf},
+    {TAG_SENSE_HF, TAG_TYPE_MIFARE_Mini, nfc_tag_mf1_data_loadcb, nfc_tag_mf1_data_savecb, nfc_tag_mf1_data_factory,
+     &m_tag_data_hf},
+    {TAG_SENSE_HF, TAG_TYPE_MIFARE_1024, nfc_tag_mf1_data_loadcb, nfc_tag_mf1_data_savecb, nfc_tag_mf1_data_factory,
+     &m_tag_data_hf},
+    {TAG_SENSE_HF, TAG_TYPE_MIFARE_2048, nfc_tag_mf1_data_loadcb, nfc_tag_mf1_data_savecb, nfc_tag_mf1_data_factory,
+     &m_tag_data_hf},
+    {TAG_SENSE_HF, TAG_TYPE_MIFARE_4096, nfc_tag_mf1_data_loadcb, nfc_tag_mf1_data_savecb, nfc_tag_mf1_data_factory,
+     &m_tag_data_hf},
     // NTAG tag emulation
-    {TAG_SENSE_HF, TAG_TYPE_NTAG_210,    nfc_tag_mf0_ntag_data_loadcb, nfc_tag_mf0_ntag_data_savecb, nfc_tag_mf0_ntag_data_factory, &m_tag_data_hf},
-    {TAG_SENSE_HF, TAG_TYPE_NTAG_212,    nfc_tag_mf0_ntag_data_loadcb, nfc_tag_mf0_ntag_data_savecb, nfc_tag_mf0_ntag_data_factory, &m_tag_data_hf},
-    {TAG_SENSE_HF, TAG_TYPE_NTAG_213,    nfc_tag_mf0_ntag_data_loadcb, nfc_tag_mf0_ntag_data_savecb, nfc_tag_mf0_ntag_data_factory, &m_tag_data_hf},
-    {TAG_SENSE_HF, TAG_TYPE_NTAG_215,    nfc_tag_mf0_ntag_data_loadcb, nfc_tag_mf0_ntag_data_savecb, nfc_tag_mf0_ntag_data_factory, &m_tag_data_hf},
-    {TAG_SENSE_HF, TAG_TYPE_NTAG_216,    nfc_tag_mf0_ntag_data_loadcb, nfc_tag_mf0_ntag_data_savecb, nfc_tag_mf0_ntag_data_factory, &m_tag_data_hf},
+    {TAG_SENSE_HF, TAG_TYPE_NTAG_210, nfc_tag_mf0_ntag_data_loadcb, nfc_tag_mf0_ntag_data_savecb,
+     nfc_tag_mf0_ntag_data_factory, &m_tag_data_hf},
+    {TAG_SENSE_HF, TAG_TYPE_NTAG_212, nfc_tag_mf0_ntag_data_loadcb, nfc_tag_mf0_ntag_data_savecb,
+     nfc_tag_mf0_ntag_data_factory, &m_tag_data_hf},
+    {TAG_SENSE_HF, TAG_TYPE_NTAG_213, nfc_tag_mf0_ntag_data_loadcb, nfc_tag_mf0_ntag_data_savecb,
+     nfc_tag_mf0_ntag_data_factory, &m_tag_data_hf},
+    {TAG_SENSE_HF, TAG_TYPE_NTAG_215, nfc_tag_mf0_ntag_data_loadcb, nfc_tag_mf0_ntag_data_savecb,
+     nfc_tag_mf0_ntag_data_factory, &m_tag_data_hf},
+    {TAG_SENSE_HF, TAG_TYPE_NTAG_216, nfc_tag_mf0_ntag_data_loadcb, nfc_tag_mf0_ntag_data_savecb,
+     nfc_tag_mf0_ntag_data_factory, &m_tag_data_hf},
     // MF0 tag emulation
-    {TAG_SENSE_HF, TAG_TYPE_MF0ICU1,     nfc_tag_mf0_ntag_data_loadcb, nfc_tag_mf0_ntag_data_savecb, nfc_tag_mf0_ntag_data_factory, &m_tag_data_hf},
-    {TAG_SENSE_HF, TAG_TYPE_MF0ICU2,     nfc_tag_mf0_ntag_data_loadcb, nfc_tag_mf0_ntag_data_savecb, nfc_tag_mf0_ntag_data_factory, &m_tag_data_hf},
-    {TAG_SENSE_HF, TAG_TYPE_MF0UL11,     nfc_tag_mf0_ntag_data_loadcb, nfc_tag_mf0_ntag_data_savecb, nfc_tag_mf0_ntag_data_factory, &m_tag_data_hf},
-    {TAG_SENSE_HF, TAG_TYPE_MF0UL21,     nfc_tag_mf0_ntag_data_loadcb, nfc_tag_mf0_ntag_data_savecb, nfc_tag_mf0_ntag_data_factory, &m_tag_data_hf},
+    {TAG_SENSE_HF, TAG_TYPE_MF0ICU1, nfc_tag_mf0_ntag_data_loadcb, nfc_tag_mf0_ntag_data_savecb,
+     nfc_tag_mf0_ntag_data_factory, &m_tag_data_hf},
+    {TAG_SENSE_HF, TAG_TYPE_MF0ICU2, nfc_tag_mf0_ntag_data_loadcb, nfc_tag_mf0_ntag_data_savecb,
+     nfc_tag_mf0_ntag_data_factory, &m_tag_data_hf},
+    {TAG_SENSE_HF, TAG_TYPE_MF0UL11, nfc_tag_mf0_ntag_data_loadcb, nfc_tag_mf0_ntag_data_savecb,
+     nfc_tag_mf0_ntag_data_factory, &m_tag_data_hf},
+    {TAG_SENSE_HF, TAG_TYPE_MF0UL21, nfc_tag_mf0_ntag_data_loadcb, nfc_tag_mf0_ntag_data_savecb,
+     nfc_tag_mf0_ntag_data_factory, &m_tag_data_hf},
     // ISO14443-4 T=CL emulation
-    {TAG_SENSE_HF, TAG_TYPE_HF14A_4,     nfc_tag_14a_4_data_loadcb,    nfc_tag_14a_4_data_savecb,    nfc_tag_14a_4_data_factory,    &m_tag_data_hf},
-    {TAG_SENSE_HF, TAG_TYPE_SEOS,        nfc_tag_seos_data_loadcb,     nfc_tag_seos_data_savecb,     nfc_tag_seos_data_factory,     &m_tag_data_hf},
+    {TAG_SENSE_HF, TAG_TYPE_HF14A_4, nfc_tag_14a_4_data_loadcb, nfc_tag_14a_4_data_savecb, nfc_tag_14a_4_data_factory,
+     &m_tag_data_hf},
+    {TAG_SENSE_HF, TAG_TYPE_SEOS, nfc_tag_seos_data_loadcb, nfc_tag_seos_data_savecb, nfc_tag_seos_data_factory,
+     &m_tag_data_hf},
 };
 
 static void tag_emulation_load_config(void);
@@ -267,7 +332,7 @@ static void save_data_by_tag_type(uint8_t slot, tag_specific_type_t tag_type) {
     // The length of the data to be saved by the user should not exceed the size of the global buffer
     int data_byte_length = 0;
     tag_datas_savecb_t fn_savecb = get_data_savecb_from_tag_type(tag_type);
-    if (fn_savecb == NULL) {  // Make sure that there is a real estate process
+    if (fn_savecb == NULL) { // Make sure that there is a real estate process
         NRF_LOG_INFO("Tag data saver no impl.");
         return;
     }
@@ -359,13 +424,11 @@ void tag_emulation_delete_data(uint8_t slot, tag_sense_type_t sense_type) {
         case TAG_SENSE_HF: {
             slotConfig.slots[slot].tag_hf = TAG_TYPE_UNDEFINED;
             slotConfig.slots[slot].enabled_hf = false;
-        }
-        break;
+        } break;
         case TAG_SENSE_LF: {
             slotConfig.slots[slot].tag_lf = TAG_TYPE_UNDEFINED;
             slotConfig.slots[slot].enabled_lf = false;
-        }
-        break;
+        } break;
         default:
             break;
     }
@@ -424,7 +487,7 @@ void tag_emulation_sense_switch(tag_sense_type_t type, bool enable) {
             break;
         case TAG_SENSE_HF:
             if (enable && (slotConfig.slots[slot].enabled_hf) &&
-                    (slotConfig.slots[slot].tag_hf != TAG_TYPE_UNDEFINED)) {
+                (slotConfig.slots[slot].tag_hf != TAG_TYPE_UNDEFINED)) {
                 nfc_tag_14a_sense_switch(true);
             } else {
                 nfc_tag_14a_sense_switch(false);
@@ -432,7 +495,7 @@ void tag_emulation_sense_switch(tag_sense_type_t type, bool enable) {
             break;
         case TAG_SENSE_LF:
             if (enable && (slotConfig.slots[slot].enabled_lf) &&
-                    (slotConfig.slots[slot].tag_lf != TAG_TYPE_UNDEFINED)) {
+                (slotConfig.slots[slot].tag_lf != TAG_TYPE_UNDEFINED)) {
                 lf_tag_125khz_sense_switch(true);
             } else {
                 lf_tag_125khz_sense_switch(false);
@@ -460,7 +523,8 @@ static void tag_emulation_migrate_slot_config_v0_to_v8(void) {
             }
         }
         slotConfig.slots[i].enabled_hf = slotConfig.slots[i].tag_hf != TAG_TYPE_UNDEFINED ? enabled : false;
-        NRF_LOG_INFO("Slot %i HF: %02X->%04X enabled:%i", i, tmpbuf[4 + (i * 4) + 2], slotConfig.slots[i].tag_hf, slotConfig.slots[i].enabled_hf);
+        NRF_LOG_INFO("Slot %i HF: %02X->%04X enabled:%i", i, tmpbuf[4 + (i * 4) + 2], slotConfig.slots[i].tag_hf,
+                     slotConfig.slots[i].enabled_hf);
 
         slotConfig.slots[i].tag_lf = tmpbuf[4 + (i * 4) + 3];
         for (uint8_t j = 0; j < ARRAYLEN(tag_specific_type_old2new_lf_values); j++) {
@@ -469,7 +533,8 @@ static void tag_emulation_migrate_slot_config_v0_to_v8(void) {
             }
         }
         slotConfig.slots[i].enabled_lf = slotConfig.slots[i].tag_lf != TAG_TYPE_UNDEFINED ? enabled : false;
-        NRF_LOG_INFO("Slot %i LF: %02X->%04X enabled:%i", i, tmpbuf[4 + (i * 4) + 3], slotConfig.slots[i].tag_lf, slotConfig.slots[i].enabled_lf);
+        NRF_LOG_INFO("Slot %i LF: %02X->%04X enabled:%i", i, tmpbuf[4 + (i * 4) + 3], slotConfig.slots[i].tag_lf,
+                     slotConfig.slots[i].enabled_lf);
     }
 }
 
@@ -495,7 +560,8 @@ static void tag_emulation_migrate_slot_config(void) {
         case TAG_SLOT_CONFIG_CURRENT_VERSION:
             break;
         default:
-            NRF_LOG_ERROR("Unsupported slotConfig migration attempted! (%d -> %d)", slotConfig.version, TAG_SLOT_CONFIG_CURRENT_VERSION);
+            NRF_LOG_ERROR("Unsupported slotConfig migration attempted! (%d -> %d)", slotConfig.version,
+                          TAG_SLOT_CONFIG_CURRENT_VERSION);
             break;
     }
 }
@@ -506,12 +572,13 @@ static void tag_emulation_migrate_slot_config(void) {
 static void tag_emulation_load_config(void) {
     uint16_t length = sizeof(slotConfig);
     // Read the card slot configuration data
-    bool ret = fds_read_sync(FDS_EMULATION_CONFIG_FILE_ID, FDS_EMULATION_CONFIG_RECORD_KEY, &length, (uint8_t *)&slotConfig);
+    bool ret =
+        fds_read_sync(FDS_EMULATION_CONFIG_FILE_ID, FDS_EMULATION_CONFIG_RECORD_KEY, &length, (uint8_t *)&slotConfig);
     if (ret) {
         // After the reading is completed, we will save a BCC of the current configuration. When it is stored later, it can be used as a reference for the contrast between changes.
         calc_14a_crc_lut((uint8_t *)&slotConfig, sizeof(slotConfig), (uint8_t *)&m_slot_config_crc);
         NRF_LOG_INFO("Load tag slot config done.");
-        if (slotConfig.version < TAG_SLOT_CONFIG_CURRENT_VERSION) {  // old slotConfig, need to migrate
+        if (slotConfig.version < TAG_SLOT_CONFIG_CURRENT_VERSION) { // old slotConfig, need to migrate
             tag_emulation_migrate_slot_config();
         }
     } else {
@@ -526,9 +593,10 @@ static void tag_emulation_save_config(void) {
     // We are configured the card slot configuration, and we need to calculate the current card slot configuration CRC code to judge whether the data below is updated
     uint16_t new_calc_crc;
     calc_14a_crc_lut((uint8_t *)&slotConfig, sizeof(slotConfig), (uint8_t *)&new_calc_crc);
-    if (new_calc_crc != m_slot_config_crc) {  // Before saving, make sure that the card slot configuration has changed
+    if (new_calc_crc != m_slot_config_crc) { // Before saving, make sure that the card slot configuration has changed
         NRF_LOG_INFO("Save tag slot config start.");
-        bool ret = fds_write_sync(FDS_EMULATION_CONFIG_FILE_ID, FDS_EMULATION_CONFIG_RECORD_KEY, sizeof(slotConfig), (uint8_t *)&slotConfig);
+        bool ret = fds_write_sync(FDS_EMULATION_CONFIG_FILE_ID, FDS_EMULATION_CONFIG_RECORD_KEY, sizeof(slotConfig),
+                                  (uint8_t *)&slotConfig);
         if (ret) {
             NRF_LOG_INFO("Save tag slot config success.");
             m_slot_config_crc = new_calc_crc;
@@ -560,16 +628,16 @@ void tag_emulation_sense_end(void) {
  * Initialized tag emulation
  */
 void tag_emulation_init(void) {
-    tag_emulation_load_config();  // Configuration of loading the card slot of the emulation card
-    tag_emulation_load_data();    // Load the data of the emulated card
+    tag_emulation_load_config(); // Configuration of loading the card slot of the emulation card
+    tag_emulation_load_data();   // Load the data of the emulated card
 }
 
 /**
  * Save the tag data (written from RAM to Flash)
  */
 void tag_emulation_save(void) {
-    tag_emulation_save_config();  // Save the card slot configuration
-    tag_emulation_save_data();    // Save card slot data
+    tag_emulation_save_config(); // Save the card slot configuration
+    tag_emulation_save_data();   // Save card slot data
 }
 
 /**
@@ -583,8 +651,8 @@ uint8_t tag_emulation_get_slot(void) {
  * Set the currently activated card slot index
  */
 void tag_emulation_set_slot(uint8_t index) {
-    slotConfig.active_slot = index;  // Re -set to the new switched card slot
-    rgb_marquee_reset();             // force animation color refresh according to new slot
+    slotConfig.active_slot = index; // Re -set to the new switched card slot
+    rgb_marquee_reset();            // force animation color refresh according to new slot
 }
 
 /**
@@ -595,10 +663,10 @@ void tag_emulation_change_slot(uint8_t index, bool sense_disable) {
         // Turn off the analog card to avoid triggering the emulation when switching the card slot
         tag_emulation_sense_end();
     }
-    tag_emulation_save_data();      // Save the data of the current card, in case of there is a change
-    g_is_tag_emulating = false;     // Reset the emulating flag
-    tag_emulation_set_slot(index);  // Update the index of the activated card slot
-    tag_emulation_load_data();      // Then reload the data of the card slot
+    tag_emulation_save_data();     // Save the data of the current card, in case of there is a change
+    g_is_tag_emulating = false;    // Reset the emulating flag
+    tag_emulation_set_slot(index); // Update the index of the activated card slot
+    tag_emulation_load_data();     // Then reload the data of the card slot
     if (sense_disable) {
         // According to the configuration of the new card slot, the monitoring status of our update
         tag_emulation_sense_run();
@@ -637,14 +705,16 @@ void tag_emulation_slot_set_enable(uint8_t slot, tag_sense_type_t sense_type, bo
 uint8_t tag_emulation_slot_find_next(uint8_t slot_now) {
     uint8_t start_slot = (slot_now + 1 == TAG_MAX_SLOT_NUM) ? 0 : slot_now + 1;
     for (uint8_t i = start_slot;;) {
-        if (i == slot_now) return slot_now;                                              // No other activated card slots were found after a loop
-        if (slotConfig.slots[i].enabled_hf || slotConfig.slots[i].enabled_lf) return i;  // Check whether the card slot that is currently traversed is enabled, so that the capacity determines that the current card slot is the card slot that can effectively enable capacity
+        if (i == slot_now)
+            return slot_now; // No other activated card slots were found after a loop
+        if (slotConfig.slots[i].enabled_hf || slotConfig.slots[i].enabled_lf)
+            return i; // Check whether the card slot that is currently traversed is enabled, so that the capacity determines that the current card slot is the card slot that can effectively enable capacity
         i++;
-        if (i == TAG_MAX_SLOT_NUM) {  // Continue the next cycle
+        if (i == TAG_MAX_SLOT_NUM) { // Continue the next cycle
             i = 0;
         }
     }
-    return slot_now;  // If you cannot find it, the specified return value of the pass is returned by default
+    return slot_now; // If you cannot find it, the specified return value of the pass is returned by default
 }
 
 /**
@@ -653,15 +723,17 @@ uint8_t tag_emulation_slot_find_next(uint8_t slot_now) {
 uint8_t tag_emulation_slot_find_prev(uint8_t slot_now) {
     uint8_t start_slot = (slot_now == 0) ? (TAG_MAX_SLOT_NUM - 1) : slot_now - 1;
     for (uint8_t i = start_slot;;) {
-        if (i == slot_now) return slot_now;                                              // No other activated card slots were found after a loop
-        if (slotConfig.slots[i].enabled_hf || slotConfig.slots[i].enabled_lf) return i;  // Check whether the card slot that is currently traversed is enabled, so that the capacity determines that the current card slot is the card slot that can effectively enable capacity
-        if (i == 0) {                                                                    // Continue the next cycle
+        if (i == slot_now)
+            return slot_now; // No other activated card slots were found after a loop
+        if (slotConfig.slots[i].enabled_hf || slotConfig.slots[i].enabled_lf)
+            return i; // Check whether the card slot that is currently traversed is enabled, so that the capacity determines that the current card slot is the card slot that can effectively enable capacity
+        if (i == 0) { // Continue the next cycle
             i = TAG_MAX_SLOT_NUM - 1;
         } else {
             i--;
         }
     }
-    return slot_now;  // If you cannot find it, the specified return value of the pass is returned by default
+    return slot_now; // If you cannot find it, the specified return value of the pass is returned by default
 }
 
 /**
@@ -680,7 +752,7 @@ void tag_emulation_change_type(uint8_t slot, tag_specific_type_t tag_type) {
             break;
         }
         default:
-            break;  // never happen
+            break; // never happen
     }
     NRF_LOG_INFO("tag type = %d", tag_type);
     // After the update is completed, we need to notify the relevant data in the update of the memory

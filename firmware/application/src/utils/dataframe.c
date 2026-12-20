@@ -10,7 +10,7 @@ NRF_LOG_MODULE_REGISTER();
 static netdata_frame_raw_t m_netdata_frame_rx_buf;
 static netdata_frame_raw_t m_netdata_frame_tx_buf;
 static data_frame_tx_t m_frame_tx_buf_info = {
-    .buffer = (uint8_t *) &m_netdata_frame_tx_buf,  // default buffer
+    .buffer = (uint8_t *)&m_netdata_frame_tx_buf, // default buffer
 };
 static uint16_t m_data_rx_position = 0;
 static uint16_t m_data_cmd;
@@ -55,11 +55,13 @@ data_frame_tx_t *data_frame_make(uint16_t cmd, uint16_t status, uint16_t data_le
     //     NRF_LOG_HEXDUMP_INFO(data, data_length);
     // }
 
-    netdata_frame_postamble_t *tx_post = (netdata_frame_postamble_t *)((uint8_t *)&m_netdata_frame_tx_buf + sizeof(netdata_frame_preamble_t) + data_length);
+    netdata_frame_postamble_t *tx_post = (netdata_frame_postamble_t *)((uint8_t *)&m_netdata_frame_tx_buf +
+                                                                       sizeof(netdata_frame_preamble_t) + data_length);
     // sof
     m_netdata_frame_tx_buf.pre.sof = NETDATA_FRAME_SOF;
     // sof lrc
-    m_netdata_frame_tx_buf.pre.lrc1 = compute_lrc((uint8_t *)&m_netdata_frame_tx_buf.pre, offsetof(netdata_frame_preamble_t, lrc1));
+    m_netdata_frame_tx_buf.pre.lrc1 =
+        compute_lrc((uint8_t *)&m_netdata_frame_tx_buf.pre, offsetof(netdata_frame_preamble_t, lrc1));
     // cmd
     m_netdata_frame_tx_buf.pre.cmd = U16HTONS(cmd);
     // status
@@ -67,7 +69,8 @@ data_frame_tx_t *data_frame_make(uint16_t cmd, uint16_t status, uint16_t data_le
     // data_length
     m_netdata_frame_tx_buf.pre.len = U16HTONS(data_length);
     // head lrc
-    m_netdata_frame_tx_buf.pre.lrc2 = compute_lrc((uint8_t *)&m_netdata_frame_tx_buf.pre, offsetof(netdata_frame_preamble_t, lrc2));
+    m_netdata_frame_tx_buf.pre.lrc2 =
+        compute_lrc((uint8_t *)&m_netdata_frame_tx_buf.pre, offsetof(netdata_frame_preamble_t, lrc2));
     // data
     if (data_length > 0) {
         memcpy(&m_netdata_frame_tx_buf.data, data, data_length);
@@ -115,14 +118,16 @@ void data_frame_receive(uint8_t *data, uint16_t length) {
                 return;
             }
         } else if (m_data_rx_position == offsetof(netdata_frame_preamble_t, lrc1)) {
-            if (m_netdata_frame_rx_buf.pre.lrc1 != compute_lrc((uint8_t *)&m_netdata_frame_rx_buf.pre, offsetof(netdata_frame_preamble_t, lrc1))) {
+            if (m_netdata_frame_rx_buf.pre.lrc1 !=
+                compute_lrc((uint8_t *)&m_netdata_frame_rx_buf.pre, offsetof(netdata_frame_preamble_t, lrc1))) {
                 // not sof lrc byte
                 NRF_LOG_ERROR("Data frame sof lrc error.");
                 data_frame_reset();
                 return;
             }
-        } else if (m_data_rx_position == offsetof(netdata_frame_preamble_t, lrc2)) {  // frame head lrc
-            if (m_netdata_frame_rx_buf.pre.lrc2 != compute_lrc((uint8_t *)&m_netdata_frame_rx_buf.pre, offsetof(netdata_frame_preamble_t, lrc2))) {
+        } else if (m_data_rx_position == offsetof(netdata_frame_preamble_t, lrc2)) { // frame head lrc
+            if (m_netdata_frame_rx_buf.pre.lrc2 !=
+                compute_lrc((uint8_t *)&m_netdata_frame_rx_buf.pre, offsetof(netdata_frame_preamble_t, lrc2))) {
                 // frame head lrc error
                 NRF_LOG_ERROR("Data frame head lrc error.");
                 data_frame_reset();
@@ -139,10 +144,12 @@ void data_frame_receive(uint8_t *data, uint16_t length) {
                 data_frame_reset();
                 return;
             }
-        } else if (m_data_rx_position >= offsetof(netdata_frame_raw_t, data)) {   // frame data
+        } else if (m_data_rx_position >= offsetof(netdata_frame_raw_t, data)) { // frame data
             // check all data ready.
             if (m_data_rx_position == (sizeof(netdata_frame_preamble_t) + m_data_len)) {
-                netdata_frame_postamble_t *rx_post = (netdata_frame_postamble_t *)((uint8_t *)&m_netdata_frame_rx_buf + sizeof(netdata_frame_preamble_t) + m_data_len);
+                netdata_frame_postamble_t *rx_post =
+                    (netdata_frame_postamble_t *)((uint8_t *)&m_netdata_frame_rx_buf +
+                                                  sizeof(netdata_frame_preamble_t) + m_data_len);
                 if (rx_post->lrc3 == compute_lrc((uint8_t *)&m_netdata_frame_rx_buf.data, m_data_len)) {
                     // ok, lrc for data is check success.
                     // and we are receive completed

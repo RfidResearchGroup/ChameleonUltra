@@ -8,7 +8,7 @@
 extern "C" {
 #endif
 
-typedef void (*RIO_CALLBACK_S)(void);  // Call the function format
+typedef void (*RIO_CALLBACK_S)(void); // Call the function format
 
 void register_rio_callback(RIO_CALLBACK_S P);
 void unregister_rio_callback(void);

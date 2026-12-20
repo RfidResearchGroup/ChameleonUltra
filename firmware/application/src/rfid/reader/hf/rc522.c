@@ -23,7 +23,6 @@
 #include "nrf_log_default_backends.h"
 NRF_LOG_MODULE_REGISTER();
 
-
 #define RC522_DOSEL nrf_gpio_pin_clear(HF_SPI_SELECT)
 #define RC522_UNSEL nrf_gpio_pin_set(HF_SPI_SELECT)
 
@@ -39,8 +38,8 @@ static uint16_t g_com_timeout_ms = DEF_COM_TIMEOUT;
 static autotimer *g_timeout_auto_timer;
 
 // RC522 SPI
-#define SPI_INSTANCE  0 /**< SPI instance index. */
-static const nrf_drv_spi_t s_spiHandle = NRF_DRV_SPI_INSTANCE(SPI_INSTANCE);    // SPI instance
+#define SPI_INSTANCE 0                                                       /**< SPI instance index. */
+static const nrf_drv_spi_t s_spiHandle = NRF_DRV_SPI_INSTANCE(SPI_INSTANCE); // SPI instance
 
 /*
 Default HF 14a config is set to:
@@ -49,7 +48,7 @@ Default HF 14a config is set to:
     forcecl3 = 0 (auto)
     forcerats = 0 (auto)
 */
-static hf14a_config_t hf14aconfig = { 0, 0, 0, 0 };
+static hf14a_config_t hf14aconfig = {0, 0, 0, 0};
 
 #define ONCE_OPT __attribute__((optimize("O3")))
 
@@ -64,12 +63,14 @@ uint8_t read_register_single(uint8_t Address) {
     Address = (uint8_t)(((Address << 1) & 0x7E) | 0x80);
 
     NRF_SPI0->TXD = Address;
-    while (NRF_SPI0->EVENTS_READY == 0);
+    while (NRF_SPI0->EVENTS_READY == 0)
+        ;
     NRF_SPI0->EVENTS_READY = 0;
     (void)NRF_SPI0->RXD;
 
     NRF_SPI0->TXD = Address;
-    while (NRF_SPI0->EVENTS_READY == 0);
+    while (NRF_SPI0->EVENTS_READY == 0)
+        ;
     NRF_SPI0->EVENTS_READY = 0;
     Address = NRF_SPI0->RXD;
 
@@ -84,17 +85,19 @@ void read_register_buffer(uint8_t Address, uint8_t *pInBuffer, uint8_t len) {
     Address = (((Address << 1) & 0x7E) | 0x80);
 
     NRF_SPI0->TXD = Address;
-    while (NRF_SPI0->EVENTS_READY == 0);    // Waiting for transmission ends
+    while (NRF_SPI0->EVENTS_READY == 0)
+        ; // Waiting for transmission ends
     NRF_SPI0->EVENTS_READY = 0;
-    (void)NRF_SPI0->RXD;    //Read once and give a level
+    (void)NRF_SPI0->RXD; //Read once and give a level
 
     uint8_t i = 0;
     do {
         //Then start receiving data
         NRF_SPI0->TXD = Address;
-        while (NRF_SPI0->EVENTS_READY == 0);    //Waiting for transmission
+        while (NRF_SPI0->EVENTS_READY == 0)
+            ; //Waiting for transmission
         NRF_SPI0->EVENTS_READY = 0;
-        pInBuffer[i] = NRF_SPI0->RXD;    // Read once and give a level
+        pInBuffer[i] = NRF_SPI0->RXD; // Read once and give a level
     } while (++i < len);
 
     RC522_UNSEL;
@@ -112,13 +115,15 @@ void ONCE_OPT write_register_single(uint8_t Address, uint8_t value) {
 
     // First pass the address first pass the address
     NRF_SPI0->TXD = Address;
-    while (NRF_SPI0->EVENTS_READY == 0);
+    while (NRF_SPI0->EVENTS_READY == 0)
+        ;
     NRF_SPI0->EVENTS_READY = 0;
     (void)NRF_SPI0->RXD;
 
     //  Passing address
     NRF_SPI0->TXD = value;
-    while (NRF_SPI0->EVENTS_READY == 0);
+    while (NRF_SPI0->EVENTS_READY == 0)
+        ;
     NRF_SPI0->EVENTS_READY = 0;
     (void)NRF_SPI0->RXD;
 
@@ -131,7 +136,8 @@ void write_register_buffer(uint8_t Address, uint8_t *values, uint8_t len) {
     Address = ((Address << 1) & 0x7E);
 
     NRF_SPI0->TXD = Address;
-    while (NRF_SPI0->EVENTS_READY == 0);
+    while (NRF_SPI0->EVENTS_READY == 0)
+        ;
     NRF_SPI0->EVENTS_READY = 0;
     (void)NRF_SPI0->RXD;
 
@@ -139,7 +145,8 @@ void write_register_buffer(uint8_t Address, uint8_t *values, uint8_t len) {
     do {
         // Passing address
         NRF_SPI0->TXD = values[i];
-        while (NRF_SPI0->EVENTS_READY == 0);
+        while (NRF_SPI0->EVENTS_READY == 0)
+            ;
         NRF_SPI0->EVENTS_READY = 0;
         (void)NRF_SPI0->RXD;
     } while (++i < len);
@@ -153,7 +160,7 @@ void write_register_buffer(uint8_t Address, uint8_t *values, uint8_t len) {
 *           mask: Switch
 */
 inline void set_register_mask(uint8_t reg, uint8_t mask) {
-    write_register_single(reg, read_register_single(reg) | mask);  // set bit mask
+    write_register_single(reg, read_register_single(reg) | mask); // set bit mask
 }
 
 /**
@@ -162,7 +169,7 @@ inline void set_register_mask(uint8_t reg, uint8_t mask) {
 *           mask: Switch
 */
 inline void clear_register_mask(uint8_t reg, uint8_t mask) {
-    write_register_single(reg, read_register_single(reg) & ~mask);  // clear bit mask
+    write_register_single(reg, read_register_single(reg) & ~mask); // clear bit mask
 }
 
 /**
@@ -181,7 +188,7 @@ void pcd_14a_reader_init(void) {
         // Initialize SPI
         ret_code_t errCode;
 
-        nrf_drv_spi_config_t spiConfig = NRF_DRV_SPI_DEFAULT_CONFIG;                // Use SPI default configuration
+        nrf_drv_spi_config_t spiConfig = NRF_DRV_SPI_DEFAULT_CONFIG; // Use SPI default configuration
         // Configure the SPI port, pay attention not to set the CSN here, and use the GPIO port control
         spiConfig.miso_pin = HF_SPI_MISO;
         spiConfig.mosi_pin = HF_SPI_MOSI;
@@ -268,53 +275,62 @@ uint16_t pcd_14a_reader_timeout_get() {
 *          POUTLENBIT: Bit the length of the data
 * @retval : Status value mi_ok, successful
 */
-uint8_t pcd_14a_reader_bytes_transfer(uint8_t Command, uint8_t *pIn, uint8_t InLenByte, uint8_t *pOut, uint16_t *pOutLenBit, uint16_t maxOutLenBit) {
-    uint8_t status      = STATUS_HF_ERR_STAT;
-    uint8_t waitFor     = 0x00;
-    uint8_t lastBits    = 0;
-    uint8_t n           = 0;
+uint8_t pcd_14a_reader_bytes_transfer(uint8_t Command, uint8_t *pIn, uint8_t InLenByte, uint8_t *pOut,
+                                      uint16_t *pOutLenBit, uint16_t maxOutLenBit) {
+    uint8_t status = STATUS_HF_ERR_STAT;
+    uint8_t waitFor = 0x00;
+    uint8_t lastBits = 0;
+    uint8_t n = 0;
     uint8_t pcd_err_val = 0;
     uint8_t not_timeout = 0;
 
     switch (Command) {
-        case PCD_AUTHENT:                       //  MiFare certification
-            waitFor = 0x10;                     //  Query the free interrupt logo when the certification card is waiting
+        case PCD_AUTHENT:   //  MiFare certification
+            waitFor = 0x10; //  Query the free interrupt logo when the certification card is waiting
             break;
 
         case PCD_TRANSCEIVE:
-            waitFor = 0x30;                     //  Inquiry the receiving interrupt logo position and Leisure interrupt logo
+            waitFor = 0x30; //  Inquiry the receiving interrupt logo position and Leisure interrupt logo
             break;
     }
 
-    write_register_single(CommandReg,       PCD_IDLE);      //  Flushbuffer clearing the internal FIFO read and writing pointer and ErRreg's Bufferovfl logo position is cleared
-    clear_register_mask(ComIrqReg,      0x80);          //  When Set1 is cleared, the shielding position of commonricqreg is clear zero
-    set_register_mask(FIFOLevelReg,     0x80);          //  Write an empty order
+    write_register_single(
+        CommandReg,
+        PCD_IDLE); //  Flushbuffer clearing the internal FIFO read and writing pointer and ErRreg's Bufferovfl logo position is cleared
+    clear_register_mask(ComIrqReg,
+                        0x80); //  When Set1 is cleared, the shielding position of commonricqreg is clear zero
+    set_register_mask(FIFOLevelReg, 0x80); //  Write an empty order
 
     write_register_buffer(FIFODataReg, pIn, InLenByte); // Write data into FIFODATA
-    write_register_single(CommandReg, Command);             // Write command
+    write_register_single(CommandReg, Command);         // Write command
 
     if (Command == PCD_TRANSCEIVE) {
-        set_register_mask(BitFramingReg, 0x80);     // StartSend places to start the data to send this bit and send and receive commands when it is valid
+        set_register_mask(
+            BitFramingReg,
+            0x80); // StartSend places to start the data to send this bit and send and receive commands when it is valid
     }
 
     if (pOut == NULL) {
         // If the developer does not need to receive data, then return directly after the sending!
-        while ((read_register_single(Status2Reg) & 0x07) == 0x03);
+        while ((read_register_single(Status2Reg) & 0x07) == 0x03)
+            ;
         return STATUS_HF_TAG_OK;
     }
     // Reset the length of the received data
-    *pOutLenBit         = 0;
+    *pOutLenBit = 0;
 
-    bsp_set_timer(g_timeout_auto_timer, 0);         // Before starting the operation, return to zero over time counting
+    bsp_set_timer(g_timeout_auto_timer, 0); // Before starting the operation, return to zero over time counting
 
     do {
-        n = read_register_single(ComIrqReg);                // Read the communication interrupt register to determine whether the current IO task is completed!
+        n = read_register_single(
+            ComIrqReg); // Read the communication interrupt register to determine whether the current IO task is completed!
         not_timeout = NO_TIMEOUT_1MS(g_timeout_auto_timer, g_com_timeout_ms);
-    } while (not_timeout && (!(n & waitFor)));  // Exit conditions: timeout interruption, interrupt with empty command commands
+    } while (not_timeout &&
+             (!(n & waitFor))); // Exit conditions: timeout interruption, interrupt with empty command commands
     // NRF_LOG_INFO("N = %02x\n", n);
 
     if (Command == PCD_TRANSCEIVE) {
-        clear_register_mask(BitFramingReg, 0x80);       // Clean up allows the startsend bit and the bit length position
+        clear_register_mask(BitFramingReg, 0x80); // Clean up allows the startsend bit and the bit length position
     }
 
     // Whether to receive timeout
@@ -325,11 +341,12 @@ uint8_t pcd_14a_reader_bytes_transfer(uint8_t Command, uint8_t *pIn, uint8_t InL
             // Read an error logo register BufferOfI CollErr ParityErr ProtocolErr
             pcd_err_val = read_register_single(ErrorReg);
             // Detect whether there are abnormalities
-            if (pcd_err_val & 0x01) {               // ProtocolErr Error only appears in the following two cases:
-                if (Command == PCD_AUTHENT) {       // During the execution of the MFAUTHENT command, if the number of bytes received by a data stream, the position of the place
+            if (pcd_err_val & 0x01) { // ProtocolErr Error only appears in the following two cases:
+                if (Command ==
+                    PCD_AUTHENT) { // During the execution of the MFAUTHENT command, if the number of bytes received by a data stream, the position of the place
                     // Therefore, we need to deal with it well, assuming that there are problems during the verification process, then we need to think that this is normal
                     status = STATUS_MF_ERR_AUTH;
-                } else {                            // If the SOF is wrong, the position is set up and the receiver is automatically cleared during the start -up stage, which is effective at the rate of 106kbd
+                } else { // If the SOF is wrong, the position is set up and the receiver is automatically cleared during the start -up stage, which is effective at the rate of 106kbd
                     NRF_LOG_INFO("Protocol error\n");
                     status = STATUS_HF_ERR_STAT;
                 }
@@ -337,13 +354,13 @@ uint8_t pcd_14a_reader_bytes_transfer(uint8_t Command, uint8_t *pIn, uint8_t InL
                 // Detecting whether there are even strange errors
                 NRF_LOG_INFO("Parity error\n");
                 status = STATUS_HF_ERR_PARITY;
-            } else if (pcd_err_val & 0x04) {        // Detect whether there are CRC errors
+            } else if (pcd_err_val & 0x04) { // Detect whether there are CRC errors
                 NRF_LOG_INFO("CRC error\n");
                 status = STATUS_HF_ERR_CRC;
-            } else if (pcd_err_val & 0x08) {        // There is a conflict to detect the label
+            } else if (pcd_err_val & 0x08) { // There is a conflict to detect the label
                 NRF_LOG_INFO("Collision tag\n");
                 status = STATUS_HF_COLLISION;
-            } else {                                // There are other unrepaired abnormalities
+            } else { // There are other unrepaired abnormalities
                 NRF_LOG_INFO("HF error: 0x%0x2\n", pcd_err_val);
                 status = STATUS_HF_ERR_STAT;
             }
@@ -351,13 +368,19 @@ uint8_t pcd_14a_reader_bytes_transfer(uint8_t Command, uint8_t *pIn, uint8_t InL
             // Occasionally occur
             // NRF_LOG_INFO("COM OK\n");
             if (Command == PCD_TRANSCEIVE) {
-                n = read_register_single(FIFOLevelReg);                             // Read the number of bytes saved in FIFO
-                if (n == 0) { n = 1; }
+                n = read_register_single(FIFOLevelReg); // Read the number of bytes saved in FIFO
+                if (n == 0) {
+                    n = 1;
+                }
 
-                lastBits = read_register_single(Control522Reg) & 0x07;          // Finally receive the validity of the byte
+                lastBits = read_register_single(Control522Reg) & 0x07; // Finally receive the validity of the byte
 
-                if (lastBits) { *pOutLenBit = (n - 1) * 8 + lastBits; } // N -byte number minus 1 (last byte)+ the number of bits of the last bit The total number of data readings read
-                else { *pOutLenBit = n * 8; }                           // Finally received the entire bytes received by the byte valid
+                if (lastBits) {
+                    *pOutLenBit = (n - 1) * 8 + lastBits;
+                } // N -byte number minus 1 (last byte)+ the number of bits of the last bit The total number of data readings read
+                else {
+                    *pOutLenBit = n * 8;
+                } // Finally received the entire bytes received by the byte valid
 
                 if (*pOutLenBit <= maxOutLenBit) {
                     // Read all the data in FIFO
@@ -365,7 +388,8 @@ uint8_t pcd_14a_reader_bytes_transfer(uint8_t Command, uint8_t *pIn, uint8_t InL
                     // Transmission instructions can be considered success when reading normal data!
                     status = STATUS_HF_TAG_OK;
                 } else {
-                    NRF_LOG_INFO("pcd_14a_reader_bytes_transfer receive response overflow: %d, max = %d\n", *pOutLenBit, maxOutLenBit);
+                    NRF_LOG_INFO("pcd_14a_reader_bytes_transfer receive response overflow: %d, max = %d\n", *pOutLenBit,
+                                 maxOutLenBit);
                     // We can't pass the problem with problems, which is meaningless for the time being
                     *pOutLenBit = 0;
                     // Since there is a problem with the data, let's notify the upper layer and inform me
@@ -403,13 +427,11 @@ uint8_t pcd_14a_reader_bytes_transfer(uint8_t Command, uint8_t *pIn, uint8_t InL
 * @retval : Bit the data of the data responding to the card response when successful,
               Back the corresponding error code when failed.
 */
-uint8_t pcd_14a_reader_bits_transfer(uint8_t *pTx, uint16_t  szTxBits, uint8_t *pTxPar, uint8_t *pRx, uint8_t *pRxPar, uint16_t *pRxLenBit, uint16_t szRxLenBitMax) {
+uint8_t pcd_14a_reader_bits_transfer(uint8_t *pTx, uint16_t szTxBits, uint8_t *pTxPar, uint8_t *pRx, uint8_t *pRxPar,
+                                     uint16_t *pRxLenBit, uint16_t szRxLenBitMax) {
 
     static uint8_t buffer[DEF_FIFO_LENGTH];
-    uint8_t status      = 0,
-            modulus     = 0,
-            i           = 0,
-            dataLen     = 0;
+    uint8_t status = 0, modulus = 0, i = 0, dataLen = 0;
 
     buffer[0] = pTx[0];
     if (szTxBits > 8) {
@@ -421,7 +443,7 @@ uint8_t pcd_14a_reader_bits_transfer(uint8_t *pTx, uint16_t  szTxBits, uint8_t *
             buffer[1] = (pTxPar[0] | (pTx[1] << 1));
             for (i = 2; i < dataLen; i++) {
                 // add the remaining prev byte and parity
-                buffer[i] = ((pTxPar[i - 1] << (i - 1)) | (pTx[ i - 1] >> (9 - i)));
+                buffer[i] = ((pTxPar[i - 1] << (i - 1)) | (pTx[i - 1] >> (9 - i)));
                 // add next byte and push i bits
                 buffer[i] |= (pTx[i] << i);
             }
@@ -441,20 +463,19 @@ uint8_t pcd_14a_reader_bits_transfer(uint8_t *pTx, uint16_t  szTxBits, uint8_t *
         modulus = szTxBits;
     }
 
-    set_register_mask(BitFramingReg, modulus);  // Set the last byte transmission n bit
-    set_register_mask(MfRxReg, 0x10);  // Need to close the puppet school test to enable
+    set_register_mask(BitFramingReg, modulus); // Set the last byte transmission n bit
+    set_register_mask(MfRxReg, 0x10);          // Need to close the puppet school test to enable
 
     status = pcd_14a_reader_bytes_transfer(
-                 PCD_TRANSCEIVE,
-                 buffer,
-                 dataLen,                // Data byte count
-                 buffer,                 // Receiving buffer
-                 pRxLenBit,              // The length of the received data, note that it is the length of the special stream
-                 U8ARR_BIT_LEN(buffer)   // The upper limit of the data that can be collected
-             );
+        PCD_TRANSCEIVE, buffer,
+        dataLen,              // Data byte count
+        buffer,               // Receiving buffer
+        pRxLenBit,            // The length of the received data, note that it is the length of the special stream
+        U8ARR_BIT_LEN(buffer) // The upper limit of the data that can be collected
+    );
 
     clear_register_mask(BitFramingReg, modulus);
-    clear_register_mask(MfRxReg, 0x10);  // Enable Qiqi school inspection
+    clear_register_mask(MfRxReg, 0x10); // Enable Qiqi school inspection
 
     // Simply judge the length of data transmission
     if (status != STATUS_HF_TAG_OK) {
@@ -466,15 +487,16 @@ uint8_t pcd_14a_reader_bits_transfer(uint8_t *pTx, uint16_t  szTxBits, uint8_t *
     modulus = 0;
     if (*pRxLenBit > 8) {
         // Take the remaining, wait for the statistical number of bytes
-        modulus  = *pRxLenBit % 8;
+        modulus = *pRxLenBit % 8;
         // Take the number of bytes, wait for the packaging
-        dataLen  = *pRxLenBit / 8 + (modulus > 0);
+        dataLen = *pRxLenBit / 8 + (modulus > 0);
         // Take the Special Number, this is the length of the final data
         *pRxLenBit = *pRxLenBit - modulus;
 
         // Determine whether the data decoding will overflow
         if (*pRxLenBit > szRxLenBitMax) {
-            NRF_LOG_INFO("pcd_14a_reader_bits_transfer decode parity data overflow: %d, max = %d\n", *pRxLenBit, szRxLenBitMax);
+            NRF_LOG_INFO("pcd_14a_reader_bits_transfer decode parity data overflow: %d, max = %d\n", *pRxLenBit,
+                         szRxLenBitMax);
             // There must be an overflow here, and the length of the data that is valid is reset to avoid misjudgment from external calls.
             *pRxLenBit = 0;
             return STATUS_HF_ERR_STAT;
@@ -505,53 +527,62 @@ uint8_t pcd_14a_reader_bits_transfer(uint8_t *pTx, uint16_t  szTxBits, uint8_t *
 *            - PCD_TRANSMIT_FLAG_NO_RESET_MF_CRYPTO1_ON: Do not reset MFCrypto1On
 * @retval : Status value mi_ok, successful
 */
-uint8_t pcd_14a_reader_bytes_transfer_flags(uint8_t Command, uint8_t *pIn, uint8_t InLenByte, uint8_t *pOut, uint16_t *pOutLenBit, uint16_t maxOutLenBit, uint32_t flags) {
-    uint8_t status      = STATUS_HF_ERR_STAT;
-    uint8_t waitFor     = 0x00;
-    uint8_t lastBits    = 0;
-    uint8_t n           = 0;
+uint8_t pcd_14a_reader_bytes_transfer_flags(uint8_t Command, uint8_t *pIn, uint8_t InLenByte, uint8_t *pOut,
+                                            uint16_t *pOutLenBit, uint16_t maxOutLenBit, uint32_t flags) {
+    uint8_t status = STATUS_HF_ERR_STAT;
+    uint8_t waitFor = 0x00;
+    uint8_t lastBits = 0;
+    uint8_t n = 0;
     uint8_t pcd_err_val = 0;
     uint8_t not_timeout = 0;
 
     switch (Command) {
-        case PCD_AUTHENT:                       //  MiFare certification
-            waitFor = 0x10;                     //  Query the free interrupt logo when the certification card is waiting
+        case PCD_AUTHENT:   //  MiFare certification
+            waitFor = 0x10; //  Query the free interrupt logo when the certification card is waiting
             break;
 
         case PCD_TRANSCEIVE:
-            waitFor = 0x30;                     //  Inquiry the receiving interrupt logo position and Leisure interrupt logo
+            waitFor = 0x30; //  Inquiry the receiving interrupt logo position and Leisure interrupt logo
             break;
     }
 
-    write_register_single(CommandReg,       PCD_IDLE);      //  Flushbuffer clearing the internal FIFO read and writing pointer and ErRreg's Bufferovfl logo position is cleared
-    clear_register_mask(ComIrqReg,      0x80);          //  When Set1 is cleared, the shielding position of commonricqreg is clear zero
-    set_register_mask(FIFOLevelReg,     0x80);          //  Write an empty order
+    write_register_single(
+        CommandReg,
+        PCD_IDLE); //  Flushbuffer clearing the internal FIFO read and writing pointer and ErRreg's Bufferovfl logo position is cleared
+    clear_register_mask(ComIrqReg,
+                        0x80); //  When Set1 is cleared, the shielding position of commonricqreg is clear zero
+    set_register_mask(FIFOLevelReg, 0x80); //  Write an empty order
 
     write_register_buffer(FIFODataReg, pIn, InLenByte); // Write data into FIFODATA
-    write_register_single(CommandReg, Command);             // Write command
+    write_register_single(CommandReg, Command);         // Write command
 
     if (Command == PCD_TRANSCEIVE) {
-        set_register_mask(BitFramingReg, 0x80);     // StartSend places to start the data to send this bit and send and receive commands when it is valid
+        set_register_mask(
+            BitFramingReg,
+            0x80); // StartSend places to start the data to send this bit and send and receive commands when it is valid
     }
 
     if (pOut == NULL) {
         // If the developer does not need to receive data, then return directly after the sending!
-        while ((read_register_single(Status2Reg) & 0x07) == 0x03);
+        while ((read_register_single(Status2Reg) & 0x07) == 0x03)
+            ;
         return STATUS_HF_TAG_OK;
     }
     // Reset the length of the received data
-    *pOutLenBit         = 0;
+    *pOutLenBit = 0;
 
-    bsp_set_timer(g_timeout_auto_timer, 0);         // Before starting the operation, return to zero over time counting
+    bsp_set_timer(g_timeout_auto_timer, 0); // Before starting the operation, return to zero over time counting
 
     do {
-        n = read_register_single(ComIrqReg);                // Read the communication interrupt register to determine whether the current IO task is completed!
+        n = read_register_single(
+            ComIrqReg); // Read the communication interrupt register to determine whether the current IO task is completed!
         not_timeout = NO_TIMEOUT_1MS(g_timeout_auto_timer, g_com_timeout_ms);
-    } while (not_timeout && (!(n & waitFor)));  // Exit conditions: timeout interruption, interrupt with empty command commands
+    } while (not_timeout &&
+             (!(n & waitFor))); // Exit conditions: timeout interruption, interrupt with empty command commands
     // NRF_LOG_INFO("N = %02x\n", n);
 
     if (Command == PCD_TRANSCEIVE) {
-        clear_register_mask(BitFramingReg, 0x80);       // Clean up allows the startsend bit and the bit length position
+        clear_register_mask(BitFramingReg, 0x80); // Clean up allows the startsend bit and the bit length position
     }
 
     // Whether to receive timeout
@@ -562,11 +593,12 @@ uint8_t pcd_14a_reader_bytes_transfer_flags(uint8_t Command, uint8_t *pIn, uint8
             // Read an error logo register BufferOfI CollErr ParityErr ProtocolErr
             pcd_err_val = read_register_single(ErrorReg);
             // Detect whether there are abnormalities
-            if (pcd_err_val & 0x01) {               // ProtocolErr Error only appears in the following two cases:
-                if (Command == PCD_AUTHENT) {       // During the execution of the MFAUTHENT command, if the number of bytes received by a data stream, the position of the place
+            if (pcd_err_val & 0x01) { // ProtocolErr Error only appears in the following two cases:
+                if (Command ==
+                    PCD_AUTHENT) { // During the execution of the MFAUTHENT command, if the number of bytes received by a data stream, the position of the place
                     // Therefore, we need to deal with it well, assuming that there are problems during the verification process, then we need to think that this is normal
                     status = STATUS_MF_ERR_AUTH;
-                } else {                            // If the SOF is wrong, the position is set up and the receiver is automatically cleared during the start -up stage, which is effective at the rate of 106kbd
+                } else { // If the SOF is wrong, the position is set up and the receiver is automatically cleared during the start -up stage, which is effective at the rate of 106kbd
                     NRF_LOG_INFO("Protocol error\n");
                     status = STATUS_HF_ERR_STAT;
                 }
@@ -574,13 +606,13 @@ uint8_t pcd_14a_reader_bytes_transfer_flags(uint8_t Command, uint8_t *pIn, uint8
                 // Detecting whether there are even strange errors
                 NRF_LOG_INFO("Parity error\n");
                 status = STATUS_HF_ERR_PARITY;
-            } else if (pcd_err_val & 0x04) {        // Detect whether there are CRC errors
+            } else if (pcd_err_val & 0x04) { // Detect whether there are CRC errors
                 NRF_LOG_INFO("CRC error\n");
                 status = STATUS_HF_ERR_CRC;
-            } else if (pcd_err_val & 0x08) {        // There is a conflict to detect the label
+            } else if (pcd_err_val & 0x08) { // There is a conflict to detect the label
                 NRF_LOG_INFO("Collision tag\n");
                 status = STATUS_HF_COLLISION;
-            } else {                                // There are other unrepaired abnormalities
+            } else { // There are other unrepaired abnormalities
                 NRF_LOG_INFO("HF error: 0x%0x2\n", pcd_err_val);
                 status = STATUS_HF_ERR_STAT;
             }
@@ -588,13 +620,19 @@ uint8_t pcd_14a_reader_bytes_transfer_flags(uint8_t Command, uint8_t *pIn, uint8
             // Occasionally occur
             // NRF_LOG_INFO("COM OK\n");
             if (Command == PCD_TRANSCEIVE) {
-                n = read_register_single(FIFOLevelReg);                             // Read the number of bytes saved in FIFO
-                if (n == 0) { n = 1; }
+                n = read_register_single(FIFOLevelReg); // Read the number of bytes saved in FIFO
+                if (n == 0) {
+                    n = 1;
+                }
 
-                lastBits = read_register_single(Control522Reg) & 0x07;          // Finally receive the validity of the byte
+                lastBits = read_register_single(Control522Reg) & 0x07; // Finally receive the validity of the byte
 
-                if (lastBits) { *pOutLenBit = (n - 1) * 8 + lastBits; } // N -byte number minus 1 (last byte)+ the number of bits of the last bit The total number of data readings read
-                else { *pOutLenBit = n * 8; }                           // Finally received the entire bytes received by the byte valid
+                if (lastBits) {
+                    *pOutLenBit = (n - 1) * 8 + lastBits;
+                } // N -byte number minus 1 (last byte)+ the number of bits of the last bit The total number of data readings read
+                else {
+                    *pOutLenBit = n * 8;
+                } // Finally received the entire bytes received by the byte valid
 
                 if (*pOutLenBit <= maxOutLenBit) {
                     // Read all the data in FIFO
@@ -602,7 +640,8 @@ uint8_t pcd_14a_reader_bytes_transfer_flags(uint8_t Command, uint8_t *pIn, uint8
                     // Transmission instructions can be considered success when reading normal data!
                     status = STATUS_HF_TAG_OK;
                 } else {
-                    NRF_LOG_INFO("pcd_14a_reader_bytes_transfer receive response overflow: %d, max = %d\n", *pOutLenBit, maxOutLenBit);
+                    NRF_LOG_INFO("pcd_14a_reader_bytes_transfer receive response overflow: %d, max = %d\n", *pOutLenBit,
+                                 maxOutLenBit);
                     // We can't pass the problem with problems, which is meaningless for the time being
                     *pOutLenBit = 0;
                     // Since there is a problem with the data, let's notify the upper layer and inform me
@@ -635,7 +674,7 @@ uint8_t pcd_14a_reader_bytes_transfer_flags(uint8_t Command, uint8_t *pIn, uint8
 * @retval : if return STATUS_HF_TAG_OK, the tag is selected.
 */
 uint8_t pcd_14a_reader_fast_select(picc_14a_tag_t *tag) {
-    uint8_t dat_buff[9] = { 0x00 };
+    uint8_t dat_buff[9] = {0x00};
     uint8_t status = STATUS_HF_TAG_OK;
     uint8_t cascade_level = 0;
     uint16_t dat_len;
@@ -652,7 +691,7 @@ uint8_t pcd_14a_reader_fast_select(picc_14a_tag_t *tag) {
         // Construct SELECT UID command (1 Byte cmd, 1 Byte NVB, 4 Byte UID, 1 Byte BCC, 2 Bytes CRC)
         // SELECT_* (L1: 0x93, L2: 0x95, L3: 0x97)
         dat_buff[0] = PICC_ANTICOLL1 + cascade_level * 2;
-        dat_buff[1] = 0x70;  // transmitting a full UID
+        dat_buff[1] = 0x70; // transmitting a full UID
 
         // Copy the UID information of the tag to the dat_buff buffer
         if (cascade_level < tag->cascade - 1) {
@@ -662,9 +701,10 @@ uint8_t pcd_14a_reader_fast_select(picc_14a_tag_t *tag) {
             memcpy(dat_buff + 2, tag->uid + cascade_level * 3, 4);
         }
 
-        dat_buff[6] = dat_buff[2] ^ dat_buff[3] ^ dat_buff[4] ^ dat_buff[5];  // calculate BCC
-        crc_14a_append(dat_buff, 7);                                      // calculate and add CRC
-        status = pcd_14a_reader_bytes_transfer(PCD_TRANSCEIVE, dat_buff, sizeof(dat_buff), dat_buff, &dat_len, U8ARR_BIT_LEN(dat_buff));
+        dat_buff[6] = dat_buff[2] ^ dat_buff[3] ^ dat_buff[4] ^ dat_buff[5]; // calculate BCC
+        crc_14a_append(dat_buff, 7);                                         // calculate and add CRC
+        status = pcd_14a_reader_bytes_transfer(PCD_TRANSCEIVE, dat_buff, sizeof(dat_buff), dat_buff, &dat_len,
+                                               U8ARR_BIT_LEN(dat_buff));
         // Receive the SAK
         if (status != STATUS_HF_TAG_OK || !dat_len) {
             // printf("SAK Err: %d, %d\r\n", status, dat_len);
@@ -686,7 +726,7 @@ uint8_t pcd_14a_reader_scan_once(picc_14a_tag_t *tag) {
         memset(tag->uid, 0, 10);
         tag->ats_len = 0;
     } else {
-        return STATUS_PAR_ERR;  // Finding cards are not allowed to be transmitted to the label information structure
+        return STATUS_PAR_ERR; // Finding cards are not allowed to be transmitted to the label information structure
     }
 
     // wake
@@ -709,13 +749,14 @@ uint8_t pcd_14a_reader_scan_once(picc_14a_tag_t *tag) {
     // While the UID is not complete, the 3nd bit (from the right) is set in the SAK.
     for (; do_cascade; cascade_level++) {
         // SELECT_* (L1: 0x93, L2: 0x95, L3: 0x97)
-        uint8_t sel_all[]    = { PICC_ANTICOLL1, 0x20 };
-        uint8_t sel_uid[]    = { PICC_ANTICOLL1, 0x70, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00};
+        uint8_t sel_all[] = {PICC_ANTICOLL1, 0x20};
+        uint8_t sel_uid[] = {PICC_ANTICOLL1, 0x70, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00};
         uint8_t uid_resp[5] = {0}; // UID + original BCC
         sel_uid[0] = sel_all[0] = PICC_ANTICOLL1 + cascade_level * 2;
 
         // Send anti -collision instruction
-        status = pcd_14a_reader_bytes_transfer(PCD_TRANSCEIVE, sel_all, sizeof(sel_all), resp, &len, U8ARR_BIT_LEN(resp));
+        status =
+            pcd_14a_reader_bytes_transfer(PCD_TRANSCEIVE, sel_all, sizeof(sel_all), resp, &len, U8ARR_BIT_LEN(resp));
 
         // There is a label collision, we need to solve the collision
         if (status != STATUS_HF_TAG_OK) {
@@ -723,7 +764,7 @@ uint8_t pcd_14a_reader_scan_once(picc_14a_tag_t *tag) {
             // So do not solve the collision for the time being, but directly inform the user that the user guarantees that there is only one card in the field
             NRF_LOG_INFO("Err at tag collision.\n");
             return status;
-        } else {  // no collision, use the response to SELECT_ALL as current uid
+        } else {                       // no collision, use the response to SELECT_ALL as current uid
             memcpy(uid_resp, resp, 5); // UID + original BCC
         }
 
@@ -734,9 +775,9 @@ uint8_t pcd_14a_reader_scan_once(picc_14a_tag_t *tag) {
         // *u32Uid = bytes_to_num(uid_resp, 4);
 
         // Construct SELECT UID command
-        sel_uid[1] = 0x70;  // transmitting a full UID (1 Byte cmd, 1 Byte NVB, 4 Byte UID, 1 Byte BCC, 2 Bytes CRC)
+        sel_uid[1] = 0x70; // transmitting a full UID (1 Byte cmd, 1 Byte NVB, 4 Byte UID, 1 Byte BCC, 2 Bytes CRC)
 
-        memcpy(sel_uid + 2, uid_resp, 5);   // the UID received during anticollision with original BCC
+        memcpy(sel_uid + 2, uid_resp, 5); // the UID received during anticollision with original BCC
         uint8_t bcc = sel_uid[2] ^ sel_uid[3] ^ sel_uid[4] ^ sel_uid[5]; // calculate BCC
         if (sel_uid[6] != bcc) {
             NRF_LOG_INFO("BCC%d incorrect, got 0x%02x, expected 0x%02x\n", cascade_level, sel_uid[6], bcc);
@@ -751,7 +792,8 @@ uint8_t pcd_14a_reader_scan_once(picc_14a_tag_t *tag) {
         crc_14a_append(sel_uid, 7); // calculate and add CRC
 
         // send 9x 70 Choose a card
-        status = pcd_14a_reader_bytes_transfer(PCD_TRANSCEIVE, sel_uid, sizeof(sel_uid), resp, &len, U8ARR_BIT_LEN(resp));
+        status =
+            pcd_14a_reader_bytes_transfer(PCD_TRANSCEIVE, sel_uid, sizeof(sel_uid), resp, &len, U8ARR_BIT_LEN(resp));
         if (status != STATUS_HF_TAG_OK) {
             NRF_LOG_INFO("Err at sak receive.\n");
             return STATUS_HF_ERR_STAT;
@@ -813,7 +855,7 @@ uint8_t pcd_14a_reader_scan_once(picc_14a_tag_t *tag) {
             tag->ats_len = 0;
             // return STATUS_HF_ERR_ATS;
         } else {
-            ats_size -= 2;  // size returned by pcd_14a_reader_ats_request includes CRC
+            ats_size -= 2; // size returned by pcd_14a_reader_ats_request includes CRC
             if (ats_size > 254) {
                 NRF_LOG_INFO("Invalid ATS > 254!");
                 return STATUS_HF_ERR_ATS;
@@ -864,7 +906,7 @@ uint8_t pcd_14a_reader_scan_auto(picc_14a_tag_t *tag) {
 * @retval : Status value hf_tag_ok, success
 */
 uint8_t pcd_14a_reader_ats_request(uint8_t *pAts, uint16_t *szAts, uint16_t szAtsBitMax) {
-    uint8_t rats[] = { PICC_RATS, 0x40, 0x3D, 0xB5 }; // FSD=48, FSDI=4, CID=0 (fits RC522 64-byte FIFO)
+    uint8_t rats[] = {PICC_RATS, 0x40, 0x3D, 0xB5}; // FSD=48, FSDI=4, CID=0 (fits RC522 64-byte FIFO)
     uint8_t status;
 
     status = pcd_14a_reader_bytes_transfer(PCD_TRANSCEIVE, rats, sizeof(rats), pAts, szAts, szAtsBitMax);
@@ -880,7 +922,9 @@ uint8_t pcd_14a_reader_ats_request(uint8_t *pAts, uint16_t *szAts, uint16_t szAt
 
     NRF_LOG_INFO("Received ATS length: %d\n", *szAts);
 
-    if (*szAts > 0) { *szAts = *szAts / 8; }
+    if (*szAts > 0) {
+        *szAts = *szAts / 8;
+    }
     return STATUS_HF_TAG_OK;
 }
 
@@ -893,7 +937,7 @@ uint8_t pcd_14a_reader_atqa_request(uint8_t *resp, uint8_t *resp_par, uint16_t r
     uint16_t len = 0;
     uint8_t retry = 0;
     uint8_t status = STATUS_HF_TAG_OK;
-    uint8_t wupa[] = { PICC_REQALL };  // 0x26 - REQA  0x52 - WAKE-UP
+    uint8_t wupa[] = {PICC_REQALL}; // 0x26 - REQA  0x52 - WAKE-UP
 
     // we may need several tries if we did send an unknown command or a wrong authentication before...
     do {
@@ -925,7 +969,7 @@ uint8_t pcd_14a_reader_gen1a_unlock(void) {
     // Initialize variables
     uint8_t unlock, status;
     uint16_t rx_length = 0;
-    uint8_t recvbuf[1] = { 0x00 };
+    uint8_t recvbuf[1] = {0x00};
 
     // Restart communication (very important)
     pcd_14a_reader_halt_tag();
@@ -964,23 +1008,21 @@ uint8_t pcd_14a_reader_gen1a_uplock(void) {
     uint16_t rx_length = 0;
 
     // Our known dual -layer card sealing instructions
-    uint8_t uplock_1[] = { 0xE1,  0x00,  0xE1,  0xEE };
-    uint8_t uplock_2[] = { 0x85,  0x00,  0x00,  0x00,
-                           0x00,  0x00,  0x00,  0x00,
-                           0x00,  0x00,  0x00,  0x00,
-                           0x00,  0x00,  0x00,  0x08,
-                           0x18,  0x47
-                         };
+    uint8_t uplock_1[] = {0xE1, 0x00, 0xE1, 0xEE};
+    uint8_t uplock_2[] = {0x85, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+                          0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x08, 0x18, 0x47};
 
-    uint8_t recvbuf[1] = { 0x00 };
+    uint8_t recvbuf[1] = {0x00};
 
-    status = pcd_14a_reader_bytes_transfer(PCD_TRANSCEIVE, uplock_1, sizeof(uplock_1), recvbuf, &rx_length, U8ARR_BIT_LEN(recvbuf));
+    status = pcd_14a_reader_bytes_transfer(PCD_TRANSCEIVE, uplock_1, sizeof(uplock_1), recvbuf, &rx_length,
+                                           U8ARR_BIT_LEN(recvbuf));
     if (!(status == STATUS_HF_TAG_OK && rx_length == 4 && recvbuf[0] == 0x0A)) {
         NRF_LOG_INFO("UPLOCK1(UFUID) FAILED!\n");
         return STATUS_HF_ERR_STAT;
     }
 
-    status = pcd_14a_reader_bytes_transfer(PCD_TRANSCEIVE, uplock_2, sizeof(uplock_2), recvbuf, &rx_length, U8ARR_BIT_LEN(recvbuf));
+    status = pcd_14a_reader_bytes_transfer(PCD_TRANSCEIVE, uplock_2, sizeof(uplock_2), recvbuf, &rx_length,
+                                           U8ARR_BIT_LEN(recvbuf));
     if (!(status == STATUS_HF_TAG_OK && rx_length == 4 && recvbuf[0] == 0x0A)) {
         NRF_LOG_INFO("UPLOCK2(UFUID) FAILED!\n");
         return STATUS_HF_ERR_STAT;
@@ -1001,7 +1043,7 @@ uint8_t pcd_14a_reader_gen1a_uplock(void) {
 * @retval : The status value STATUS_HF_TAG_OK is successful, tag_errauth fails, and other returns indicate some abnormalities related to communication errors!
 */
 uint16_t pcd_14a_reader_mf1_auth(picc_14a_tag_t *tag, uint8_t type, uint8_t addr, uint8_t *pKey) {
-    uint8_t dat_buff[12] = { type, addr };
+    uint8_t dat_buff[12] = {type, addr};
     uint16_t data_len = 0;
 
     memcpy(&dat_buff[2], pKey, 6);
@@ -1036,8 +1078,8 @@ void pcd_14a_reader_mf1_unauth(void) {
 uint16_t pcd_14a_reader_mf1_read_by_cmd(uint8_t cmd, uint8_t addr, uint8_t *p) {
     uint8_t status;
     uint16_t len;
-    uint8_t dat_buff[MAX_MIFARE_FRAME_SIZE] = { cmd, addr };
-    uint8_t crc_buff[DEF_CRC_LENGTH]        = { 0x00 };
+    uint8_t dat_buff[MAX_MIFARE_FRAME_SIZE] = {cmd, addr};
+    uint8_t crc_buff[DEF_CRC_LENGTH] = {0x00};
 
     // Short data directly MCU calculate
     crc_14a_append(dat_buff, 2);
@@ -1088,7 +1130,7 @@ uint8_t pcd_14a_reader_mf1_write_by_cmd(uint8_t cmd, uint8_t addr, uint8_t *p) {
     uint16_t dat_len;
 
     // Prepare to write card data to initiate a card writing card
-    uint8_t dat_buff[18] = { cmd, addr };
+    uint8_t dat_buff[18] = {cmd, addr};
     crc_14a_append(dat_buff, 2);
 
     // NRF_LOG_INFO("0 pcd_14a_reader_mf1_write addr = %d\r\n", addr);
@@ -1114,7 +1156,8 @@ uint8_t pcd_14a_reader_mf1_write_by_cmd(uint8_t cmd, uint8_t addr, uint8_t *p) {
         // NRF_LOG_INFO("\n");
 
         // 2. Transfer the final card writing data to complete the writing card
-        status = pcd_14a_reader_bytes_transfer(PCD_TRANSCEIVE, dat_buff, 18, dat_buff, &dat_len, U8ARR_BIT_LEN(dat_buff));
+        status =
+            pcd_14a_reader_bytes_transfer(PCD_TRANSCEIVE, dat_buff, 18, dat_buff, &dat_len, U8ARR_BIT_LEN(dat_buff));
         // The communication fails, the reason is returned directly
         if (status != STATUS_HF_TAG_OK) {
             return status;
@@ -1140,9 +1183,9 @@ uint8_t pcd_14a_reader_mf1_write(uint8_t addr, uint8_t *p) {
     return pcd_14a_reader_mf1_write_by_cmd(PICC_WRITE, addr, p);
 }
 
-#define MIFARE_ULC_AUTH_1        0x1A
-#define MIFARE_ULC_AUTH_2        0xAF
-#define MIFARE_ULTRALIGHT_WRITE  0xA2
+#define MIFARE_ULC_AUTH_1       0x1A
+#define MIFARE_ULC_AUTH_2       0xAF
+#define MIFARE_ULTRALIGHT_WRITE 0xA2
 
 static void ulc_reader_rng(uint8_t *buf, uint8_t len) {
     uint8_t got = 0;
@@ -1159,7 +1202,8 @@ static void ulc_reader_rng(uint8_t *buf, uint8_t len) {
             }
         }
         if (++guard > 200000) {
-            while (got < len) buf[got++] = (uint8_t)rand();
+            while (got < len)
+                buf[got++] = (uint8_t)rand();
             break;
         }
     }
@@ -1169,7 +1213,7 @@ uint8_t pcd_14a_reader_mf0_ulc_auth(uint8_t *key) {
     uint8_t status;
     uint16_t rx_bits = 0;
     uint8_t buf[24];
-    uint8_t iv[8] = { 0 };
+    uint8_t iv[8] = {0};
     uint8_t ek_rndb[8], rndb[8], rnda[8], token_plain[16], token[16], resp_enc[8], rnda_back[8];
 
     buf[0] = MIFARE_ULC_AUTH_1;
@@ -1243,7 +1287,7 @@ uint8_t pcd_14a_reader_mf0_ult_write_page(uint8_t page, uint8_t *data) {
  */
 uint8_t pcd_14a_reader_mf1_manipulate_value_block(uint8_t operator, uint8_t addr, int32_t operand) {
     // operator can only be PICC_DECREMENT, PICC_INCREMENT, PICC_RESTORE
-    if (operator != PICC_DECREMENT && operator != PICC_INCREMENT && operator != PICC_RESTORE) {
+    if (operator!= PICC_DECREMENT && operator!= PICC_INCREMENT && operator!= PICC_RESTORE) {
         return STATUS_PAR_ERR;
     }
 
@@ -1251,7 +1295,7 @@ uint8_t pcd_14a_reader_mf1_manipulate_value_block(uint8_t operator, uint8_t addr
     uint16_t dat_len;
 
     // Prepare the cmd data to manipulate the value block
-    uint8_t dat_buff[6] = { operator, addr };
+    uint8_t dat_buff[6] = {operator, addr };
     crc_14a_append(dat_buff, 2);
 
     // NRF_LOG_INFO("0 pcd_14a_reader_mf1_manipulate_value_block addr = %d\r\n", addr);
@@ -1277,14 +1321,8 @@ uint8_t pcd_14a_reader_mf1_manipulate_value_block(uint8_t operator, uint8_t addr
     // NRF_LOG_INFO("\n");
 
     // 2. Transfer the operand to complete the value block manipulation
-    status = pcd_14a_reader_bytes_transfer_flags(
-                 PCD_TRANSCEIVE,
-                 dat_buff,
-                 6,
-                 dat_buff,
-                 &dat_len,
-                 U8ARR_BIT_LEN(dat_buff),
-                 PCD_TRANSMIT_FLAG_NO_RESET_MF_CRYPTO1_ON);
+    status = pcd_14a_reader_bytes_transfer_flags(PCD_TRANSCEIVE, dat_buff, 6, dat_buff, &dat_len,
+                                                 U8ARR_BIT_LEN(dat_buff), PCD_TRANSMIT_FLAG_NO_RESET_MF_CRYPTO1_ON);
 
     // Operand Part of Increment/Decrement/Restore does not acknowledge, so Timeout means success
     if (status != STATUS_HF_TAG_NO || dat_len != 0) {
@@ -1303,7 +1341,7 @@ uint8_t pcd_14a_reader_mf1_manipulate_value_block(uint8_t operator, uint8_t addr
 uint8_t pcd_14a_reader_mf1_transfer_value_block(uint8_t addr) {
     uint8_t status;
     uint16_t dat_len;
-    uint8_t dat_buff[4] = { PICC_TRANSFER, addr };
+    uint8_t dat_buff[4] = {PICC_TRANSFER, addr};
 
     // Short data directly MCU calculate
     crc_14a_append(dat_buff, 2);
@@ -1330,7 +1368,7 @@ uint8_t pcd_14a_reader_halt_tag(void) {
     uint8_t status;
     uint16_t unLen;
     // Prepare the molding data directly, and calculate a ghost CRC
-    uint8_t data[] = { PICC_HALT, 0x00, 0x57, 0xCD };
+    uint8_t data[] = {PICC_HALT, 0x00, 0x57, 0xCD};
     status = pcd_14a_reader_bytes_transfer(PCD_TRANSCEIVE, data, 4, data, &unLen, U8ARR_BIT_LEN(data));
     return status == STATUS_HF_TAG_NO && unLen == 0;
 }
@@ -1341,7 +1379,7 @@ uint8_t pcd_14a_reader_halt_tag(void) {
 * @retval :none
 */
 void pcd_14a_reader_fast_halt_tag(void) {
-    uint8_t data[] = { PICC_HALT, 0x00, 0x57, 0xCD };
+    uint8_t data[] = {PICC_HALT, 0x00, 0x57, 0xCD};
     pcd_14a_reader_bytes_transfer(PCD_TRANSCEIVE, data, 4, NULL, NULL, U8ARR_BIT_LEN(data));
 }
 
@@ -1479,7 +1517,7 @@ uint8_t *get_4byte_tag_uid(picc_14a_tag_t *tag, uint8_t *pUid) {
 *
 */
 uint32_t get_u32_tag_uid(picc_14a_tag_t *tag) {
-    uint8_t uid_buf[4] = { 0x00 };
+    uint8_t uid_buf[4] = {0x00};
     // Directly call the encapsulated function copy the target value
     get_4byte_tag_uid(tag, uid_buf);
     return bytes_to_num(uid_buf, 4);
@@ -1493,18 +1531,15 @@ inline void crc_14a_calculate(uint8_t *pbtData, size_t szLen, uint8_t *pbtCrc) {
     switch (m_crc_computer) {
         case 0: {
             calc_14a_crc_lut(pbtData, szLen, pbtCrc);
-        }
-        break;
+        } break;
         case 1: {
             pcd_14a_reader_calc_crc(pbtData, szLen, pbtCrc);
-        }
-        break;
+        } break;
         default: {
             //
         } break;
     }
 }
-
 
 /**
  * @brief CRC after adding calculation to the end of the data
@@ -1514,12 +1549,10 @@ inline void crc_14a_append(uint8_t *pbtData, size_t szLen) {
     switch (m_crc_computer) {
         case 0: {
             calc_14a_crc_lut(pbtData, szLen, pbtData + szLen);
-        }
-        break;
+        } break;
         case 1: {
             pcd_14a_reader_calc_crc(pbtData, szLen, pbtData + szLen);
-        }
-        break;
+        } break;
         default: {
 
         } break;
@@ -1551,8 +1584,9 @@ inline void pcd_14a_reader_crc_computer(uint8_t use522CalcCRC) {
 * @retval   : Execution Status
 *
 */
-uint8_t pcd_14a_reader_raw_cmd(bool openRFField,  bool waitResp, bool appendCrc, bool autoSelect, bool keepField, bool checkCrc, uint16_t waitRespTimeout,
-                               uint16_t szDataSendBits, uint8_t *pDataSend, uint8_t *pDataRecv, uint16_t *pszDataRecv, uint16_t szDataRecvBitMax) {
+uint8_t pcd_14a_reader_raw_cmd(bool openRFField, bool waitResp, bool appendCrc, bool autoSelect, bool keepField,
+                               bool checkCrc, uint16_t waitRespTimeout, uint16_t szDataSendBits, uint8_t *pDataSend,
+                               uint8_t *pDataRecv, uint16_t *pszDataRecv, uint16_t szDataRecvBitMax) {
     // Status code, default is OK.
     uint8_t status = STATUS_HF_TAG_OK;
     // Reset recv length.
@@ -1583,7 +1617,7 @@ uint8_t pcd_14a_reader_raw_cmd(bool openRFField,  bool waitResp, bool appendCrc,
         // override openRFField if we need to select or to send data
         openRFField = true;
     }
-    if (openRFField && ! g_is_reader_antenna_on) { // Open rf field?
+    if (openRFField && !g_is_reader_antenna_on) { // Open rf field?
         pcd_14a_reader_reset();
         pcd_14a_reader_antenna_on();
         bsp_delay_ms(8);
@@ -1611,24 +1645,11 @@ uint8_t pcd_14a_reader_raw_cmd(bool openRFField,  bool waitResp, bool appendCrc,
             pDataRecv = NULL;
         }
         if (szDataSendBits % 8) {
-            status = pcd_14a_reader_bits_transfer(
-                         pDataSend,
-                         szDataSendBits,
-                         NULL,
-                         pDataRecv,
-                         NULL,
-                         pszDataRecv,
-                         szDataRecvBitMax
-                     );
+            status = pcd_14a_reader_bits_transfer(pDataSend, szDataSendBits, NULL, pDataRecv, NULL, pszDataRecv,
+                                                  szDataRecvBitMax);
         } else {
-            status = pcd_14a_reader_bytes_transfer(
-                         PCD_TRANSCEIVE,
-                         pDataSend,
-                         szDataSendBits / 8,
-                         pDataRecv,
-                         pszDataRecv,
-                         szDataRecvBitMax
-                     );
+            status = pcd_14a_reader_bytes_transfer(PCD_TRANSCEIVE, pDataSend, szDataSendBits / 8, pDataRecv,
+                                                   pszDataRecv, szDataRecvBitMax);
         }
 
         // If we need to receive data, we need to perform further operations on the data based on the remaining configuration after receiving it
@@ -1637,12 +1658,12 @@ uint8_t pcd_14a_reader_raw_cmd(bool openRFField,  bool waitResp, bool appendCrc,
             uint8_t finalRecvBytes = (*pszDataRecv / 8) + (*pszDataRecv % 8 > 0 ? 1 : 0);
             // If CRC verification is required, we need to perform CRC calculation
             if (checkCrc) {
-                if (finalRecvBytes >= 3) {  // Ensure at least three bytes (one byte of data+two bytes of CRC)
+                if (finalRecvBytes >= 3) { // Ensure at least three bytes (one byte of data+two bytes of CRC)
                     // Calculate and store CRC
-                    uint8_t crc_buff[DEF_CRC_LENGTH] = { 0x00 };
+                    uint8_t crc_buff[DEF_CRC_LENGTH] = {0x00};
                     crc_14a_calculate(pDataRecv, finalRecvBytes - DEF_CRC_LENGTH, crc_buff);
                     // Verify CRC
-                    if (pDataRecv[finalRecvBytes - 2] != crc_buff[0] ||  pDataRecv[finalRecvBytes - 1] != crc_buff[1]) {
+                    if (pDataRecv[finalRecvBytes - 2] != crc_buff[0] || pDataRecv[finalRecvBytes - 1] != crc_buff[1]) {
                         // We have found an error in CRC verification and need to inform the upper computer!
                         *pszDataRecv = 0;
                         status = STATUS_HF_ERR_CRC;

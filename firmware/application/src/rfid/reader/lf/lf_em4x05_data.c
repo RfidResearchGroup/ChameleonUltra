@@ -20,11 +20,11 @@
 #include "nrf_log_default_backends.h"
 NRF_LOG_MODULE_REGISTER();
 
-#define EM4X05_CMD_BITS      9
-#define EM4X05_RESP_BITS     45
-#define EM4X05_ROWS          8
-#define EM4X05_COLS          4
-#define EM4X05_CB_SIZE       256
+#define EM4X05_CMD_BITS  9
+#define EM4X05_RESP_BITS 45
+#define EM4X05_ROWS      8
+#define EM4X05_COLS      4
+#define EM4X05_CB_SIZE   256
 
 static inline uint8_t odd_parity4(uint8_t nibble) {
     nibble ^= nibble >> 2;
@@ -34,10 +34,10 @@ static inline uint8_t odd_parity4(uint8_t nibble) {
 
 static uint8_t em4x05_cmd_parity(uint8_t opcode, uint8_t addr) {
     uint8_t o1 = (opcode >> 1) & 1;
-    uint8_t o0 = (opcode)      & 1;
-    uint8_t a2 = (addr >> 2)   & 1;
-    uint8_t a1 = (addr >> 1)   & 1;
-    uint8_t a0 = (addr)        & 1;
+    uint8_t o0 = (opcode) & 1;
+    uint8_t a2 = (addr >> 2) & 1;
+    uint8_t a1 = (addr >> 1) & 1;
+    uint8_t a0 = (addr) & 1;
     uint8_t p2 = (~(o1 ^ o0 ^ a2)) & 1;
     uint8_t p1 = (~(o1 ^ a1 ^ a0)) & 1;
     uint8_t p0 = (~(o0 ^ a2 ^ a1)) & 1;
@@ -82,15 +82,18 @@ static bool em4x05_decode_response(const uint8_t *bits, uint32_t *data) {
     return true;
 }
 
-#define EM4X05_T1   0x40u
-#define EM4X05_T15  0x60u
-#define EM4X05_T2   0x80u
-#define EM4X05_JIT  0x10u
+#define EM4X05_T1  0x40u
+#define EM4X05_T15 0x60u
+#define EM4X05_T2  0x80u
+#define EM4X05_JIT 0x10u
 
 static uint8_t em4x05_rf64_period(uint8_t interval) {
-    if (interval >= (EM4X05_T1  - EM4X05_JIT) && interval <= (EM4X05_T1  + EM4X05_JIT)) return 0;
-    if (interval >= (EM4X05_T15 - EM4X05_JIT) && interval <= (EM4X05_T15 + EM4X05_JIT)) return 1;
-    if (interval >= (EM4X05_T2  - EM4X05_JIT) && interval <= (EM4X05_T2  + EM4X05_JIT)) return 2;
+    if (interval >= (EM4X05_T1 - EM4X05_JIT) && interval <= (EM4X05_T1 + EM4X05_JIT))
+        return 0;
+    if (interval >= (EM4X05_T15 - EM4X05_JIT) && interval <= (EM4X05_T15 + EM4X05_JIT))
+        return 1;
+    if (interval >= (EM4X05_T2 - EM4X05_JIT) && interval <= (EM4X05_T2 + EM4X05_JIT))
+        return 2;
     return 3;
 }
 
@@ -103,8 +106,8 @@ static void em4x05_edge_cb(void) {
     clear_lf_counter_value();
 }
 
-static uint8_t  g_send_opcode;
-static uint8_t  g_send_addr;
+static uint8_t g_send_opcode;
+static uint8_t g_send_addr;
 static uint32_t g_send_password;
 static volatile bool g_timeslot_done = false;
 
@@ -116,23 +119,23 @@ static volatile bool g_timeslot_done = false;
  */
 static void send_em4305_bit(bool bit) {
     if (bit) {
-        bsp_delay_us(256);   /* bit 1: 32 Tc = 256us */
+        bsp_delay_us(256); /* bit 1: 32 Tc = 256us */
     } else {
-        bsp_delay_us(184);   /* bit 0: 23 Tc = 184us */
+        bsp_delay_us(184); /* bit 0: 23 Tc = 184us */
     }
     stop_lf_125khz_radio();
-    bsp_delay_us(250);       /* write gap: 128us target + ~122us ringing compensation */
+    bsp_delay_us(250); /* write gap: 128us target + ~122us ringing compensation */
     start_lf_125khz_radio();
 }
 
 static void em4x05_send_timeslot_cb(void) {
     /* 1. Start gap: wake up tag */
     stop_lf_125khz_radio();
-    bsp_delay_us(440);           /* 55 Tc = 440us */
+    bsp_delay_us(440); /* 55 Tc = 440us */
 
     /* 2. Settle: allow tag clock recovery to lock onto carrier */
     start_lf_125khz_radio();
-    bsp_delay_us(104);           /* 13 carrier cycles = 104us */
+    bsp_delay_us(104); /* 13 carrier cycles = 104us */
 
     /* 3. Send 9-bit command MSB first */
     uint16_t cmd = em4x05_build_cmd(g_send_opcode, g_send_addr);
@@ -195,7 +198,8 @@ static bool em4x05_login(uint32_t password, uint32_t timeout_ms) {
     request_timeslot(15000, em4x05_login_timeslot_cb);
 
     autotimer *p_wait = bsp_obtain_timer(0);
-    while (!g_timeslot_done && NO_TIMEOUT_1MS(p_wait, 20)) {}
+    while (!g_timeslot_done && NO_TIMEOUT_1MS(p_wait, 20)) {
+    }
     bsp_return_timer(p_wait);
 
     cb_init(&g_cb, EM4X05_CB_SIZE, sizeof(uint16_t));
@@ -223,8 +227,8 @@ static bool em4x05_login(uint32_t password, uint32_t timeout_ms) {
 }
 
 static bool em4x05_read_block(uint8_t addr, uint32_t *data, uint32_t timeout_ms) {
-    g_send_opcode   = EM4X05_OPCODE_READ;
-    g_send_addr     = addr;
+    g_send_opcode = EM4X05_OPCODE_READ;
+    g_send_addr = addr;
     g_timeslot_done = false;
 
     /*
@@ -235,7 +239,8 @@ static bool em4x05_read_block(uint8_t addr, uint32_t *data, uint32_t timeout_ms)
     request_timeslot(6000, em4x05_send_timeslot_cb);
 
     autotimer *p_wait = bsp_obtain_timer(0);
-    while (!g_timeslot_done && NO_TIMEOUT_1MS(p_wait, 10)) {}
+    while (!g_timeslot_done && NO_TIMEOUT_1MS(p_wait, 10)) {
+    }
     bsp_return_timer(p_wait);
 
     cb_init(&g_cb, EM4X05_CB_SIZE, sizeof(uint16_t));
@@ -245,7 +250,7 @@ static bool em4x05_read_block(uint8_t addr, uint32_t *data, uint32_t timeout_ms)
 
     manchester modem = {
         .sync = true,
-        .rp   = em4x05_rf64_period,
+        .rp = em4x05_rf64_period,
     };
     uint8_t resp_bits[EM4X05_RESP_BITS] = {0};
     uint8_t bit_count = 0;
@@ -287,7 +292,8 @@ bool em4x05_read(em4x05_data_t *out, uint32_t timeout_ms) {
     memset(out, 0, sizeof(*out));
 
     uint32_t block_timeout = timeout_ms / 4;
-    if (block_timeout < 100) block_timeout = 100;
+    if (block_timeout < 100)
+        block_timeout = 100;
 
     if (!em4x05_read_block(EM4X05_BLOCK_CONFIG, &out->config, block_timeout)) {
         NRF_LOG_DEBUG("em4x05: block 0 read failed");
@@ -322,9 +328,9 @@ bool em4x05_read(em4x05_data_t *out, uint32_t timeout_ms) {
 
     uint32_t uid_lo = 0, uid_hi = 0;
     if (em4x05_read_block(EM4X69_BLOCK_UID_LO, &uid_lo, block_timeout) &&
-            em4x05_read_block(EM4X69_BLOCK_UID_HI, &uid_hi, block_timeout)) {
-        out->uid_hi    = uid_hi;
-        out->uid       = uid_lo;
+        em4x05_read_block(EM4X69_BLOCK_UID_HI, &uid_hi, block_timeout)) {
+        out->uid_hi = uid_hi;
+        out->uid = uid_lo;
         out->is_em4x69 = true;
     }
 

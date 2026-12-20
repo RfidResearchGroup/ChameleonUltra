@@ -4,6 +4,7 @@ on:
   pull_request:
     paths:
       - "software/**"
+      - "resource/tools/**.py"
       - ".github/workflows/**"
   workflow_dispatch:
 
@@ -42,6 +43,9 @@ jobs:
 
       - name: Ruff check
         run: uv run ruff check .
+
+      - name: Ruff format check
+        run: uv run ruff format --check . ../resource/tools
 
   lint-types:
     runs-on: ubuntu-latest

@@ -15,14 +15,12 @@
 #include "pthread.h"
 #include "nested_util.h"
 
-
-#define MEM_CHUNK               10000
-#define TRY_KEYS                50
-
+#define MEM_CHUNK 10000
+#define TRY_KEYS  50
 
 typedef struct {
-    uint64_t       key;
-    int            count;
+    uint64_t key;
+    int count;
 } countKeys;
 
 typedef struct {
@@ -36,10 +34,11 @@ typedef struct {
     uint32_t endPos;
 } RecPar;
 
-
 inline static int compar_int(const void *a, const void *b) {
-    if (*(uint64_t *)b == *(uint64_t *)a) return 0;
-    if (*(uint64_t *)b < * (uint64_t *)a) return 1;
+    if (*(uint64_t *)b == *(uint64_t *)a)
+        return 0;
+    if (*(uint64_t *)b < *(uint64_t *)a)
+        return 1;
     return -1;
 }
 
@@ -165,7 +164,8 @@ uint64_t *nested(NtpKs1 *pNK, uint32_t sizePNK, uint32_t authuid, uint32_t *keyC
 
     // pthread handle
     pthread_t *threads = calloc(sizePNK, sizeof(pthread_t));
-    if (threads == NULL)  return NULL;
+    if (threads == NULL)
+        return NULL;
 
     // Param
     RecPar *pRPs = calloc(sizePNK, sizeof(RecPar));
@@ -205,11 +205,7 @@ uint64_t *nested(NtpKs1 *pNK, uint32_t sizePNK, uint32_t authuid, uint32_t *keyC
                 if (pRPs[i].keyCount > 0) {
                     // printf("The thread %d recover %d keys.\r\n", i, pRPs[i].keyCount);
                     if (pRPs[i].keys != NULL) {
-                        memcpy(
-                            keys + j,
-                            pRPs[i].keys,
-                            pRPs[i].keyCount * sizeof(uint64_t)
-                        );
+                        memcpy(keys + j, pRPs[i].keys, pRPs[i].keyCount * sizeof(uint64_t));
                         j += pRPs[i].keyCount;
                         free(pRPs[i].keys);
                     }
@@ -251,9 +247,9 @@ uint64_t *nested(NtpKs1 *pNK, uint32_t sizePNK, uint32_t authuid, uint32_t *keyC
 
 // Return 1 if the nonce is invalid else return 0
 uint8_t valid_nonce(uint32_t Nt, uint32_t NtEnc, uint32_t Ks1, uint8_t *parity) {
-    return (
-               (oddparity8((Nt >> 24) & 0xFF) == ((parity[0]) ^ oddparity8((NtEnc >> 24) & 0xFF) ^ BIT(Ks1, 16))) && \
-               (oddparity8((Nt >> 16) & 0xFF) == ((parity[1]) ^ oddparity8((NtEnc >> 16) & 0xFF) ^ BIT(Ks1, 8))) && \
-               (oddparity8((Nt >> 8) & 0xFF) == ((parity[2]) ^ oddparity8((NtEnc >> 8) & 0xFF) ^ BIT(Ks1, 0)))
-           ) ? 1 : 0;
+    return ((oddparity8((Nt >> 24) & 0xFF) == ((parity[0]) ^ oddparity8((NtEnc >> 24) & 0xFF) ^ BIT(Ks1, 16))) &&
+            (oddparity8((Nt >> 16) & 0xFF) == ((parity[1]) ^ oddparity8((NtEnc >> 16) & 0xFF) ^ BIT(Ks1, 8))) &&
+            (oddparity8((Nt >> 8) & 0xFF) == ((parity[2]) ^ oddparity8((NtEnc >> 8) & 0xFF) ^ BIT(Ks1, 0))))
+               ? 1
+               : 0;
 }

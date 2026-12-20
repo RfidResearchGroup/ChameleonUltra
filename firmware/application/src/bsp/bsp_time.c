@@ -1,14 +1,13 @@
 #include "bsp_time.h"
 #include "app_timer.h"
 
-
 #define TICK_PERIOD APP_TIMER_TICKS(10) // Timing
 
 // Define a soft timer
 APP_TIMER_DEF(m_app_timer);
 
 // Timer pool
-autotimer bsptimers[TIMER_BSP_COUNT] = { 0 };
+autotimer bsptimers[TIMER_BSP_COUNT] = {0};
 // Timer iteration position
 static uint8_t g_timer_fori;
 // The current timer is running status
@@ -18,7 +17,6 @@ static volatile enum {
     START,
     STOP,
 } bsp_timer_state = UNINIT;
-
 
 /*
 * Get a free timer, this timer
@@ -41,7 +39,8 @@ autotimer *bsp_obtain_timer(uint32_t start_value) {
 * Set the timer, the operation will operate the target timer and modify the current value
 */
 inline uint8_t bsp_set_timer(autotimer *timer, uint32_t start_value) {
-    if (timer->busy == 0) return 0;
+    if (timer->busy == 0)
+        return 0;
     timer->time = start_value;
     return 1;
 }
@@ -93,7 +92,6 @@ void bsp_timer_start(void) {
             bsp_timer_state = START;
         }
     }
-
 }
 
 // Stop timer

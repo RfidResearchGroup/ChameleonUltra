@@ -20,9 +20,9 @@
 // until the cumulative tick count reaches each bit's exact (i+1)*50 boundary.
 // fc/10 is always 5 cycles (10|50); fc/8 self-corrects between 6 and 7 cycles
 // (avg 6.25 = 50 ticks), so bit boundaries never drift.
-#define PYRAMID_FC_HI_TOP (8)    // fc/8  @ 125kHz base (bit value 0)
-#define PYRAMID_FC_LO_TOP (10)   // fc/10 @ 125kHz base (bit value 1)
-#define PYRAMID_BIT_TICKS (50)   // RF/50: carrier ticks per data bit
+#define PYRAMID_FC_HI_TOP (8)  // fc/8  @ 125kHz base (bit value 0)
+#define PYRAMID_FC_LO_TOP (10) // fc/10 @ 125kHz base (bit value 1)
+#define PYRAMID_BIT_TICKS (50) // RF/50: carrier ticks per data bit
 
 // Worst case is all-fc/8: ceil(128*50/8) = 800 cycles. Round up for headroom.
 static nrf_pwm_values_wave_form_t m_pyramid_pwm_seq_vals[PYRAMID_RAW_BITS * 7] = {};
@@ -36,7 +36,8 @@ static nrf_pwm_sequence_t m_pyramid_pwm_seq = {
 
 static void *pyramid_codec_alloc(void) {
     pyramid_codec_t *d = (pyramid_codec_t *)malloc(sizeof(pyramid_codec_t));
-    if (!d) return NULL;
+    if (!d)
+        return NULL;
     memset(d, 0, sizeof(*d));
     // RF/50 FSK demod, same modulation / bitrate as HID Prox. Enable the
     // running DC baseline tracker: the raw 14-bit ADC DC otherwise swamps the
@@ -50,7 +51,8 @@ static void *pyramid_codec_alloc(void) {
 
 static void pyramid_codec_free(void *codec) {
     pyramid_codec_t *d = (pyramid_codec_t *)codec;
-    if (!d) return;
+    if (!d)
+        return;
     if (d->modem) {
         fsk_free(d->modem);
         d->modem = NULL;
@@ -68,7 +70,7 @@ const nrf_pwm_sequence_t *pyramid_modulator(pyramid_codec_t *d, uint8_t *buf) {
     (void)d;
 
     int k = 0;
-    uint32_t emitted = 0;  // total carrier ticks emitted so far
+    uint32_t emitted = 0; // total carrier ticks emitted so far
 
     for (int bi = 0; bi < PYRAMID_RAW_BITS; bi++) {
         bool bit = (buf[bi >> 3] >> (7 - (bi & 7))) & 1u;
@@ -77,7 +79,7 @@ const nrf_pwm_sequence_t *pyramid_modulator(pyramid_codec_t *d, uint8_t *buf) {
 
         // Emit whole sub-carrier cycles until we reach this bit's tick boundary.
         while (emitted < boundary) {
-            m_pyramid_pwm_seq_vals[k].channel_0   = top / 2;  // 50% duty
+            m_pyramid_pwm_seq_vals[k].channel_0 = top / 2; // 50% duty
             m_pyramid_pwm_seq_vals[k].counter_top = top;
             k++;
             emitted += top;
@@ -101,8 +103,7 @@ const nrf_pwm_sequence_t *pyramid_modulator(pyramid_codec_t *d, uint8_t *buf) {
 
 // 24-bit preamble: fifteen 0s, a 1, seven 0s, a 1 (matches Proxmark detectPyramid)
 static const uint8_t PYRAMID_PREAMBLE[24] = {
-    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1,
-    0, 0, 0, 0, 0, 0, 0, 1,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 1,
 };
 
 // Reads n bits MSB-first from bits[off] into an integer.
@@ -149,7 +150,7 @@ static bool pyramid_try_decode(pyramid_codec_t *d, uint16_t idx) {
     for (uint16_t g = idx + 8; g < idx + 128; g += 8) {
         uint32_t grp = bits_to_u32(b, g, 8);
         if ((__builtin_popcount(grp) & 1u) == 0u) {
-            return false;  // group must have odd parity
+            return false; // group must have odd parity
         }
     }
 
@@ -172,7 +173,8 @@ static bool pyramid_try_decode(pyramid_codec_t *d, uint16_t idx) {
 
 // Scans the bit buffer for a valid frame anchored on the 24-bit preamble.
 static bool pyramid_scan(pyramid_codec_t *d) {
-    if (d->bit_len < PYRAMID_RAW_BITS) return false;
+    if (d->bit_len < PYRAMID_RAW_BITS)
+        return false;
 
     for (uint16_t i = 0; (uint16_t)(i + PYRAMID_RAW_BITS) <= d->bit_len; i++) {
         bool pre_ok = true;
@@ -182,7 +184,8 @@ static bool pyramid_scan(pyramid_codec_t *d) {
                 break;
             }
         }
-        if (!pre_ok) continue;
+        if (!pre_ok)
+            continue;
         if (pyramid_try_decode(d, i)) {
             return true;
         }
@@ -200,7 +203,8 @@ static void pyramid_decoder_start(void *codec, uint8_t format_hint) {
 
 static bool pyramid_decoder_feed(void *codec, uint16_t val) {
     pyramid_codec_t *d = (pyramid_codec_t *)codec;
-    if (!d || !d->modem) return false;
+    if (!d || !d->modem)
+        return false;
 
     bool bit = false;
     if (!fsk_feed(d->modem, val, &bit)) {
@@ -225,8 +229,9 @@ const protocol pyramid = {
     .free = (codec_free)pyramid_codec_free,
     .get_data = (codec_get_data)pyramid_get_data,
     .modulator = (modulator)pyramid_modulator,
-    .decoder = {
-        .start = (decoder_start)pyramid_decoder_start,
-        .feed  = (decoder_feed)pyramid_decoder_feed,
-    },
+    .decoder =
+        {
+            .start = (decoder_start)pyramid_decoder_start,
+            .feed = (decoder_feed)pyramid_decoder_feed,
+        },
 };

@@ -89,7 +89,8 @@ int main(int argc, char *const argv[]) {
 
     if (argc != 4) {
         printf("Usage:\n  %s <nt1:08x> <key1:012x> keys_<uid:08x>_<sector:02>_<nt2:08x>.dic\n"
-               "  where dict file is produced by rf08s_nested_known *for the same UID and same sector* as provided nt and key\n",
+               "  where dict file is produced by rf08s_nested_known *for the same UID and same sector* as provided nt "
+               "and key\n",
                argv[0]);
         return 1;
     }

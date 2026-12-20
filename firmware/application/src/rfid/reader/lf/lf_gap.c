@@ -27,14 +27,14 @@ NRF_LOG_MODULE_REGISTER();
  * --------------------------------------------------------------------- */
 
 static inline void field_off(void) {
-    nrfx_pwm_stop(&m_pwm, true);           /* stop PWM, releases pin    */
+    nrfx_pwm_stop(&m_pwm, true); /* stop PWM, releases pin    */
     nrf_gpio_cfg_output(LF_ANT_DRIVER);
-    nrf_gpio_pin_clear(LF_ANT_DRIVER);     /* drive low = field off     */
+    nrf_gpio_pin_clear(LF_ANT_DRIVER); /* drive low = field off     */
 }
 
 static inline void field_on(void) {
-    nrf_gpio_pin_set(LF_ANT_DRIVER);       /* drive high briefly        */
-    start_lf_125khz_radio();               /* restart PWM on pin        */
+    nrf_gpio_pin_set(LF_ANT_DRIVER); /* drive high briefly        */
+    start_lf_125khz_radio();         /* restart PWM on pin        */
 }
 
 void lf_gap_send_start(void) {

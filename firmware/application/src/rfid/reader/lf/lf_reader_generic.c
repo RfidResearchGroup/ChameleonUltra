@@ -27,7 +27,7 @@ static void saadc_cb(nrf_saadc_value_t *vals, size_t size) {
     for (int i = 0; i < size; i++) {
         nrf_saadc_value_t val = vals[i];
         if (!cb_push_back(&cb, &val)) {
-            return;  /* buffer full — oldest samples dropped */
+            return; /* buffer full — oldest samples dropped */
         }
     }
 }
@@ -56,11 +56,11 @@ bool raw_read_to_buffer(uint8_t *data, size_t maxlen, uint32_t timeout_ms, size_
     while (NO_TIMEOUT_1MS(p_at, timeout_ms) && *outlen < maxlen) {
         uint16_t val = 0;
         while (cb_pop_front(&cb, &val) && *outlen < maxlen) {
-            val = val >> 5;  /* 14-bit ADC → 9-bit, then >>5 gives 8-bit */
+            val = val >> 5; /* 14-bit ADC → 9-bit, then >>5 gives 8-bit */
             data[*outlen] = val > 0xff ? 0xff : (uint8_t)val;
             ++(*outlen);
         }
-        bsp_wdt_feed();  /* prevent watchdog reset during long captures */
+        bsp_wdt_feed(); /* prevent watchdog reset during long captures */
     }
 
     bsp_return_timer(p_at);

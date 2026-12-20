@@ -11,16 +11,16 @@
 #include "tag_base_type.h"
 #include "wiegand.h"
 
-#define HIDPROX_SOF (0x1d)
-#define HIDPROX_T55XX_BLOCK_COUNT (4)
-#define DEMOD_BUFFER_SIZE (32)
-#define HIDPROX_RAW_SIZE (96)
+#define HIDPROX_SOF                    (0x1d)
+#define HIDPROX_T55XX_BLOCK_COUNT      (4)
+#define DEMOD_BUFFER_SIZE              (32)
+#define HIDPROX_RAW_SIZE               (96)
 
 // NOTE: These LF_FSK2a_* defines are intentionally local to this .c file
 // to allow per-protocol timing tuning (do not move to a shared header).
-#define LF_FSK2a_PWM_LO_FREQ_LOOP (5)
+#define LF_FSK2a_PWM_LO_FREQ_LOOP      (5)
 #define LF_FSK2a_PWM_LO_FREQ_TOP_VALUE (10)
-#define LF_FSK2a_PWM_HI_FREQ_LOOP (6)
+#define LF_FSK2a_PWM_HI_FREQ_LOOP      (6)
 #define LF_FSK2a_PWM_HI_FREQ_TOP_VALUE (8)
 
 static nrf_pwm_values_wave_form_t m_hidprox_pwm_seq_vals[HIDPROX_RAW_SIZE * 6] = {};
@@ -92,10 +92,10 @@ uint8_t *hidprox_get_data(hidprox_codec *d) {
     }
     // total 13 bytes
     d->data[0] = d->card->format;
-    num_to_bytes(d->card->facility_code, 4, d->data + 1);  // 4 bytes
-    num_to_bytes(d->card->card_number, 5, d->data + 5);    // 5 bytes
-    num_to_bytes(d->card->issue_level, 1, d->data + 10);   // 1 bytes
-    num_to_bytes(d->card->oem, 2, d->data + 11);           // 2 bytes
+    num_to_bytes(d->card->facility_code, 4, d->data + 1); // 4 bytes
+    num_to_bytes(d->card->card_number, 5, d->data + 5);   // 5 bytes
+    num_to_bytes(d->card->issue_level, 1, d->data + 10);  // 1 bytes
+    num_to_bytes(d->card->oem, 2, d->data + 11);          // 2 bytes
     return d->data;
 };
 
@@ -105,7 +105,7 @@ bool hidprox_decode_feed(hidprox_codec *d, bool bit) {
         if (bit) {
             SET_BIT(d->sof, 0);
         }
-        if (d->sof == HIDPROX_SOF) {  // found start of frame
+        if (d->sof == HIDPROX_SOF) { // found start of frame
             d->state = STATE_DATA_LO;
         }
         return false;
@@ -118,7 +118,7 @@ bool hidprox_decode_feed(hidprox_codec *d, bool bit) {
     }
 
     if (d->state == STATE_DATA_HI) {
-        if (bit == d->bit) {  // invalid manchester bit
+        if (bit == d->bit) { // invalid manchester bit
             decoder_reset(d);
             return false;
         }
@@ -234,10 +234,10 @@ const protocol hidprox = {
     .get_data = (codec_get_data)hidprox_get_data,
     .modulator = (modulator)hidprox_modulator,
     .decoder =
-    {
-        .start = (decoder_start)hidprox_decoder_start,
-        .feed = (decoder_feed)hidprox_decoder_feed,
-    },
+        {
+            .start = (decoder_start)hidprox_decoder_start,
+            .feed = (decoder_feed)hidprox_decoder_feed,
+        },
 };
 
 uint8_t hidprox_t55xx_writer(wiegand_card_t *card, uint32_t *blks) {

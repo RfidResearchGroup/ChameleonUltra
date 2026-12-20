@@ -47,18 +47,18 @@ typedef struct {
  */
 #define TAG_SLOT_CONFIG_CURRENT_VERSION 8
 // Intended struct size, for static assert
-#define TAG_SLOT_CONFIG_CURRENT_SIZE 68
+#define TAG_SLOT_CONFIG_CURRENT_SIZE    68
 
 typedef struct {
     // Basic configuration
-    uint8_t version;      // struct version (U8 so map on old .activated<=7 field)
-    uint8_t active_slot;  // Which slot is currently active
-    uint32_t : 0;         // U32 align
-    struct {              // 4-byte slot config + 2*2-byte tag_specific_types
+    uint8_t version;     // struct version (U8 so map on old .activated<=7 field)
+    uint8_t active_slot; // Which slot is currently active
+    uint32_t : 0;        // U32 align
+    struct {             // 4-byte slot config + 2*2-byte tag_specific_types
         // Individual slot configuration
-        uint32_t enabled_hf : 1;  // Whether to enable the HF card
-        uint32_t enabled_lf : 1;  // Whether to enable the LF card
-        uint32_t : 0;             // U32 align
+        uint32_t enabled_hf : 1; // Whether to enable the HF card
+        uint32_t enabled_lf : 1; // Whether to enable the LF card
+        uint32_t : 0;            // U32 align
         // Specific type of emulated card
         union {
             uint16_t U16_tag_hf;

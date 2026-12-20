@@ -19,6 +19,8 @@ Heres a bit of info and a few guidelines to get you started:
     - Type safety is important. The CLI should be typesafe. Python 3.9+ offer a wide variety of type declarations. Metas [pyrefly](https://pyrefly.org/) is used to do type validation. It is recommended to install the appropriate vscode extension and check your types before opening a PR.
     - Formatting matters. Mostly. While pixelpeeping and exact rules are annoying and unnescesary, format your code in a readable and logical way. [Ruff](https://docs.astral.sh/ruff/) is used to enforce various formatting rules. You may install the Ruff vscode extension or use the CLI to format before opening a PR.
     - Avoid extra packages. Almost everyone knows the "meme" of the javascript ["is-even"](https://www.npmjs.com/package/is-even) package. While it is encouraged and makes sense to use packages where appropriate, just installing packages for the hell of it even if its a 2 liner is not sensible.
+- Firmware
+    - C code is formatted with [clang-format](https://clang.llvm.org/docs/ClangFormat.html) 22.1.8 and the repository's `.clang-format`. Run `resource/tools/format_c.sh` before opening a PR, or `resource/tools/format_c.sh --check` to see what would change. It needs uv, which fetches that clang-format version. Editors that use clang-format read `.clang-format` too; set them to version 22, as other versions can format differently. `.clang-format-ignore` lists the files that keep their own formatting, such as Nordic's SDK and code copied from Proxmark3.
 
 ## Feature freeze and review cycle
 

@@ -1,6 +1,5 @@
 #include <stdint.h>
 
-
 uint64_t atoui(const char *str) {
 
     uint64_t result = 0;
