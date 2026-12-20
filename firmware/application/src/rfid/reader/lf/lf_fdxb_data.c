@@ -17,17 +17,23 @@ NRF_LOG_MODULE_REGISTER();
 #define FDXB_BUFFER_SIZE (256)
 
 static circular_buffer cb;
+// The count of carrier cycles at the last edge that went into the buffer, or
+// when the scan began.
+static uint32_t last_count;
 
+/*
+ * The decoder finds the place of an edge in the frame from the carrier cycles
+ * counted since the scan began, so the counter is left to run. Clearing it at
+ * each edge would lose the cycle that ends between the capture and the clear.
+ * An edge that finds the buffer full is left out, and the next interval then
+ * spans it.
+ */
 static void fdxb_gpio_int0_cb(void) {
-    uint32_t cntr = get_lf_counter_value();
-    uint16_t val = 0;
-    if (cntr > 0xff) {
-        val = 0xff;
-    } else {
-        val = cntr & 0xff;
+    uint32_t count = get_lf_counter_value();
+    uint16_t val = (uint16_t)(count - last_count);
+    if (cb_push_back(&cb, &val)) {
+        last_count = count;
     }
-    cb_push_back(&cb, &val);
-    clear_lf_counter_value();
 }
 
 static void init_fdxb_hw(void) {
@@ -58,6 +64,7 @@ bool fdxb_read(uint8_t *data, uint32_t timeout_ms) {
     // is stopped, and set back to 125 kHz below for the other LF commands.
     lf_radio_set_carrier(LF_CARRIER_134KHZ);
 
+    last_count = get_lf_counter_value();
     init_fdxb_hw();
     start_lf_125khz_radio();
 
