@@ -8,7 +8,7 @@ from chameleon_enum import Command, SlotNumber, Status, TagSenseType, TagSpecifi
 from chameleon_enum import ButtonPressFunction, ButtonType, MifareClassicDarksideStatus
 from chameleon_enum import MfcKeyType, MfcValueBlockOperator
 
-CURRENT_VERSION_SETTINGS = 7
+CURRENT_VERSION_SETTINGS = 8
 
 new_key = b"\x20\x20\x66\x66"
 old_keys = [b"\x51\x24\x36\x48", b"\x19\x92\x04\x27"]
@@ -808,6 +808,31 @@ class ChameleonCMD:
             resp.parsed = struct.unpack(">BBH8sBBBB", resp.data[:16])
         return resp
 
+    def paradox_scan_response(self):
+        """Read Paradox and return raw response status for verification paths."""
+        resp = self.device.send_cmd_sync(Command.PARADOX_SCAN)
+        if resp.status == Status.LF_TAG_OK:
+            resp.parsed = resp.data[:6]
+        return resp
+
+    @expect_response(Status.LF_TAG_OK)
+    def paradox_scan(self):
+        """Read the six-byte Paradox card payload."""
+        return self.paradox_scan_response()
+
+    @expect_response(Status.LF_TAG_OK)
+    def paradox_write_to_t55xx(self, id_bytes: bytes):
+        """Write six-byte Paradox data using project T55XX password sequence.
+
+        Firmware tries configured legacy passwords, sets configured new password,
+        then sends config/data writes. T5577 has no write acknowledgement; read
+        the tag back to verify its contents.
+        """
+        if len(id_bytes) != 6:
+            raise ValueError("The Paradox id bytes length must equal 6")
+        data = struct.pack(f'!6s4s{4 * len(old_keys)}s', id_bytes, new_key, b''.join(old_keys))
+        return self.device.send_cmd_sync(Command.PARADOX_WRITE_TO_T55XX, data)
+
     @expect_response(Status.LF_TAG_OK)
     def ioprox_write_to_t55xx(self, id_bytes: bytes):
         """
@@ -1206,6 +1231,21 @@ class ChameleonCMD:
         resp = self.device.send_cmd_sync(Command.IOPROX_GET_EMU_ID)
         if resp.status == Status.SUCCESS:
             resp.parsed = struct.unpack(">BBH8sBBBB", resp.data[:16])
+        return resp
+
+    @expect_response(Status.SUCCESS)
+    def paradox_set_emu_id(self, id: bytes):
+        """Set six-byte Paradox data for the active LF slot."""
+        if len(id) != 6:
+            raise ValueError("The id bytes length must equal 6")
+        return self.device.send_cmd_sync(Command.PARADOX_SET_EMU_ID, id)
+
+    @expect_response(Status.SUCCESS)
+    def paradox_get_emu_id(self):
+        """Get six-byte Paradox data for the active LF slot."""
+        resp = self.device.send_cmd_sync(Command.PARADOX_GET_EMU_ID)
+        if resp.status == Status.SUCCESS:
+            resp.parsed = resp.data[:6]
         return resp
 
     @expect_response(Status.SUCCESS)
@@ -1683,6 +1723,26 @@ class ChameleonCMD:
         return self.device.send_cmd_sync(Command.MF1_SET_PRNG_TYPE, data)
 
     @expect_response(Status.SUCCESS)
+    def mf1_get_strict_key_b_auth(self):
+        """
+        Get strict Key B auth mode:
+          False = permissive, matches clones
+          True  = NXP-strict
+        """
+        resp = self.device.send_cmd_sync(Command.MF1_GET_STRICT_KEY_B_AUTH)
+        if resp.status == Status.SUCCESS:
+            resp.parsed = struct.unpack("!B", resp.data)[0] == 1
+        return resp
+
+    @expect_response(Status.SUCCESS)
+    def mf1_set_strict_key_b_auth(self, enabled: bool):
+        """
+        Set strict Key B auth mode
+        """
+        data = struct.pack("!B", enabled)
+        return self.device.send_cmd_sync(Command.MF1_SET_STRICT_KEY_B_AUTH, data)
+
+    @expect_response(Status.SUCCESS)
     def slot_data_config_save(self):
         """
         Update the configuration and data of the card slot to flash.
@@ -2041,6 +2101,23 @@ class ChameleonCMD:
     def set_ble_pairing_enable(self, enabled: bool):
         data = struct.pack("!B", enabled)
         return self.device.send_cmd_sync(Command.SET_BLE_PAIRING_ENABLE, data)
+
+    @expect_response(Status.SUCCESS)
+    def get_ble_advertising_enable(self):
+        """
+        Is ble advertising enabled?
+
+        :return: True if BLE advertising is enabled, False for USB-only mode
+        """
+        resp = self.device.send_cmd_sync(Command.GET_BLE_ADVERTISING_ENABLE)
+        if resp.status == Status.SUCCESS:
+            resp.parsed, = struct.unpack('!?', resp.data)
+        return resp
+
+    @expect_response(Status.SUCCESS)
+    def set_ble_advertising_enable(self, enabled: bool):
+        data = struct.pack('!B', enabled)
+        return self.device.send_cmd_sync(Command.SET_BLE_ADVERTISING_ENABLE, data)
 
     @expect_response(Status.SUCCESS)
     def mf1_get_field_off_do_reset(self):
