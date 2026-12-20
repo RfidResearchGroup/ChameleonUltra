@@ -12,7 +12,8 @@
 #define PARADOX_PREAMBLE_BITS (8)
 #define PARADOX_PREAMBLE (0x0F)
 #define PARADOX_DATA_BITS (44)
-#define PARADOX_PWM_MAX_ENTRIES (PARADOX_FRAME_BITS * 6)
+// fc/8 doesn't divide 50, so a 0 bit takes 6 or 7 periods
+#define PARADOX_PWM_MAX_ENTRIES (PARADOX_FRAME_BITS * 7)
 #define PARADOX_PHASE_COUNT (2)
 #define PARADOX_PHASE_OFFSET (25)
 #define PARADOX_GOERTZEL_15625 (1.41421356237f)
@@ -32,9 +33,7 @@
  */
 
 #define PARADOX_FSK_BITRATE (50)
-#define PARADOX_FSK0_LOOP (6)
 #define PARADOX_FSK0_TOP (8)
-#define PARADOX_FSK1_LOOP (5)
 #define PARADOX_FSK1_TOP (10)
 
 static nrf_pwm_values_wave_form_t m_paradox_pwm_seq_vals[PARADOX_PWM_MAX_ENTRIES] = {};
@@ -273,14 +272,15 @@ static bool paradox_decoder_feed(void *codec_ptr, uint16_t sample) {
     return false;
 }
 
-static void paradox_emit_bit(uint16_t *index, bool bit) {
-    uint16_t loop_count = bit ? PARADOX_FSK1_LOOP : PARADOX_FSK0_LOOP;
+// End the bit at the subcarrier period edge nearest its RF/50 boundary, counted from the frame start
+static void paradox_emit_bit(uint16_t *index, uint32_t *cycles, uint32_t boundary, bool bit) {
     uint16_t counter_top = bit ? PARADOX_FSK1_TOP : PARADOX_FSK0_TOP;
 
-    for (uint16_t i = 0; i < loop_count; i++) {
+    while (*cycles + counter_top / 2 < boundary) {
         m_paradox_pwm_seq_vals[*index].channel_0 = counter_top / 2;
         m_paradox_pwm_seq_vals[*index].counter_top = counter_top;
         (*index)++;
+        *cycles += counter_top;
     }
 }
 
@@ -288,10 +288,11 @@ static nrf_pwm_sequence_t *paradox_modulator(void *codec_ptr, uint8_t *data) {
     (void)codec_ptr;
     uint8_t frame[PARADOX_FRAME_BITS];
     uint16_t index = 0;
+    uint32_t cycles = 0;  // carrier cycles sent since the frame started
 
     paradox_build_frame(data, frame);
     for (uint8_t i = 0; i < PARADOX_FRAME_BITS; i++) {
-        paradox_emit_bit(&index, frame[i] != 0);
+        paradox_emit_bit(&index, &cycles, (uint32_t)(i + 1) * PARADOX_FSK_BITRATE, frame[i] != 0);
     }
 
     m_paradox_pwm_seq.length = (uint16_t)(index * 4);

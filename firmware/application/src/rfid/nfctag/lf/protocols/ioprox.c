@@ -13,10 +13,10 @@
 
 // NOTE: These LF_FSK2a_* defines are intentionally local to this .c file
 // to allow per-protocol timing tuning (do not move to a shared header).
-#define LF_FSK2a_PWM_LO_FREQ_LOOP (6)
-#define LF_FSK2a_PWM_LO_FREQ_TOP_VALUE (11)
-#define LF_FSK2a_PWM_HI_FREQ_LOOP (8)
+#define LF_FSK2a_PWM_LO_FREQ_TOP_VALUE (10)
 #define LF_FSK2a_PWM_HI_FREQ_TOP_VALUE (8)
+// RF/64: a bit lasts 64 carrier cycles, as on a T5577
+#define LF_IOPROX_BIT_CYCLES (64)
 
 static nrf_pwm_values_wave_form_t m_ioprox_pwm_seq_vals[IOPROX_RAW_SIZE * 6] = {};
 
@@ -336,19 +336,15 @@ static bool ioprox_decoder_feed(void *codec, uint16_t val) {
     return false;
 }
 
-static inline void ioprox_emit_bit(int *k, bool bit) {
-    if (!bit) {
-        for (int j = 0; j < LF_FSK2a_PWM_HI_FREQ_LOOP; j++) {
-            m_ioprox_pwm_seq_vals[*k].channel_0    = LF_FSK2a_PWM_HI_FREQ_TOP_VALUE / 2;
-            m_ioprox_pwm_seq_vals[*k].counter_top  = LF_FSK2a_PWM_HI_FREQ_TOP_VALUE;
-            (*k)++;
-        }
-    } else {
-        for (int j = 0; j < LF_FSK2a_PWM_LO_FREQ_LOOP; j++) {
-            m_ioprox_pwm_seq_vals[*k].channel_0    = LF_FSK2a_PWM_LO_FREQ_TOP_VALUE / 2;
-            m_ioprox_pwm_seq_vals[*k].counter_top  = LF_FSK2a_PWM_LO_FREQ_TOP_VALUE;
-            (*k)++;
-        }
+// End the bit at the subcarrier period edge nearest its RF/64 boundary, counted from the frame start.
+// fc/10 doesn't divide 64, so a 1 bit takes 6 or 7 periods.
+static inline void ioprox_emit_bit(int *k, uint32_t *cycles, uint32_t boundary, bool bit) {
+    uint16_t top = bit ? LF_FSK2a_PWM_LO_FREQ_TOP_VALUE : LF_FSK2a_PWM_HI_FREQ_TOP_VALUE;
+    while (*cycles + top / 2 < boundary) {
+        m_ioprox_pwm_seq_vals[*k].channel_0    = top / 2;
+        m_ioprox_pwm_seq_vals[*k].counter_top  = top;
+        (*k)++;
+        *cycles += top;
     }
 }
 
@@ -360,13 +356,32 @@ const nrf_pwm_sequence_t *ioprox_modulator(ioprox_codec_t *d, uint8_t *buf) {
     uint8_t *raw = &buf[4];
 
     int k = 0;
+    uint32_t cycles = 0;  // carrier cycles sent since the frame started
 
     // Emit 64 bits MSB-first
     for (int bi = 0; bi < 8; bi++) {
         uint8_t v = raw[bi];
         for (int bit = 7; bit >= 0; bit--) {
-            ioprox_emit_bit(&k, ((v >> bit) & 1u) != 0);
+            ioprox_emit_bit(&k, &cycles, (uint32_t)(bi * 8 + 8 - bit) * LF_IOPROX_BIT_CYCLES, ((v >> bit) & 1u) != 0);
         }
+    }
+
+    // A frame must last exactly 64 bits, or each repeat starts early or late. The bits above leave it up to 4 cycles off.
+    // A valid frame ends with two 1 bits: drop one fc/10 period if it runs long, then lengthen periods there to 11 cycles.
+    int32_t rem = (int32_t)(64 * LF_IOPROX_BIT_CYCLES) - (int32_t)cycles;
+    int run = 0;
+    while (run < k && m_ioprox_pwm_seq_vals[k - 1 - run].counter_top == LF_FSK2a_PWM_LO_FREQ_TOP_VALUE) {
+        run++;
+    }
+    if (rem < 0 && run > 1) {
+        k--;
+        run--;
+        rem += LF_FSK2a_PWM_LO_FREQ_TOP_VALUE;
+    }
+    for (int i = k - 1; rem > 0 && i >= k - run; i--) {
+        m_ioprox_pwm_seq_vals[i].counter_top++;
+        m_ioprox_pwm_seq_vals[i].channel_0 = m_ioprox_pwm_seq_vals[i].counter_top / 2;
+        rem--;
     }
 
     m_ioprox_pwm_seq.length = (uint16_t)(k * 4);
