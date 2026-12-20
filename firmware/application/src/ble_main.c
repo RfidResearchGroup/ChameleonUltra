@@ -98,6 +98,7 @@ static nrf_saadc_value_t adc_buf[ADC_BUF_COUNT][ADC_BUF_SIZE];
 static uint16_t   m_conn_handle          = BLE_CONN_HANDLE_INVALID;                 /**< Handle of the current connection. */
 static uint16_t   m_ble_nus_max_data_len = BLE_GATT_ATT_MTU_DEFAULT - 3;            /**< Maximum length of data (in bytes) that can be transmitted to the peer by the Nordic UART service module. */
 lf_adc_callback_t m_lf_adc_callback      = NULL;
+static uint16_t   m_lf_adc_buf_size      = ADC_BUF_SIZE;                            /**< Samples in each buffer handed to m_lf_adc_callback. */
 
 static ble_uuid_t m_adv_uuids[]          =                                          /**< Universally unique service identifier. */
 {
@@ -734,7 +735,7 @@ static void peer_manager_init(void) {
 void saadc_event_handler(nrfx_saadc_evt_t const *p_event) {
     if (p_event->type == NRFX_SAADC_EVT_DONE && m_lf_adc_callback != NULL) {
         ret_code_t err_code;
-        err_code = nrfx_saadc_buffer_convert(&adc_buf[next_free_buf_index()][0], ADC_BUF_SIZE);
+        err_code = nrfx_saadc_buffer_convert(&adc_buf[next_free_buf_index()][0], m_lf_adc_buf_size);
         APP_ERROR_CHECK(err_code);
 
         m_lf_adc_callback(p_event->data.done.p_buffer, p_event->data.done.size);
@@ -844,7 +845,14 @@ void ble_slave_init(void) {
 }
 
 void register_lf_adc_callback(lf_adc_callback_t cb) {
+    register_lf_adc_callback_sized(cb, ADC_BUF_SIZE);
+}
+
+/**@brief As register_lf_adc_callback(), with buffers of `size` samples: ADC_BUF_SIZE at most.
+ */
+void register_lf_adc_callback_sized(lf_adc_callback_t cb, uint16_t size) {
     m_lf_adc_callback = cb;
+    m_lf_adc_buf_size = (size > 0 && size < ADC_BUF_SIZE) ? size : ADC_BUF_SIZE;
 
     nrfx_saadc_uninit();
 
@@ -859,10 +867,10 @@ void register_lf_adc_callback(lf_adc_callback_t cb) {
     err_code = nrfx_saadc_channel_init(ADC_CHANNEL, &ch);
     APP_ERROR_CHECK(err_code);
 
-    err_code = nrfx_saadc_buffer_convert(&adc_buf[next_free_buf_index()][0], ADC_BUF_SIZE);
+    err_code = nrfx_saadc_buffer_convert(&adc_buf[next_free_buf_index()][0], m_lf_adc_buf_size);
     APP_ERROR_CHECK(err_code);
 
-    err_code = nrfx_saadc_buffer_convert(&adc_buf[next_free_buf_index()][0], ADC_BUF_SIZE);
+    err_code = nrfx_saadc_buffer_convert(&adc_buf[next_free_buf_index()][0], m_lf_adc_buf_size);
     APP_ERROR_CHECK(err_code);
 }
 
