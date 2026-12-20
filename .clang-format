@@ -1,0 +1,30 @@
+---
+# clang-format 22.1.8, the version resource/tools/format_c.sh runs. Other versions can format differently.
+Language: Cpp
+BasedOnStyle: LLVM
+IndentWidth: 4
+ContinuationIndentWidth: 4
+UseTab: Never
+ColumnLimit: 120
+BreakBeforeBraces: Attach
+IndentCaseLabels: true
+PointerAlignment: Right
+DerivePointerAlignment: false
+# Formatting only: keep the include order and the comments as written.
+SortIncludes: Never
+IncludeBlocks: Preserve
+ReflowComments: false
+AlignConsecutiveMacros: AcrossEmptyLinesAndComments
+AlignEscapedNewlines: Left
+AlignAfterOpenBracket: Align
+AlignOperands: Align
+SpaceBeforeParens: ControlStatements
+SpacesBeforeTrailingComments: 1
+IndentPPDirectives: None
+AllowShortFunctionsOnASingleLine: Empty
+AllowShortIfStatementsOnASingleLine: Never
+AllowShortLoopsOnASingleLine: false
+BinPackArguments: true
+BinPackParameters: true
+Cpp11BracedListStyle: true
+SpaceAfterCStyleCast: false

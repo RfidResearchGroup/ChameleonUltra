@@ -1,0 +1,26 @@
+# Files that keep their own formatting. clang-format skips them.
+
+# Nordic's nRF5 SDK, and the files in our tree that come from Nordic.
+firmware/nrf52_sdk/**
+firmware/application/src/sdk_config.h
+firmware/bootloader/src/sdk_config.h
+firmware/bootloader/src/main.c
+firmware/bootloader/src/nrf_crypto_allocator.h
+
+# Generated: the DFU signing key.
+firmware/bootloader/src/dfu_public_key.c
+
+# Copied from Proxmark3. Keeping its formatting makes updates from Proxmark3 easy to compare.
+firmware/application/src/rfid/mf1_crapto1.*
+firmware/application/src/rfid/parity.*
+software/src/crapto1.*
+software/src/crypto1.c
+software/src/parity.*
+software/src/HardnestedRecovery/**
+
+# Third-party code.
+software/src/compat/**
+
+# Submodules.
+firmware/application/src/rfid/nfctag/hf/desfire/core/**
+firmware/application/src/rfid/nfctag/hf/desfire/crypto/**
