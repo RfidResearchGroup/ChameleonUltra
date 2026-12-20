@@ -582,9 +582,9 @@ static void check_wakeup_src(void) {
                (m_gpregret_val & RESET_ON_LF_FIELD_EXISTS_Msk)) {
         NRF_LOG_INFO("WakeUp from rfid field");
 
-        // tag_mode_enter() samples the comparator and starts emulating if an LF field is present. If an LF wake finds
-        // no field, treat it as static and keep the lights off. Sleep after SLEEP_DELAY_MS_UNCONFIRMED_WAKE, because a
-        // reader that pulses its field may have been off at this check.
+        // tag_mode_enter(), called in main() before Bluetooth starts, samples the comparator and starts emulating if an
+        // LF field is present. If an LF wake finds no field, treat it as static and keep the lights off. Sleep after
+        // SLEEP_DELAY_MS_UNCONFIRMED_WAKE, because a reader that pulses its field may have been off at this check.
         g_is_static_wake = (m_reset_source & NRF_POWER_RESETREAS_LPCOMP_MASK) &&
                            !(m_reset_source & NRF_POWER_RESETREAS_NFC_MASK) &&
                            !(m_gpregret_val & RESET_ON_LF_FIELD_EXISTS_Msk) && !lf_field_seen();
