@@ -3478,8 +3478,8 @@ static cmd_data_map_t m_data_cmd_map[] = {
     {    DATA_CMD_PARADOX_WRITE_TO_T55XX,       before_lf_reader_run,        cmd_processor_paradox_write_to_t55xx,        after_lf_reader_run    },
     {    DATA_CMD_PYRAMID_SCAN,                 before_lf_reader_run,        cmd_processor_pyramid_scan,                  after_lf_reader_run    },
     {    DATA_CMD_IDTECK_WRITE_TO_T55XX,        before_lf_reader_run,        cmd_processor_idteck_write_to_t55xx,         after_lf_reader_run    },
-    {    DATA_CMD_INDALA_SCAN,                  before_reader_run,           cmd_processor_indala_scan,                   NULL                   },
-    {    DATA_CMD_INDALA_WRITE_TO_T55XX,        before_reader_run,           cmd_processor_indala_write_to_t55xx,         NULL                   },
+    {    DATA_CMD_INDALA_SCAN,                  before_lf_reader_run,        cmd_processor_indala_scan,                   after_lf_reader_run    },
+    {    DATA_CMD_INDALA_WRITE_TO_T55XX,        before_lf_reader_run,        cmd_processor_indala_write_to_t55xx,         after_lf_reader_run    },
     {    DATA_CMD_LF_T55XX_WRITE,               before_lf_reader_run,        cmd_processor_lf_t55xx_write,                after_lf_reader_run    },
     {    DATA_CMD_ADC_GENERIC_READ,             before_lf_reader_run,        cmd_processor_generic_read,                  after_lf_reader_run    },
 
