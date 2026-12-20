@@ -4,7 +4,6 @@
 #include <string.h>
 
 #include "t55xx.h"
-#include "tag_base_type.h"
 
 /*
  * FDX-B animal tag protocol (ISO 11784/11785)
@@ -28,52 +27,6 @@
 // The trailer is groups 10 to 12: 27 bits from bit 90 of the groups.
 #define FDXB_TRAILER_START (90)
 #define FDXB_TRAILER_BITS (27)
-
-// A bit lasts 32 carrier cycles, at 134.2 kHz as at 125 kHz. A place in the
-// frame is kept in 1/16 of a carrier cycle: the 4096 cycles of a frame make
-// 65536, so a uint16_t wraps after exactly one frame.
-#define FDXB_CYCLE (16)
-// Half a bit, the distance between two grid points, in carrier cycles.
-#define FDXB_HALF_BIT (16)
-// Edges are counted by the carrier cycle of the half bit they come in. Once
-// twice this many are counted, every count is halved: what the signal did more
-// than a few frames ago no longer tells where the grid lies.
-#define FDXB_EDGES_KEPT (120)
-// The tag has no edge in a cycle that has at most one edge in this many.
-#define FDXB_EDGES_FEW (64)
-// Two edges show bits if they are 2, 3 or 4 half bits apart, and less than 5
-// half bits in carrier cycles: the grid points come again in every frame.
-#define FDXB_INTERVAL_END (5 * 16)
-// Votes for one value of a bit above those for the other: to look for a
-// frame, for a bit of the trailer, and the most that is counted.
-#define FDXB_VOTES_BIT (3)
-#define FDXB_VOTES_TRAILER (5)
-#define FDXB_VOTES_MAX (7)
-// Votes to let pass before looking for a frame again.
-#define FDXB_VOTES_WAIT (8)
-
-typedef struct {
-    uint8_t data[FDXB_DATA_SIZE];
-    // Where the last edge lies in the frame, see FDXB_CYCLE.
-    uint16_t place;
-    // Edges counted in each carrier cycle of the half bit, and in all.
-    uint8_t seen[FDXB_HALF_BIT];
-    uint8_t seen_all;
-    // Where the edges of one grid point end and those of the next start: here
-    // and every half bit from here, in the unit of place.
-    uint16_t bound;
-    // The grid point of the last edge of the tag, and the carrier cycles
-    // since then, up to FDXB_INTERVAL_END.
-    uint8_t edge;
-    uint8_t since;
-    // Votes for 1 less votes for 0, for each bit of the frame. Set 0 takes
-    // the bits to start on the even grid points, set 1 on the odd ones.
-    int8_t votes[2][FDXB_RAW_SIZE];
-    // Bits of a set with fewer than FDXB_VOTES_BIT votes either way.
-    uint8_t open[2];
-    // Votes to let pass before a set is searched for a frame again.
-    uint8_t wait[2];
-} fdxb_codec;
 
 /*
  * CRC-16 with polynomial 0x1021 and initial value 0x0000, over the bytes as
@@ -109,7 +62,7 @@ static bool fdxb_get_bit(uint64_t raw_hi, uint64_t raw_lo, uint8_t position) {
 
 /*
  * Build the 128-bit frame for 13 data bytes. raw_hi gets bits 0-63 and raw_lo
- * bits 64-127, each with its first bit on top, as the decoder holds them.
+ * bits 64-127, each with its first bit on top.
  */
 static void fdxb_raw_frame(const uint8_t *data, uint64_t *raw_hi, uint64_t *raw_lo) {
     *raw_hi = 0;
@@ -128,29 +81,6 @@ static void fdxb_raw_frame(const uint8_t *data, uint64_t *raw_hi, uint64_t *raw_
         }
         fdxb_push_bit(raw_hi, raw_lo, true);
     }
-}
-
-static void *fdxb_alloc(void) {
-    return malloc(sizeof(fdxb_codec));
-}
-
-static void fdxb_free(void *codec) {
-    free(codec);
-}
-
-static uint8_t *fdxb_get_data(void *codec) {
-    fdxb_codec *d = codec;
-    return d->data;
-}
-
-static void fdxb_decoder_start(void *codec, uint8_t format) {
-    (void)format;
-    fdxb_codec *d = codec;
-    memset(d, 0, sizeof(*d));
-    d->open[0] = FDXB_RAW_SIZE;
-    d->open[1] = FDXB_RAW_SIZE;
-    // No edge yet: the first one shows no bit.
-    d->since = FDXB_INTERVAL_END;
 }
 
 /*
@@ -184,109 +114,254 @@ static bool fdxb_frame_data(uint64_t raw_hi, uint64_t raw_lo, uint8_t *data) {
  * Reading
  *
  * The level of the signal changes where a bit starts, and once more in the
- * middle of a 0. The reader gives the carrier cycles between two rising edges.
+ * middle of a 0. A tag takes its bit clock from the carrier of the reader: a
+ * bit lasts 32 carrier cycles, at 134.2 kHz as at 125 kHz, and the frame comes
+ * again every 4096, for as long as the field is on.
  *
- * A tag takes its bit clock from the carrier of the reader: a bit lasts 32
- * carrier cycles and the frame comes again every 4096, for as long as the
- * field is on. The count of carrier cycles alone therefore tells where an edge
- * lies in the frame, also after a stretch where edges were lost or noise added
- * some. The decoder keeps that place, and each pass of the frame votes on the
- * bits it shows. A bit that one pass loses comes from another, so a tag is
- * read from a signal that never gets a whole frame through: with Bluetooth
- * advertising on the LF signal is disturbed for a few bits every few frames,
- * and a weak tag loses an edge now and then.
+ * The reader takes a sample of the envelope at every carrier cycle, and the
+ * samples the same number of cycles into the frame are added up. What the tag
+ * sends adds up and the noise does not, so a tag is read whose signal is
+ * weaker than the noise: a small one, or one some way off. A strong one is
+ * read as soon as every part of the frame has a sample.
  *
- *  - Edges lie on a grid of half bits, 256 grid points in a frame. They do
- *    not all come at the same delay, which depends on the bits before them,
- *    and the count starts anywhere, so nothing tells beforehand which carrier
- *    cycles of a half bit the edges of a grid point come in. The edges are
- *    therefore counted by that cycle, and the bound between the edges of one
- *    grid point and those of the next is put in the middle of the longest run
- *    of cycles without edges. That is the right place whenever the edges of a
- *    grid point spread over fewer than 8 of the 16 cycles, and beyond that as
- *    long as they leave no longer run between them.
- *  - An edge in a cycle where the tag has none is noise, and is left out.
- *  - Two edges in a row that are 2, 3 or 4 half bits apart show one or two
- *    bits.
- *  - Whether the bits start on the even or on the odd grid points is not
- *    known. Each gets its own set of votes, and only the right set makes a
- *    frame.
+ *  - A frame with an odd number of zeros ends on the other level than it
+ *    started on, so the tag sends it upside down the next time. The fold is
+ *    therefore two frames long. Its two halves added give a frame that comes
+ *    back the same, and one less the other a frame that comes back upside
+ *    down. A tag is in one of the two, and the other then holds noise only,
+ *    which tells how much noise there is.
+ *  - The samples are taken in blocks of FDXB_FOLD_BLOCK. Each sample counts
+ *    as its difference from the mean of its block, which takes out the slow
+ *    changes of the level. A block that something else disturbed, a Bluetooth
+ *    packet for one, has a much larger spread than the others and is left
+ *    out.
+ *  - The level changes where each bit starts. The step there is the 8 carrier
+ *    cycles after it less the 8 before it. A bit is a 1 if the steps at its
+ *    start and at its end go opposite ways, since a 0 has one more change in
+ *    its middle. The noise of the receiver comes in waves of some 50 carrier
+ *    cycles, so a step over 8 cycles a side has less of it than one over the
+ *    whole half bit would.
+ *  - Where in a bit the cells start is not known. Each of the 8 places is
+ *    tried, and the one with the largest steps is where the bits start.
  *
- * A frame is looked for once every bit of a set has FDXB_VOTES_BIT more votes
- * for one value than for the other. The CRC then checks bytes 0-9. Nothing
- * checks the trailer, and a lost edge can turn two 0s into two 1s, so its bits
- * need FDXB_VOTES_TRAILER. That makes a wrong trailer rare, not impossible:
- * with one edge in eight lost, a few reads in 100000 get one.
+ * A frame is looked for once every step stands out of the noise, which
+ * FDXB_FOLD_STEP sets. The CRC then checks bytes 0-9. A step of the wrong
+ * sign turns over the bit before it and the bit after it, and nothing checks
+ * the trailer, so its steps need FDXB_FOLD_STEP_TRAILER.
  */
 
-static void fdxb_vote(fdxb_codec *d, uint8_t set, uint8_t bit, bool one) {
-    int8_t *votes = &d->votes[set][bit % FDXB_RAW_SIZE];
-    bool had = abs(*votes) >= FDXB_VOTES_BIT;
-    if (one && *votes < FDXB_VOTES_MAX) {
-        (*votes)++;
-    } else if (!one && *votes > -FDXB_VOTES_MAX) {
-        (*votes)--;
-    }
-    bool has = abs(*votes) >= FDXB_VOTES_BIT;
-    if (has && !had) {
-        d->open[set]--;
-    } else if (had && !has) {
-        d->open[set]++;
-    }
-    if (d->wait[set] > 0) {
-        d->wait[set]--;
-    }
+// Samples in a block: two bits.
+#define FDXB_FOLD_BLOCK (64)
+// The most blocks taken from one call.
+#define FDXB_FOLD_BLOCKS (32)
+// Carrier cycles in a cell, and cells in a bit.
+#define FDXB_FOLD_CELL (4)
+#define FDXB_FOLD_BIT (8)
+// Cells on each side of a change of level that make its step.
+#define FDXB_FOLD_SIDE (2)
+// A step stands out if its square is this many times the mean square of the
+// noise: 9 is a step of three times the noise.
+#define FDXB_FOLD_STEP (2)
+#define FDXB_FOLD_STEP_TRAILER (9)
+
+void fdxb_fold_start(fdxb_fold *fold) {
+    memset(fold, 0, sizeof(*fold));
+    fold->empty = FDXB_FOLD_CELLS;
 }
 
-/*
- * Vote for the bits that two rising edges show, the first on grid point
- * `from` and the second `steps` half bits later. Between two rising edges the
- * level falls once.
- */
-static void fdxb_vote_interval(fdxb_codec *d, uint8_t from, uint8_t steps) {
-    for (uint8_t set = 0; set < 2; set++) {
-        // Half bits from a bit start of this set to the first edge: even if
-        // the edge is where a bit starts, odd if it is in the middle of one.
-        uint8_t at = (uint8_t)(from - set);
-        // The bit that starts at the first edge, or after it.
-        uint8_t bit = (uint8_t)(at + 1) >> 1;
-        if ((at & 1) == 0) {
-            if (steps == 2) {
-                // The level falls in the middle of the bit.
-                fdxb_vote(d, set, bit, false);
-            } else {
-                // It falls where the next bit starts. The second edge is in
-                // the middle of that bit (3) or at its end (4).
-                fdxb_vote(d, set, bit, true);
-                fdxb_vote(d, set, bit + 1, steps == 4);
-            }
-        } else if (steps != 4) {
-            // The level falls where the next bit starts, and the second edge
-            // is in the middle of that bit (2) or at its end (3). With 4 a
-            // bit would start without a change of level: the bits do not
-            // start here, or an edge is missing.
-            fdxb_vote(d, set, bit, steps == 3);
+// Make room in the counts. The means stay the same, and no cell gets empty.
+static void fdxb_fold_halve(fdxb_fold *fold) {
+    for (uint16_t cell = 0; cell < FDXB_FOLD_CELLS; cell++) {
+        uint8_t count = fold->count[cell];
+        if (count > 1) {
+            uint8_t half = (uint8_t)((count + 1) / 2);
+            fold->sum[cell] = (int32_t)((int64_t)fold->sum[cell] * half / count);
+            fold->count[cell] = half;
         }
     }
 }
 
 /*
- * Look for a frame in the bits that a set has voted for. The frame can start
- * at any of them.
+ * Add samples to the fold: those of the ADC, 14 bits at most. `place` is the
+ * count of carrier cycles at the first one, from a counter that runs on for
+ * the whole scan. The blocks start where a cell does, so up to 3 samples are
+ * passed over first, and samples past the last whole block are left out.
  */
-static bool fdxb_voted_frame(fdxb_codec *d, uint8_t set, uint8_t *data) {
-    uint64_t raw_hi = 0;
-    uint64_t raw_lo = 0;
-    for (uint8_t i = 0; i < FDXB_RAW_SIZE; i++) {
-        fdxb_push_bit(&raw_hi, &raw_lo, d->votes[set][i] > 0);
+void fdxb_fold_add(fdxb_fold *fold, const int16_t *samples, uint16_t length, uint32_t place) {
+    uint8_t over = (uint8_t)((0 - place) % FDXB_FOLD_CELL);
+    if (length < over) {
+        return;
+    }
+    samples += over;
+    length = (uint16_t)(length - over);
+    place += over;
+
+    uint8_t blocks = length / FDXB_FOLD_BLOCK < FDXB_FOLD_BLOCKS ? (uint8_t)(length / FDXB_FOLD_BLOCK) : FDXB_FOLD_BLOCKS;
+    if (blocks == 0) {
+        return;
     }
 
-    // The 128 bits start with bit `first` of the set.
+    int32_t total[FDXB_FOLD_BLOCKS];
+    uint16_t spread[FDXB_FOLD_BLOCKS];
+    uint16_t sorted[FDXB_FOLD_BLOCKS];
+    for (uint8_t block = 0; block < blocks; block++) {
+        const int16_t *sample = &samples[block * FDXB_FOLD_BLOCK];
+        int16_t low = sample[0];
+        int16_t high = sample[0];
+        total[block] = 0;
+        for (uint8_t i = 0; i < FDXB_FOLD_BLOCK; i++) {
+            total[block] += sample[i];
+            if (sample[i] < low) {
+                low = sample[i];
+            }
+            if (sample[i] > high) {
+                high = sample[i];
+            }
+        }
+        spread[block] = (uint16_t)(high - low);
+
+        // Keep the spreads in order as well.
+        uint8_t at = block;
+        for (; at > 0 && sorted[at - 1] > spread[block]; at--) {
+            sorted[at] = sorted[at - 1];
+        }
+        sorted[at] = spread[block];
+    }
+
+    // A block is left out if the spread of its samples, highest less lowest,
+    // is above twice that of a quiet block: the spread that a quarter of the
+    // blocks stay under. A strong tag makes that spread larger, and the limit
+    // with it.
+    uint32_t limit = 2 * (uint32_t)sorted[blocks / 4];
+
+    for (uint8_t block = 0; block < blocks; block++) {
+        if (spread[block] > limit) {
+            continue;
+        }
+        const int16_t *sample = &samples[block * FDXB_FOLD_BLOCK];
+        uint16_t cell = (uint16_t)((place / FDXB_FOLD_CELL + block * (FDXB_FOLD_BLOCK / FDXB_FOLD_CELL)) % FDXB_FOLD_CELLS);
+        for (uint8_t i = 0; i < FDXB_FOLD_BLOCK; i += FDXB_FOLD_CELL) {
+            if (fold->count[cell] == UINT8_MAX) {
+                fdxb_fold_halve(fold);
+            }
+            if (fold->count[cell] == 0) {
+                fold->empty--;
+            }
+            // Four samples less four times the mean of the 64, times 64.
+            int32_t four = sample[i] + sample[i + 1] + sample[i + 2] + sample[i + 3];
+            fold->sum[cell] += FDXB_FOLD_BLOCK * four - FDXB_FOLD_CELL * total[block];
+            fold->count[cell]++;
+            cell = (uint16_t)(cell + 1) % FDXB_FOLD_CELLS;
+        }
+    }
+}
+
+/*
+ * The step of the level at the start of a cell: the FDXB_FOLD_SIDE cells from
+ * there less those before it, scaled down to the unit of a sample. With
+ * `least`, from the mean of each cell, which needs a sample in every one of
+ * them, and `least` gets the count of the cell with the fewest if that is
+ * less than it holds. Without, from the sums.
+ */
+static int32_t fdxb_fold_step(const fdxb_fold *fold, uint16_t cell, uint8_t *least) {
+    int32_t step = 0;
+    for (uint8_t i = 0; i < FDXB_FOLD_SIDE; i++) {
+        uint16_t after = (uint16_t)(cell + i) % FDXB_FOLD_CELLS;
+        uint16_t before = (uint16_t)(cell + FDXB_FOLD_CELLS - FDXB_FOLD_SIDE + i) % FDXB_FOLD_CELLS;
+        if (least == NULL) {
+            step += fold->sum[after] / 256 - fold->sum[before] / 256;
+            continue;
+        }
+        step += fold->sum[after] / fold->count[after] - fold->sum[before] / fold->count[before];
+        if (fold->count[after] < *least) {
+            *least = fold->count[after];
+        }
+        if (fold->count[before] < *least) {
+            *least = fold->count[before];
+        }
+    }
+    return least == NULL ? step : step / 256;
+}
+
+/*
+ * Look for a frame in the fold. If there is one, store its 13 data bytes in
+ * data and return true.
+ */
+bool fdxb_fold_frame(const fdxb_fold *fold, uint8_t *data) {
+    if (fold->empty != 0) {
+        return false;
+    }
+
+    // Where in a bit the cells start, and whether the frame comes back upside
+    // down: the largest steps of the 16 ways. The first of every four bits
+    // and the sums are enough to tell.
+    uint32_t size[2][FDXB_FOLD_BIT] = {{0}};
+    for (uint8_t bit = 0; bit < FDXB_RAW_SIZE; bit += 4) {
+        for (uint8_t i = 0; i < FDXB_FOLD_BIT; i++) {
+            uint16_t cell = (uint16_t)(bit * FDXB_FOLD_BIT + i);
+            int32_t first = fdxb_fold_step(fold, cell, NULL);
+            int32_t second = fdxb_fold_step(fold, cell + FDXB_FOLD_CELLS / 2, NULL);
+            size[0][i] += (uint32_t)abs(first + second);
+            size[1][i] += (uint32_t)abs(first - second);
+        }
+    }
+    uint8_t start = 0;
+    uint8_t turned = 0;
+    for (uint8_t way = 0; way < 2; way++) {
+        for (uint8_t i = 0; i < FDXB_FOLD_BIT; i++) {
+            if (size[way][i] > size[turned][start]) {
+                turned = way;
+                start = i;
+            }
+        }
+    }
+    // The steps of a tag are several times the noise. Without that there is
+    // no need to look further.
+    if (size[turned][start] / 2 < size[1 - turned][start]) {
+        return false;
+    }
+
+    // The step where each bit starts, and the noise. A step made from few
+    // samples has more noise in it than one made from many, so each is
+    // weighed by the count of its cell with the fewest: `weight` is the
+    // square of a step times that count, and `noise` the sum of the same for
+    // the steps of the half without the tag.
+    int32_t step[FDXB_RAW_SIZE];
+    uint64_t weight[FDXB_RAW_SIZE];
+    uint64_t noise = 0;
+    for (uint8_t bit = 0; bit < FDXB_RAW_SIZE; bit++) {
+        uint16_t cell = (uint16_t)(start + bit * FDXB_FOLD_BIT);
+        uint8_t least = UINT8_MAX;
+        int32_t first = fdxb_fold_step(fold, cell, &least);
+        int32_t second = fdxb_fold_step(fold, cell + FDXB_FOLD_CELLS / 2, &least);
+        int32_t other = turned ? first + second : first - second;
+        step[bit] = turned ? first - second : first + second;
+        weight[bit] = (uint64_t)((int64_t)step[bit] * step[bit]) * least;
+        noise += (uint64_t)((int64_t)other * other) * least;
+    }
+    for (uint8_t bit = 0; bit < FDXB_RAW_SIZE; bit++) {
+        if (weight[bit] * FDXB_RAW_SIZE <= noise * FDXB_FOLD_STEP) {
+            return false;
+        }
+    }
+
+    uint64_t raw_hi = 0;
+    uint64_t raw_lo = 0;
+    for (uint8_t bit = 0; bit < FDXB_RAW_SIZE; bit++) {
+        // The step at the end of the last bit is the first one, the other
+        // way up if the frame comes back upside down.
+        bool up = step[bit] > 0;
+        bool next_up = bit + 1 < FDXB_RAW_SIZE ? step[bit + 1] > 0 : (step[0] > 0) != (turned != 0);
+        fdxb_push_bit(&raw_hi, &raw_lo, up != next_up);
+    }
+
+    // The 128 bits start with bit `first`.
     for (uint8_t first = 0; first < FDXB_RAW_SIZE; first++) {
         if (fdxb_frame_data(raw_hi, raw_lo, data)) {
-            for (uint8_t i = 0; i < FDXB_TRAILER_BITS; i++) {
+            // The steps at both ends of each bit of the trailer.
+            for (uint8_t i = 0; i <= FDXB_TRAILER_BITS; i++) {
                 uint8_t bit = (uint8_t)((first + FDXB_TRAILER_START + i) % FDXB_RAW_SIZE);
-                if (abs(d->votes[set][bit]) < FDXB_VOTES_TRAILER) {
+                if (weight[bit] * FDXB_RAW_SIZE <= noise * FDXB_FOLD_STEP_TRAILER) {
                     return false;
                 }
             }
@@ -297,156 +372,6 @@ static bool fdxb_voted_frame(fdxb_codec *d, uint8_t set, uint8_t *data) {
     }
     return false;
 }
-
-/*
- * Count the edge at d->place by the carrier cycle of the half bit it comes
- * in, and put the bound in the middle of the best run of cycles without edges
- * of the tag. Returns whether the tag has edges in the cycle of this one.
- */
-static bool fdxb_count_edge(fdxb_codec *d) {
-    uint8_t at = (d->place / FDXB_CYCLE) % FDXB_HALF_BIT;
-    d->seen[at]++;
-    if (++d->seen_all == 2 * FDXB_EDGES_KEPT) {
-        d->seen_all = 0;
-        for (uint8_t i = 0; i < FDXB_HALF_BIT; i++) {
-            d->seen[i] /= 2;
-            d->seen_all += d->seen[i];
-        }
-    }
-
-    // Noise comes in any cycle, so each has a few edges of it at most.
-    uint8_t few = d->seen_all / FDXB_EDGES_FEW;
-    uint8_t most = 0;
-    for (uint8_t i = 1; i < FDXB_HALF_BIT; i++) {
-        if (d->seen[i] > d->seen[most]) {
-            most = i;
-        }
-    }
-
-    // Go once round the half bit, from the cycle with the most edges. A run
-    // is better if it is longer, then if it has fewer edges in it, then if it
-    // has fewer next to it, then if the bound is in it.
-    uint8_t bound = (uint8_t)d->bound;
-    uint8_t best = bound;
-    uint8_t best_length = 0;
-    uint16_t best_in = 0;
-    uint16_t best_next = 0;
-    uint8_t before = most;
-    uint8_t length = 0;
-    uint16_t in = 0;
-    for (uint8_t i = 1; i <= FDXB_HALF_BIT; i++) {
-        uint8_t cycle = (uint8_t)(most + i) % FDXB_HALF_BIT;
-        if (d->seen[cycle] <= few) {
-            length++;
-            in = (uint16_t)(in + d->seen[cycle]);
-            continue;
-        }
-        if (length > 0) {
-            uint16_t next = (uint16_t)(d->seen[before] + d->seen[cycle]);
-            // How far the bound is after `before`: it is in the run if that
-            // is less than the `length + 1` cycles to `cycle`.
-            uint8_t into = (uint8_t)(bound - before * FDXB_CYCLE);
-            bool own = into > 0 && into < (length + 1) * FDXB_CYCLE;
-            bool better;
-            if (length != best_length) {
-                better = length > best_length;
-            } else if (in != best_in) {
-                better = in < best_in;
-            } else if (next != best_next) {
-                better = next < best_next;
-            } else {
-                better = own;
-            }
-            if (better) {
-                best = (uint8_t)((2 * before + length + 1) * FDXB_CYCLE / 2);
-                best_length = length;
-                best_in = in;
-                best_next = next;
-            }
-        }
-        before = cycle;
-        length = 0;
-        in = 0;
-    }
-
-    // An edge gets another grid point only if the bound moves past it, so the
-    // bound goes the way round that takes it past fewer edges.
-    uint8_t up = (uint8_t)(best - bound);
-    uint16_t passed = 0;
-    for (uint8_t cycle = 0; cycle < FDXB_HALF_BIT; cycle++) {
-        uint8_t after = (uint8_t)(cycle * FDXB_CYCLE - bound);
-        if (after > 0 && after < up) {
-            passed = (uint16_t)(passed + d->seen[cycle]);
-        }
-    }
-    if (2 * passed <= d->seen_all) {
-        d->bound = (uint16_t)(d->bound + up);
-    } else {
-        d->bound = (uint16_t)(d->bound - (uint8_t)(0 - up));
-    }
-    return d->seen[at] > few;
-}
-
-/*
- * `interval` is the number of carrier cycles since the last edge as counted,
- * modulo 65536 (16 frames). It must not be capped: the place in the frame
- * comes from the sum of the intervals.
- */
-static bool fdxb_decoder_feed(void *codec, uint16_t interval) {
-    fdxb_codec *d = codec;
-
-    d->place += (uint16_t)(interval * FDXB_CYCLE);
-    if (interval < FDXB_INTERVAL_END - d->since) {
-        d->since = (uint8_t)(d->since + interval);
-    } else {
-        d->since = FDXB_INTERVAL_END;
-    }
-    if (!fdxb_count_edge(d)) {
-        return false;
-    }
-    // The grid point of the edge: the last one whose edges start at or before
-    // it.
-    uint8_t point = (uint8_t)((uint16_t)(d->place - d->bound) / (FDXB_HALF_BIT * FDXB_CYCLE));
-    uint8_t since = d->since;
-    d->since = 0;
-
-    uint8_t from = d->edge;
-    d->edge = point;
-
-    uint8_t steps = (uint8_t)(point - from);
-    if (steps < 2 || steps > 4 || since >= FDXB_INTERVAL_END) {
-        return false;
-    }
-    fdxb_vote_interval(d, from, steps);
-
-    for (uint8_t set = 0; set < 2; set++) {
-        if (d->open[set] != 0 || d->wait[set] != 0) {
-            continue;
-        }
-        uint8_t frame[FDXB_DATA_SIZE];
-        if (fdxb_voted_frame(d, set, frame)) {
-            memcpy(d->data, frame, FDXB_DATA_SIZE);
-            return true;
-        }
-        d->wait[set] = FDXB_VOTES_WAIT;
-    }
-    return false;
-}
-
-const protocol fdxb = {
-    .tag_type = TAG_TYPE_FDXB,
-    .data_size = FDXB_DATA_SIZE,
-    .alloc = fdxb_alloc,
-    .free = fdxb_free,
-    .get_data = fdxb_get_data,
-    // Reading only. FDX-B is not a slot type, so nothing calls the modulator.
-    .modulator = NULL,
-    .decoder =
-        {
-            .start = fdxb_decoder_start,
-            .feed = fdxb_decoder_feed,
-        },
-};
 
 /*
  * The T55xx sends blocks 1-4 in turn, top bit first, so they hold the 128-bit

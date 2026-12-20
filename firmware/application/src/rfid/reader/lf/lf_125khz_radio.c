@@ -128,12 +128,40 @@ void lf_125khz_radio_saadc_enable(lf_adc_callback_t cb) {
     APP_ERROR_CHECK(err_code);
 }
 
+// As lf_125khz_radio_saadc_enable(), with the samples handed over `size` at a
+// time.
+void lf_125khz_radio_saadc_enable_sized(lf_adc_callback_t cb, uint16_t size) {
+    register_lf_adc_callback_sized(cb, size);
+
+    nrfx_err_t err_code;
+    err_code = nrfx_ppi_channel_enable(m_pwm_saadc_sample_ppi_channel);
+    APP_ERROR_CHECK(err_code);
+}
+
 void lf_125khz_radio_saadc_disable(void) {
     nrfx_err_t err_code;
     err_code = nrfx_ppi_channel_disable(m_pwm_saadc_sample_ppi_channel);
     APP_ERROR_CHECK(err_code);
 
     unregister_lf_adc_callback();
+}
+
+// The count of carrier cycles alone, without the edges: for a reader that
+// takes samples and needs their place in time.
+void lf_125khz_radio_counter_enable(void) {
+    nrfx_err_t err_code;
+    err_code = nrfx_ppi_channel_enable(m_pwm_timer_count_ppi_channel);
+    APP_ERROR_CHECK(err_code);
+
+    nrfx_timer_enable(&m_pwm_timer_counter);
+}
+
+void lf_125khz_radio_counter_disable(void) {
+    nrfx_timer_disable(&m_pwm_timer_counter);
+
+    nrfx_err_t err_code;
+    err_code = nrfx_ppi_channel_disable(m_pwm_timer_count_ppi_channel);
+    APP_ERROR_CHECK(err_code);
 }
 
 void lf_125khz_radio_gpiote_enable(void) {

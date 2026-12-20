@@ -21,6 +21,7 @@ bool is_nus_working(void);
 void set_ble_connect_key(uint8_t *key);
 
 void register_lf_adc_callback(lf_adc_callback_t cb);
+void register_lf_adc_callback_sized(lf_adc_callback_t cb, uint16_t size);
 void unregister_lf_adc_callback(void);
 
 #endif
