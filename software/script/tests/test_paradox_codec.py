@@ -37,6 +37,7 @@ HOST_TEST = r"""
 #include <stdbool.h>
 #include <math.h>
 #include <stdint.h>
+#include <stdlib.h>
 #include <string.h>
 
 #include "protocols/paradox.h"
@@ -258,26 +259,31 @@ static void test_t55xx_writer_preserves_wire_bits(void) {
     assert(blocks[0] == T5577_PARADOX_CONFIG);
 }
 
+/* The modulator sends a 1 as fc/10 periods and a 0 as fc/8 periods.
+ * Each bit ends at the subcarrier period edge nearest its RF/50 boundary. */
 static void test_pwm_frame_consistency(void) {
-    uint16_t expected_entry_count = 0;
     nrf_pwm_sequence_t *sequence = paradox.modulator(NULL, (uint8_t *)expected_data);
     assert(sequence != NULL);
     assert(sequence->length % 4 == 0);
 
     uint16_t entry_index = 0;
+    uint32_t cycles = 0;
     for (uint16_t bit_index = 0; bit_index < FRAME_BITS; bit_index++) {
         bool bit = frame_bit(expected_frame, bit_index) != 0;
-        uint16_t entries = bit ? 5 : 6;
         uint16_t top = bit ? 10 : 8;
         uint16_t duty = bit ? 5 : 4;
-        expected_entry_count += entries;
-        for (uint16_t entry = 0; entry < entries; entry++) {
+        uint32_t boundary = (uint32_t)(bit_index + 1) * FSK_SAMPLES_PER_BIT;
+        uint16_t entries = 0;
+        while (cycles + top / 2 < boundary) {
             assert(sequence->values.p_wave_form[entry_index].counter_top == top);
             assert(sequence->values.p_wave_form[entry_index].channel_0 == duty);
+            cycles += top;
+            entries++;
             entry_index++;
         }
+        assert(bit ? entries == 5 : (entries == 6 || entries == 7));
+        assert(abs((int32_t)cycles - (int32_t)boundary) <= top / 2);
     }
-    assert(entry_index == expected_entry_count);
     assert(sequence->length == entry_index * 4);
 }
 
