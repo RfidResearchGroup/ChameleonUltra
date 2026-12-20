@@ -5,14 +5,14 @@
 
 #include "utils.h"
 
-#define SETTINGS_CURRENT_VERSION 8
-#define SETTINGS_SLEEP_TIMEOUT_DEFAULT_S 8   // default wake timeout in seconds (matches SLEEP_DELAY_MS_BUTTON_WAKEUP)
-#define SETTINGS_SLEEP_TIMEOUT_MIN_S      5
-#define SETTINGS_SLEEP_TIMEOUT_MAX_S      60
+#define SETTINGS_CURRENT_VERSION         8
+#define SETTINGS_SLEEP_TIMEOUT_DEFAULT_S 8 // default wake timeout in seconds (matches SLEEP_DELAY_MS_BUTTON_WAKEUP)
+#define SETTINGS_SLEEP_TIMEOUT_MIN_S     5
+#define SETTINGS_SLEEP_TIMEOUT_MAX_S     60
 #define SETTINGS_LONG_PRESS_THRESHOLD_DEFAULT_MS 1000
 #define SETTINGS_LONG_PRESS_THRESHOLD_MIN_MS     200
-#define BLE_PAIRING_KEY_LEN 6
-#define DEFAULT_BLE_PAIRING_KEY "123456"  // length must == 6
+#define BLE_PAIRING_KEY_LEN                      6
+#define DEFAULT_BLE_PAIRING_KEY                  "123456" // length must == 6
 
 typedef enum {
     SettingsAnimationModeFull = 0U,
@@ -44,7 +44,7 @@ typedef struct ALIGN_U32 {
     uint8_t animation_config : 2;
     uint8_t ble_pairing_enable : 1;
     uint8_t ble_advertising_enable : 1; // add on version8; 0 = USB-only, BLE radio silent
-    uint8_t reserved0 : 4; // If you are add switch field, reallocating me.
+    uint8_t reserved0 : 4;              // If you are add switch field, reallocating me.
 
     // 1 byte
     uint8_t button_a_press : 4;

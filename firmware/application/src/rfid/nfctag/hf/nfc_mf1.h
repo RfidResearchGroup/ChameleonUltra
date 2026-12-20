@@ -8,18 +8,17 @@
 // Fast simulate enable(Implement By ChameleonMini Repo)
 // #define NFC_MF1_FAST_SIM
 
-#define NFC_TAG_MF1_DATA_SIZE   16
-#define NFC_TAG_MF1_FRAME_SIZE  (NFC_TAG_MF1_DATA_SIZE + NFC_TAG_14A_CRC_LENGTH)
-#define NFC_TAG_MF1_BLOCK_MAX   256
-
+#define NFC_TAG_MF1_DATA_SIZE  16
+#define NFC_TAG_MF1_FRAME_SIZE (NFC_TAG_MF1_DATA_SIZE + NFC_TAG_14A_CRC_LENGTH)
+#define NFC_TAG_MF1_BLOCK_MAX  256
 
 //MF1 label writing mode
 typedef enum {
-    NFC_TAG_MF1_WRITE_NORMAL     =   0u,
-    NFC_TAG_MF1_WRITE_DENIED     =   1u,
-    NFC_TAG_MF1_WRITE_DECEIVE    =   2u,
-    NFC_TAG_MF1_WRITE_SHADOW     =   3u,
-    NFC_TAG_MF1_WRITE_SHADOW_REQ =   4u,
+    NFC_TAG_MF1_WRITE_NORMAL = 0u,
+    NFC_TAG_MF1_WRITE_DENIED = 1u,
+    NFC_TAG_MF1_WRITE_DECEIVE = 2u,
+    NFC_TAG_MF1_WRITE_SHADOW = 3u,
+    NFC_TAG_MF1_WRITE_SHADOW_REQ = 4u,
 } nfc_tag_mf1_write_mode_t;
 
 // MF1 tag Gen1a mode state machine
@@ -59,32 +58,32 @@ typedef struct {
      * Otherwise, the information defined by the anti -collision phase will be used alone. This setting is limited to 4 bytes NFC_TAG_14A_UID_SINGLE_SIZE.
      * Unless there are any documents that indicate 0 blocks of 7 -bytes and 10 -byte cards with relevant SAK specifications
      */
-    uint8_t use_mf1_coll_res: 1;
+    uint8_t use_mf1_coll_res : 1;
     /**
      * Chinese Gen1A back door card mode, the highest permissions of this mode
      * After turning on, the response of the back door card operation instruction, and all operations are released directly, not affected by the Mode_block_write and control bit
      */
-    uint8_t mode_gen1a_magic: 1;
+    uint8_t mode_gen1a_magic : 1;
     /**
      * Make detection, it will automatically record the verification log of MF1
      */
-    uint8_t detection_enable: 1;
+    uint8_t detection_enable : 1;
     // Allow to write block 0 (CUID/gen2 mode)
-    uint8_t mode_gen2_magic: 1;
+    uint8_t mode_gen2_magic : 1;
     /**
      * Should the NFC peripheral be reset after losing the RF field?
      * This configuration can fix the issue where some card readers cause the CU to enter a strange state of no response/incorrect response.
      * Once in this state, the device must be restarted to resolve the issue.
      * Alternatively, enabling this configuration for resetting the NFC after leaving the rf field can also solve the aforementioned problem.
      */
-    uint8_t field_off_do_reset: 1;
+    uint8_t field_off_do_reset : 1;
     // PRNG type: 0=static 1=weak/LFSR(default) 2=hard/rand
-    uint8_t prng_type: 2;
+    uint8_t prng_type : 2;
     /**
      * Strictly enforce the NXP MF1 rule: reject Key B authentication when Key B readable via Key A.
      * Default OFF for compatibility, many clones and accept Key B auth regardless of the access bits.
      */
-    uint8_t mode_strict_key_b_auth: 1;
+    uint8_t mode_strict_key_b_auth : 1;
     uint8_t reserved2;
     uint8_t reserved3;
 } nfc_tag_mf1_configure_t;
@@ -97,8 +96,7 @@ typedef struct __attribute__((aligned(4))) {
     nfc_tag_14a_coll_res_entity_t res_coll;
     nfc_tag_mf1_configure_t config;
     uint8_t memory[NFC_TAG_MF1_BLOCK_MAX][NFC_TAG_MF1_DATA_SIZE];
-}
-nfc_tag_mf1_information_t;
+} nfc_tag_mf1_information_t;
 
 // Manufacturer block structure
 typedef struct {
@@ -113,9 +111,9 @@ typedef struct {
 
 // General MF1 sector rear block data structure
 typedef struct {
-    uint8_t key_a[6];    // Secret A
-    uint8_t acs[4];     // Control position
-    uint8_t key_b[6];    // Secret B
+    uint8_t key_a[6]; // Secret A
+    uint8_t acs[4];   // Control position
+    uint8_t key_b[6]; // Secret B
 } nfc_tag_mf1_trailer_info_t;
 
 // Send buffer dedicated to miFare communication
@@ -136,8 +134,8 @@ typedef struct {
 typedef struct {
     // Basic information of verification
     uint8_t block;
-    uint8_t is_key_b: 1;
-    uint8_t is_nested: 1;
+    uint8_t is_key_b : 1;
+    uint8_t is_nested : 1;
     // padding to full byte
     uint8_t : 6;
     // MFKEY32 necessary parameters
@@ -149,7 +147,6 @@ typedef struct {
     // uint32_t nr;
     // uint32_t ar;
 } PACKED nfc_tag_mf1_auth_log_t;
-
 
 nfc_tag_mf1_auth_log_t *mf1_get_auth_log(uint32_t *count);
 void nfc_tag_mf1_reset_handler();
@@ -172,10 +169,10 @@ void nfc_tag_mf1_set_write_mode(nfc_tag_mf1_write_mode_t write_mode);
 nfc_tag_mf1_write_mode_t nfc_tag_mf1_get_write_mode(void);
 void nfc_tag_mf1_set_field_off_do_reset(bool enable);
 bool nfc_tag_mf1_is_field_off_do_reset(void);
-void nfc_tag_mf1_prng_seed(uint32_t seed);  // seed MFC LFSR PRNG from hardware RNG
-void nfc_tag_mf1_set_prng_type(uint8_t type);  // 0=static 1=weak(LFSR) 2=hard(rand)
+void nfc_tag_mf1_prng_seed(uint32_t seed);    // seed MFC LFSR PRNG from hardware RNG
+void nfc_tag_mf1_set_prng_type(uint8_t type); // 0=static 1=weak(LFSR) 2=hard(rand)
 uint8_t nfc_tag_mf1_get_prng_type(void);
-void nfc_tag_mf1_set_strict_key_b_auth(bool enable);  // reject Key B auth when readable via Key A
+void nfc_tag_mf1_set_strict_key_b_auth(bool enable); // reject Key B auth when readable via Key A
 bool nfc_tag_mf1_is_strict_key_b_auth(void);
 
 #endif

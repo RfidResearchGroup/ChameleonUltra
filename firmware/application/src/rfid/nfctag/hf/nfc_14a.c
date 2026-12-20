@@ -17,7 +17,6 @@ NRF_LOG_MODULE_REGISTER();
 #include "syssleep.h"
 #include "tag_emulation.h"
 
-
 #if NFC_TAG_14A_RX_PARITY_AUTO_DEL_ENABLE
 #define NRF_NFCT_PARITY_FRAMECONFIG 0x05;
 #else
@@ -25,40 +24,52 @@ NRF_LOG_MODULE_REGISTER();
 #endif
 
 //Use macro definition data to receive data enable to achieve
-#define NRFX_NFCT_RX_BYTES                                                                                          \
-    do {                                                                                                            \
-        NRF_NFCT->RXD.FRAMECONFIG = NRF_NFCT_PARITY_FRAMECONFIG;                                                    \
-        NRF_NFCT->PACKETPTR = (uint32_t)m_nfc_rx_buffer;                                                            \
-        NRF_NFCT->MAXLEN = ((uint32_t)MAX_NFC_RX_BUFFER_SIZE << NFCT_MAXLEN_MAXLEN_Pos) & NFCT_MAXLEN_MAXLEN_Msk;   \
-        NRF_NFCT->INTENSET = (NRF_NFCT_INT_RXFRAMESTART_MASK |                                                      \
-                              NRF_NFCT_INT_RXFRAMEEND_MASK |                                                        \
-                              NRF_NFCT_INT_RXERROR_MASK);                                                           \
-        NRF_NFCT->TASKS_ENABLERXDATA = 1;                                                                           \
-    } while(0);
-
+#define NRFX_NFCT_RX_BYTES                                                                                        \
+    do {                                                                                                          \
+        NRF_NFCT->RXD.FRAMECONFIG = NRF_NFCT_PARITY_FRAMECONFIG;                                                  \
+        NRF_NFCT->PACKETPTR = (uint32_t)m_nfc_rx_buffer;                                                          \
+        NRF_NFCT->MAXLEN = ((uint32_t)MAX_NFC_RX_BUFFER_SIZE << NFCT_MAXLEN_MAXLEN_Pos) & NFCT_MAXLEN_MAXLEN_Msk; \
+        NRF_NFCT->INTENSET =                                                                                      \
+            (NRF_NFCT_INT_RXFRAMESTART_MASK | NRF_NFCT_INT_RXFRAMEEND_MASK | NRF_NFCT_INT_RXERROR_MASK);          \
+        NRF_NFCT->TASKS_ENABLERXDATA = 1;                                                                         \
+    } while (0);
 
 //14443A protocol status machine
 nfc_tag_14a_state_t m_tag_state_14a = NFC_TAG_STATE_14A_IDLE;
 
 // 14443A protocol processor
 nfc_tag_14a_handler_t m_tag_handler = {
-    .cb_reset = NULL,       // Tag Reset callback
-    .cb_state = NULL,       // Label status machine callback
-    .get_coll_res = NULL,   // Obtain packaging of anti -conflict resources of labels
+    .cb_reset = NULL,     // Tag Reset callback
+    .cb_state = NULL,     // Label status machine callback
+    .get_coll_res = NULL, // Obtain packaging of anti -conflict resources of labels
 };
 
 // RATS FSDI length check table
 const uint16_t ats_fsdi_table[] = {
     // 0 - 8
-    16, 24, 32, 40, 48, 64, 96, 128, 256,
+    16,
+    24,
+    32,
+    40,
+    48,
+    64,
+    96,
+    128,
+    256,
     // 9 - F
-    256, 256, 256, 256, 256, 256, 256,
+    256,
+    256,
+    256,
+    256,
+    256,
+    256,
+    256,
 };
 
 // Whether it is responding to
 static volatile bool m_is_responded = false;
 // Receiving buffer
-static uint8_t m_nfc_rx_buffer[MAX_NFC_RX_BUFFER_SIZE] = { 0x00 };
+static uint8_t m_nfc_rx_buffer[MAX_NFC_RX_BUFFER_SIZE] = {0x00};
 
 /* Optional sniff callback — fires for every received frame */
 static nfc_tag_14a_sniff_cb_t m_sniff_cb = NULL;
@@ -89,12 +100,11 @@ static bool m_sniff_passive = false;
 void nfc_tag_14a_set_sniff_passive(bool passive) {
     m_sniff_passive = passive;
 }
-static uint8_t m_nfc_tx_buffer[MAX_NFC_TX_BUFFER_SIZE] = { 0x00 };
+static uint8_t m_nfc_tx_buffer[MAX_NFC_TX_BUFFER_SIZE] = {0x00};
 // The N -secondary connection needs to use SAK, when the "third 'bit' in SAK is 1 is 1, the logo UID is incomplete
-static uint8_t m_uid_incomplete_sak[] = { 0x04, 0xda, 0x17 };
+static uint8_t m_uid_incomplete_sak[] = {0x04, 0xda, 0x17};
 // Reset nfc peripheral after field lost?
 static bool reset_if_field_lost = false; // default is 'false', Unless there is a genuine need for a reset.
-
 
 /**
  * @brief Calculate BCC
@@ -150,7 +160,8 @@ bool nfc_tag_14a_checks_crc(uint8_t *pbtData, size_t szLen) {
 *          pbtFrame: The final assembled data buffer
 * @retval :The length of the bitstream assembly results buffer. Note that it is the length of the bit.
 */
-uint8_t nfc_tag_14a_wrap_frame(const uint8_t *pbtTx, const size_t szTxBits, const uint8_t *pbtTxPar, uint8_t *pbtFrame) {
+uint8_t nfc_tag_14a_wrap_frame(const uint8_t *pbtTx, const size_t szTxBits, const uint8_t *pbtTxPar,
+                               uint8_t *pbtFrame) {
     uint8_t btData;
     uint32_t uiBitPos;
     uint32_t uiDataPos = 0;
@@ -217,7 +228,8 @@ uint8_t nfc_tag_14a_wrap_frame(const uint8_t *pbtTx, const size_t szTxBits, cons
  * wraps it mod 256, silently truncating every large reader->tag command
  * (e.g. an ISO14443-4 APDU of 32+ bytes: a 44-byte frame -> 352 data bits
  * -> 352 & 0xFF = 96 bits = 12 bytes reached the caller). */
-uint16_t nfc_tag_14a_unwrap_frame(const uint8_t *pbtFrame, const size_t szFrameBits, uint8_t *pbtRx, uint8_t *pbtRxPar) {
+uint16_t nfc_tag_14a_unwrap_frame(const uint8_t *pbtFrame, const size_t szFrameBits, uint8_t *pbtRx,
+                                  uint8_t *pbtRxPar) {
     uint8_t btFrame;
     uint8_t btData;
     uint8_t uiBitPos;
@@ -270,25 +282,24 @@ uint16_t nfc_tag_14a_unwrap_frame(const uint8_t *pbtFrame, const size_t szFrameB
  * @param[in]   appendCrc  Auto append crc
  * @param[in]   delayMode  Timeslot, delay mode.
  */
-#define NFC_14A_TX_BYTE_CORE(data, bytes, appendCrc, delayMode)                                                  \
-    do {                                                                                                         \
-        m_is_responded = true;                                                                                   \
-        memcpy(m_nfc_tx_buffer, data, bytes);                                                                    \
-        NRF_NFCT->PACKETPTR = (uint32_t)(m_nfc_tx_buffer);                                                       \
-        NRF_NFCT->TXD.AMOUNT = (bytes << NFCT_TXD_AMOUNT_TXDATABYTES_Pos) & NFCT_TXD_AMOUNT_TXDATABYTES_Msk;     \
-        NRF_NFCT->FRAMEDELAYMODE = delayMode;                                                                    \
-        uint32_t reg = 0;                                                                                        \
-        reg |= NFCT_TXD_FRAMECONFIG_PARITY_Msk;                                                                  \
-        reg |= NFCT_TXD_FRAMECONFIG_DISCARDMODE_Msk;                                                             \
-        reg |= NFCT_TXD_FRAMECONFIG_SOF_Msk;                                                                     \
-        if (appendCrc) {                                                                                         \
-            reg |= NFCT_TXD_FRAMECONFIG_CRCMODETX_Msk;                                                           \
-        }                                                                                                        \
-        NRF_NFCT->TXD.FRAMECONFIG = reg;                                                                         \
-        NRF_NFCT->INTENSET = (NRF_NFCT_INT_TXFRAMESTART_MASK | NRF_NFCT_INT_TXFRAMEEND_MASK);                    \
-        NRF_NFCT->TASKS_STARTTX = 1;                                                                             \
-    } while(0);                                                                                                  \
-
+#define NFC_14A_TX_BYTE_CORE(data, bytes, appendCrc, delayMode)                                              \
+    do {                                                                                                     \
+        m_is_responded = true;                                                                               \
+        memcpy(m_nfc_tx_buffer, data, bytes);                                                                \
+        NRF_NFCT->PACKETPTR = (uint32_t)(m_nfc_tx_buffer);                                                   \
+        NRF_NFCT->TXD.AMOUNT = (bytes << NFCT_TXD_AMOUNT_TXDATABYTES_Pos) & NFCT_TXD_AMOUNT_TXDATABYTES_Msk; \
+        NRF_NFCT->FRAMEDELAYMODE = delayMode;                                                                \
+        uint32_t reg = 0;                                                                                    \
+        reg |= NFCT_TXD_FRAMECONFIG_PARITY_Msk;                                                              \
+        reg |= NFCT_TXD_FRAMECONFIG_DISCARDMODE_Msk;                                                         \
+        reg |= NFCT_TXD_FRAMECONFIG_SOF_Msk;                                                                 \
+        if (appendCrc) {                                                                                     \
+            reg |= NFCT_TXD_FRAMECONFIG_CRCMODETX_Msk;                                                       \
+        }                                                                                                    \
+        NRF_NFCT->TXD.FRAMECONFIG = reg;                                                                     \
+        NRF_NFCT->INTENSET = (NRF_NFCT_INT_TXFRAMESTART_MASK | NRF_NFCT_INT_TXFRAMEEND_MASK);                \
+        NRF_NFCT->TASKS_STARTTX = 1;                                                                         \
+    } while (0);
 
 /**@brief The function of sending the byte flow, this implementation automatically sends SOF
  *
@@ -307,16 +318,16 @@ void nfc_tag_14a_tx_bytes(uint8_t *data, uint32_t bytes, bool appendCrc) {
  * @param[in]   mode   communication mode
  *
  */
-#define NFC_14A_TX_BITS_CORE(bits, mode)                                                        \
-    do {                                                                                        \
-        nrf_nfct_frame_delay_max_set(65535);                                                    \
-        NRF_NFCT->PACKETPTR = (uint32_t)(m_nfc_tx_buffer);                                      \
-        NRF_NFCT->TXD.AMOUNT = bits;                                                            \
-        NRF_NFCT->INTENSET = (NRF_NFCT_INT_TXFRAMESTART_MASK | NRF_NFCT_INT_TXFRAMEEND_MASK);   \
-        NRF_NFCT->FRAMEDELAYMODE = mode;                                                        \
-        NRF_NFCT->TXD.FRAMECONFIG = NFCT_TXD_FRAMECONFIG_SOF_Msk;                               \
-        NRF_NFCT->TASKS_STARTTX = 1;                                                            \
-    } while(0);                                                                                 \
+#define NFC_14A_TX_BITS_CORE(bits, mode)                                                      \
+    do {                                                                                      \
+        nrf_nfct_frame_delay_max_set(65535);                                                  \
+        NRF_NFCT->PACKETPTR = (uint32_t)(m_nfc_tx_buffer);                                    \
+        NRF_NFCT->TXD.AMOUNT = bits;                                                          \
+        NRF_NFCT->INTENSET = (NRF_NFCT_INT_TXFRAMESTART_MASK | NRF_NFCT_INT_TXFRAMEEND_MASK); \
+        NRF_NFCT->FRAMEDELAYMODE = mode;                                                      \
+        NRF_NFCT->TXD.FRAMECONFIG = NFCT_TXD_FRAMECONFIG_SOF_Msk;                             \
+        NRF_NFCT->TASKS_STARTTX = 1;                                                          \
+    } while (0);
 
 /**@brief The function of sending the BIT stream, this implementation automatically sends SOF
  *
@@ -351,7 +362,8 @@ void nfc_tag_14a_data_process(uint8_t *p_data) {
     // Compute the number of bits currently received
     uint16_t szDataBits = (NRF_NFCT->RXD.AMOUNT & (NFCT_RXD_AMOUNT_RXDATABITS_Msk | NFCT_RXD_AMOUNT_RXDATABYTES_Msk));
     // The resource that may be used in anti -collision
-    nfc_tag_14a_coll_res_reference_t *auto_coll_res = m_tag_handler.get_coll_res != NULL ? m_tag_handler.get_coll_res() : NULL;
+    nfc_tag_14a_coll_res_reference_t *auto_coll_res =
+        m_tag_handler.get_coll_res != NULL ? m_tag_handler.get_coll_res() : NULL;
 
     // I don't know why, here the CPU must run empty for a period of time before the data can be received normally.
     // If you have any problems with the receiving data, please try to restore this. This is a problem found in 2021, but it disappeared again in 2022
@@ -431,7 +443,7 @@ void nfc_tag_14a_data_process(uint8_t *p_data) {
         }
         // Preparation status, processing news related to anti -collision
         case NFC_TAG_STATE_14A_READY: {
-            static uint8_t uid[5] = { 0x00 };
+            static uint8_t uid[5] = {0x00};
             nfc_tag_14a_cascade_level_t level;
             // Extract cascade level
             if (szDataBits >= 16) {
@@ -470,41 +482,43 @@ void nfc_tag_14a_data_process(uint8_t *p_data) {
                 // Match the length of UID and prepare for the return data of UID
                 switch (*auto_coll_res->size) {
                     case NFC_TAG_14A_UID_SINGLE_SIZE: {
-                        if (level == NFC_TAG_14A_CASCADE_LEVEL_1) {    // The first level, only once
+                        if (level == NFC_TAG_14A_CASCADE_LEVEL_1) { // The first level, only once
                             // The 4 -byte label can only be connected at most at one time
                             memcpy(uid, auto_coll_res->uid, 4);
-                        } else {    // 4 -byte cards can never perform second -level coupons
+                        } else { // 4 -byte cards can never perform second -level coupons
                             m_tag_state_14a = NFC_TAG_STATE_14A_IDLE;
                             return;
                         }
                         break;
                     }
                     case NFC_TAG_14A_UID_DOUBLE_SIZE: {
-                        if (level == NFC_TAG_14A_CASCADE_LEVEL_1) {    //At the first time, there is one left
+                        if (level == NFC_TAG_14A_CASCADE_LEVEL_1) { //At the first time, there is one left
                             uid[0] = NFC_TAG_14A_CASCADE_CT;
                             uid[1] = auto_coll_res->uid[0];
                             uid[2] = auto_coll_res->uid[1];
                             uid[3] = auto_coll_res->uid[2];
-                        } else if (level == NFC_TAG_14A_CASCADE_LEVEL_2) {  //The second level is complete
+                        } else if (level == NFC_TAG_14A_CASCADE_LEVEL_2) { //The second level is complete
                             memcpy(uid, auto_coll_res->uid + 3, 4);
-                        } else {    //The 7 -byte card can never perform the third level
+                        } else { //The 7 -byte card can never perform the third level
                             m_tag_state_14a = NFC_TAG_STATE_14A_IDLE;
                             return;
                         }
                         break;
                     }
                     case NFC_TAG_14A_UID_TRIPLE_SIZE: {
-                        if (level == NFC_TAG_14A_CASCADE_LEVEL_1) {    // At the first level, there are two left
+                        if (level == NFC_TAG_14A_CASCADE_LEVEL_1) { // At the first level, there are two left
                             uid[0] = NFC_TAG_14A_CASCADE_CT;
                             uid[1] = auto_coll_res->uid[0];
                             uid[2] = auto_coll_res->uid[1];
                             uid[3] = auto_coll_res->uid[2];
-                        } else if (level == NFC_TAG_14A_CASCADE_LEVEL_2) {  // The second level, there is still the remaining first -level joint
+                        } else if (
+                            level ==
+                            NFC_TAG_14A_CASCADE_LEVEL_2) { // The second level, there is still the remaining first -level joint
                             uid[0] = NFC_TAG_14A_CASCADE_CT;
                             uid[1] = auto_coll_res->uid[3];
                             uid[2] = auto_coll_res->uid[4];
                             uid[3] = auto_coll_res->uid[5];
-                        } else {    // The last step of the 10 -byte card
+                        } else { // The last step of the 10 -byte card
                             memcpy(uid, auto_coll_res->uid + 6, 4);
                         }
                         break;
@@ -528,9 +542,10 @@ void nfc_tag_14a_data_process(uint8_t *p_data) {
             // Incoming SELECT CLx for any cascade level
             if (szDataBits == 72 && p_data[1] == 0x70) {
                 if (memcmp(&p_data[2], uid, 4) == 0) {
-                    bool cl_finished = (*auto_coll_res->size == NFC_TAG_14A_UID_SINGLE_SIZE && level == NFC_TAG_14A_CASCADE_LEVEL_1) ||
-                                       (*auto_coll_res->size == NFC_TAG_14A_UID_DOUBLE_SIZE && level == NFC_TAG_14A_CASCADE_LEVEL_2) ||
-                                       (*auto_coll_res->size == NFC_TAG_14A_UID_TRIPLE_SIZE && level == NFC_TAG_14A_CASCADE_LEVEL_3);
+                    bool cl_finished =
+                        (*auto_coll_res->size == NFC_TAG_14A_UID_SINGLE_SIZE && level == NFC_TAG_14A_CASCADE_LEVEL_1) ||
+                        (*auto_coll_res->size == NFC_TAG_14A_UID_DOUBLE_SIZE && level == NFC_TAG_14A_CASCADE_LEVEL_2) ||
+                        (*auto_coll_res->size == NFC_TAG_14A_UID_TRIPLE_SIZE && level == NFC_TAG_14A_CASCADE_LEVEL_3);
                     // NRF_LOG_INFO("SELECT CLx %02x%02x%02x%02x received\n", p_data[2], p_data[3], p_data[4], p_data[5]);
                     if (cl_finished) {
                         // NRF_LOG_INFO("[MFEMUL_SELECT] m_tag_state_14a = MFEMUL_WORK");
@@ -588,7 +603,8 @@ void nfc_tag_14a_data_process(uint8_t *p_data) {
                 }
             }
             // No processing is successful, it may be some other data. You need to re-post processing
-            if (m_tag_handler.cb_state != NULL) {    //Activation status, transfer the message to other registered processor processing
+            if (m_tag_handler.cb_state !=
+                NULL) { //Activation status, transfer the message to other registered processor processing
                 m_tag_handler.cb_state(p_data, szDataBits);
             }
             break;
@@ -610,7 +626,7 @@ static inline void nrf_nfct_reset(void) {
     uint32_t int_enabled;
 
     // Save parameter settings before the reset of the NFCT peripheral.
-    fdm         = nrf_nfct_frame_delay_max_get();
+    fdm = nrf_nfct_frame_delay_max_get();
     int_enabled = nrf_nfct_int_enable_get();
 
     // Reset the NFCT peripheral.
@@ -633,11 +649,8 @@ static inline void nrf_nfct_reset(void) {
     nrf_nfct_int_enable(int_enabled);
 
     // Disable interrupts associated with data exchange.
-    nrf_nfct_int_disable(NRF_NFCT_INT_RXFRAMESTART_MASK |
-                         NRF_NFCT_INT_RXFRAMEEND_MASK   |
-                         NRF_NFCT_INT_RXERROR_MASK      |
-                         NRF_NFCT_INT_TXFRAMESTART_MASK |
-                         NRF_NFCT_INT_TXFRAMEEND_MASK);
+    nrf_nfct_int_disable(NRF_NFCT_INT_RXFRAMESTART_MASK | NRF_NFCT_INT_RXFRAMEEND_MASK | NRF_NFCT_INT_RXERROR_MASK |
+                         NRF_NFCT_INT_TXFRAMESTART_MASK | NRF_NFCT_INT_TXFRAMEEND_MASK);
 }
 
 static inline void nfc_fdt_reset(void) {
@@ -672,7 +685,7 @@ void nfc_tag_14a_event_callback(nrfx_nfct_evt_t const *p_event) {
             nrfx_nfct_autocolres_disable();
             nrfx_nfct_state_force(NRFX_NFCT_STATE_ACTIVATED);
 #else
-            (*(uint32_t *)(0x4000559C)) |= (0x1UL);   // == nrfx_nfct_autocolres_disable();
+            (*(uint32_t *)(0x4000559C)) |= (0x1UL); // == nrfx_nfct_autocolres_disable();
             NRF_NFCT->TASKS_ACTIVATE = 1;
 #endif
 
@@ -701,9 +714,9 @@ void nfc_tag_14a_event_callback(nrfx_nfct_evt_t const *p_event) {
         case NRFX_NFCT_EVT_TX_FRAMESTART: {
             // NRF_LOG_INFO("TX start.\n");
             if (m_tx_sniff_cb != NULL) {
-                uint32_t amt  = NRF_NFCT->TXD.AMOUNT;
-                uint16_t tx_bytes = (amt >> NFCT_TXD_AMOUNT_TXDATABYTES_Pos)
-                                    & (NFCT_TXD_AMOUNT_TXDATABYTES_Msk >> NFCT_TXD_AMOUNT_TXDATABYTES_Pos);
+                uint32_t amt = NRF_NFCT->TXD.AMOUNT;
+                uint16_t tx_bytes = (amt >> NFCT_TXD_AMOUNT_TXDATABYTES_Pos) &
+                                    (NFCT_TXD_AMOUNT_TXDATABYTES_Msk >> NFCT_TXD_AMOUNT_TXDATABYTES_Pos);
                 if (amt > 0 && tx_bytes <= MAX_NFC_TX_BUFFER_SIZE) {
                     m_tx_sniff_cb(m_nfc_tx_buffer, amt);
                 }
@@ -782,7 +795,7 @@ void nfc_tag_14a_set_handler(nfc_tag_14a_handler_t *handler) {
     }
 }
 
-static enum  {
+static enum {
     NFC_SENSE_STATE_NONE,
     NFC_SENSE_STATE_DISABLE,
     NFC_SENSE_STATE_ENABLE,
@@ -797,7 +810,7 @@ void nfc_tag_14a_sense_switch(bool enable) {
         if (enable) {
             m_nfc_sense_state = NFC_SENSE_STATE_ENABLE;
             // Initialized interrupt event and callback
-            nrfx_nfct_config_t nnct = { .rxtx_int_mask = (uint32_t)0xFFFFFFFF, .cb = nfc_tag_14a_event_callback };
+            nrfx_nfct_config_t nnct = {.rxtx_int_mask = (uint32_t)0xFFFFFFFF, .cb = nfc_tag_14a_event_callback};
             if (nrfx_nfct_init(&nnct) != NRFX_SUCCESS) {
                 NRF_LOG_INFO("Cannot setup NFC!");
             }
@@ -815,8 +828,7 @@ void nfc_tag_14a_sense_switch(bool enable) {
 }
 
 bool is_valid_uid_size(uint8_t uid_length) {
-    return uid_length == NFC_TAG_14A_UID_SINGLE_SIZE ||
-           uid_length == NFC_TAG_14A_UID_DOUBLE_SIZE ||
+    return uid_length == NFC_TAG_14A_UID_SINGLE_SIZE || uid_length == NFC_TAG_14A_UID_DOUBLE_SIZE ||
            uid_length == NFC_TAG_14A_UID_TRIPLE_SIZE;
 }
 

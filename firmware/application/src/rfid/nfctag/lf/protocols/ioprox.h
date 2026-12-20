@@ -12,7 +12,7 @@
 //  12-15: Reserved (0x00000000)
 
 #define IOPROX_DATA_SIZE 16
-#define IOPROX_MAX_BITS 256
+#define IOPROX_MAX_BITS  256
 
 typedef struct {
     fsk_t *modem;

@@ -4,7 +4,7 @@
 #include <math.h>
 #include <string.h>
 
-#define PI 3.14159265358979f
+#define PI                          3.14159265358979f
 #define GOERTZEL(FREQ, SAMPLE_RATE) (2.0 * cos((2.0 * PI * FREQ) / (SAMPLE_RATE)))
 
 // Goertzel squared magnitude (|X|^2) with an optional DC offset subtracted from
@@ -58,7 +58,7 @@ bool fsk_feed(fsk_t *m, uint16_t sample, bool *bit) {
         return false;
     }
     float dc = m->dc_block ? m->dc_run : 0.0f;
-    float bit0 = goertzel_power(m->goertzel_fc_8,  m->samples, m->bitrate, dc);
+    float bit0 = goertzel_power(m->goertzel_fc_8, m->samples, m->bitrate, dc);
     float bit1 = goertzel_power(m->goertzel_fc_10, m->samples, m->bitrate, dc);
     *bit = (bit1 > bit0);
 
@@ -78,7 +78,8 @@ fsk_t *fsk_alloc(uint8_t bitrate) {
     }
 
     fsk_t *m = (fsk_t *)malloc(sizeof(fsk_t));
-    if (!m) return NULL;
+    if (!m)
+        return NULL;
 
     m->bitrate = bitrate;
     m->c = 0;

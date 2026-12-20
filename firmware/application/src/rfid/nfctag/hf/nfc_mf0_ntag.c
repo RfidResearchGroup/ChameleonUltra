@@ -12,117 +12,116 @@
 #include "nrf_log_default_backends.h"
 NRF_LOG_MODULE_REGISTER();
 
-
-#define VERSION_FIXED_HEADER            0x00
-#define VERSION_VENDOR_ID               0x04
-#define MF0ULx1_VERSION_PRODUCT_TYPE    0x03
-#define NTAG_VERSION_PRODUCT_TYPE       0x04
-#define VERSION_PRODUCT_SUBTYPE_17pF    0x01
-#define VERSION_PRODUCT_SUBTYPE_50pF    0x02
-#define VERSION_MAJOR_PRODUCT           0x01
-#define VERSION_MINOR_PRODUCT           0x00
-#define MF0UL11_VERSION_STORAGE_SIZE    0x0B
-#define MF0UL21_VERSION_STORAGE_SIZE    0x0E
-#define NTAG210_VERSION_STORAGE_SIZE    0x0B
-#define NTAG212_VERSION_STORAGE_SIZE    0x0E
-#define NTAG213_VERSION_STORAGE_SIZE    0x0F
-#define NTAG215_VERSION_STORAGE_SIZE    0x11
-#define NTAG216_VERSION_STORAGE_SIZE    0x13
-#define VERSION_PROTOCOL_TYPE           0x03
+#define VERSION_FIXED_HEADER         0x00
+#define VERSION_VENDOR_ID            0x04
+#define MF0ULx1_VERSION_PRODUCT_TYPE 0x03
+#define NTAG_VERSION_PRODUCT_TYPE    0x04
+#define VERSION_PRODUCT_SUBTYPE_17pF 0x01
+#define VERSION_PRODUCT_SUBTYPE_50pF 0x02
+#define VERSION_MAJOR_PRODUCT        0x01
+#define VERSION_MINOR_PRODUCT        0x00
+#define MF0UL11_VERSION_STORAGE_SIZE 0x0B
+#define MF0UL21_VERSION_STORAGE_SIZE 0x0E
+#define NTAG210_VERSION_STORAGE_SIZE 0x0B
+#define NTAG212_VERSION_STORAGE_SIZE 0x0E
+#define NTAG213_VERSION_STORAGE_SIZE 0x0F
+#define NTAG215_VERSION_STORAGE_SIZE 0x11
+#define NTAG216_VERSION_STORAGE_SIZE 0x13
+#define VERSION_PROTOCOL_TYPE        0x03
 
 // MF0 and NTAG COMMANDS
-#define CMD_GET_VERSION                 0x60
-#define CMD_READ                        0x30
-#define CMD_FAST_READ                   0x3A
-#define CMD_WRITE                       0xA2
-#define CMD_COMPAT_WRITE                0xA0
-#define CMD_READ_CNT                    0x39
-#define CMD_INCR_CNT                    0xA5
-#define CMD_PWD_AUTH                    0x1B
-#define CMD_READ_SIG                    0x3C
-#define CMD_CHECK_TEARING_EVENT         0x3E
-#define CMD_VCSL                        0x4B
-#define CMD_AUTHENTICATE                0x1A
-#define CMD_AUTH_PART2                  0xAF
-#define ULC_AUTH_FRAME_DELAY_MAX        65535
+#define CMD_GET_VERSION              0x60
+#define CMD_READ                     0x30
+#define CMD_FAST_READ                0x3A
+#define CMD_WRITE                    0xA2
+#define CMD_COMPAT_WRITE             0xA0
+#define CMD_READ_CNT                 0x39
+#define CMD_INCR_CNT                 0xA5
+#define CMD_PWD_AUTH                 0x1B
+#define CMD_READ_SIG                 0x3C
+#define CMD_CHECK_TEARING_EVENT      0x3E
+#define CMD_VCSL                     0x4B
+#define CMD_AUTHENTICATE             0x1A
+#define CMD_AUTH_PART2               0xAF
+#define ULC_AUTH_FRAME_DELAY_MAX     65535
 
 // MEMORY LAYOUT STUFF, addresses and sizes in bytes
 // UID stuff
-#define UID_CL1_ADDRESS                 0x00
-#define UID_CL1_SIZE                       3
-#define UID_BCC1_ADDRESS                0x03
-#define UID_CL2_ADDRESS                 0x04
-#define UID_CL2_SIZE                       4
-#define UID_BCC2_ADDRESS                0x08
+#define UID_CL1_ADDRESS              0x00
+#define UID_CL1_SIZE                 3
+#define UID_BCC1_ADDRESS             0x03
+#define UID_CL2_ADDRESS              0x04
+#define UID_CL2_SIZE                 4
+#define UID_BCC2_ADDRESS             0x08
 // LockBytes stuff
-#define STATIC_LOCKBYTE_0_ADDRESS       0x0A
-#define STATIC_LOCKBYTE_1_ADDRESS       0x0B
+#define STATIC_LOCKBYTE_0_ADDRESS    0x0A
+#define STATIC_LOCKBYTE_1_ADDRESS    0x0B
 // CONFIG stuff
-#define MF0ICU2_USER_MEMORY_END         0x28
-#define MF0ICU2_CNT_PAGE                0x29
-#define MF0ICU2_AUTH0_PAGE              0x2A
-#define MF0ICU2_AUTH1_PAGE              0x2B
-#define MF0ICU2_FIRST_KEY_PAGE          0x2C
-#define MF0UL11_FIRST_CFG_PAGE          0x10
-#define MF0UL11_USER_MEMORY_END         (MF0UL11_FIRST_CFG_PAGE)
-#define MF0UL21_FIRST_CFG_PAGE          0x25
-#define MF0UL21_USER_MEMORY_END         0x24
-#define NTAG210_FIRST_CFG_PAGE          0x10
-#define NTAG210_USER_MEMORY_END         (NTAG210_FIRST_CFG_PAGE)
-#define NTAG212_FIRST_CFG_PAGE          0x25
-#define NTAG212_USER_MEMORY_END         0x24
-#define NTAG213_FIRST_CFG_PAGE          0x29
-#define NTAG213_USER_MEMORY_END         0x28
-#define NTAG215_FIRST_CFG_PAGE          0x83
-#define NTAG215_USER_MEMORY_END         0x82
-#define NTAG216_FIRST_CFG_PAGE          0xE3
-#define NTAG216_USER_MEMORY_END         0xE2
-#define CONFIG_AREA_SIZE                   8
+#define MF0ICU2_USER_MEMORY_END      0x28
+#define MF0ICU2_CNT_PAGE             0x29
+#define MF0ICU2_AUTH0_PAGE           0x2A
+#define MF0ICU2_AUTH1_PAGE           0x2B
+#define MF0ICU2_FIRST_KEY_PAGE       0x2C
+#define MF0UL11_FIRST_CFG_PAGE       0x10
+#define MF0UL11_USER_MEMORY_END      (MF0UL11_FIRST_CFG_PAGE)
+#define MF0UL21_FIRST_CFG_PAGE       0x25
+#define MF0UL21_USER_MEMORY_END      0x24
+#define NTAG210_FIRST_CFG_PAGE       0x10
+#define NTAG210_USER_MEMORY_END      (NTAG210_FIRST_CFG_PAGE)
+#define NTAG212_FIRST_CFG_PAGE       0x25
+#define NTAG212_USER_MEMORY_END      0x24
+#define NTAG213_FIRST_CFG_PAGE       0x29
+#define NTAG213_USER_MEMORY_END      0x28
+#define NTAG215_FIRST_CFG_PAGE       0x83
+#define NTAG215_USER_MEMORY_END      0x82
+#define NTAG216_FIRST_CFG_PAGE       0xE3
+#define NTAG216_USER_MEMORY_END      0xE2
+#define CONFIG_AREA_SIZE             8
 
 // CONFIG offsets, relative to config start address
-#define CONF_MIRROR_BYTE                   0
-#define CONF_MIRROR_PAGE_BYTE              2
-#define CONF_ACCESS_PAGE_OFFSET            1
-#define CONF_ACCESS_BYTE                   0
-#define CONF_AUTH0_BYTE                 0x03
-#define CONF_PWD_PAGE_OFFSET               2
-#define CONF_PACK_PAGE_OFFSET              3
-#define CONF_VCTID_PAGE_OFFSET             1
-#define CONF_VCTID_PAGE_BYTE               1
+#define CONF_MIRROR_BYTE             0
+#define CONF_MIRROR_PAGE_BYTE        2
+#define CONF_ACCESS_PAGE_OFFSET      1
+#define CONF_ACCESS_BYTE             0
+#define CONF_AUTH0_BYTE              0x03
+#define CONF_PWD_PAGE_OFFSET         2
+#define CONF_PACK_PAGE_OFFSET        3
+#define CONF_VCTID_PAGE_OFFSET       1
+#define CONF_VCTID_PAGE_BYTE         1
 
-#define MIRROR_BYTE_BYTE_MASK           0x30
-#define MIRROR_BYTE_BYTE_SHIFT             4
-#define MIRROR_BYTE_CONF_MASK           0xC0
-#define MIRROR_BYTE_CONF_SHIFT             6
+#define MIRROR_BYTE_BYTE_MASK        0x30
+#define MIRROR_BYTE_BYTE_SHIFT       4
+#define MIRROR_BYTE_CONF_MASK        0xC0
+#define MIRROR_BYTE_CONF_SHIFT       6
 
 // WRITE STUFF
-#define BYTES_PER_WRITE                    4
-#define PAGE_WRITE_MIN                  0x02
+#define BYTES_PER_WRITE              4
+#define PAGE_WRITE_MIN               0x02
 
 // CONFIG masks to check individual needed bits
-#define CONF_ACCESS_AUTHLIM_MASK        0x07
-#define CONF_ACCESS_NFC_CNT_EN          0x10
-#define CONF_ACCESS_NFC_CNT_PWD_PROT    0x04
-#define CONF_ACCESS_CFGLCK              0x40
-#define CONF_ACCESS_PROT                0x80
+#define CONF_ACCESS_AUTHLIM_MASK     0x07
+#define CONF_ACCESS_NFC_CNT_EN       0x10
+#define CONF_ACCESS_NFC_CNT_PWD_PROT 0x04
+#define CONF_ACCESS_CFGLCK           0x40
+#define CONF_ACCESS_PROT             0x80
 
-#define VERSION_INFO_LENGTH                8 //8 bytes info length + crc
+#define VERSION_INFO_LENGTH          8 //8 bytes info length + crc
 
-#define BYTES_PER_READ                    16
+#define BYTES_PER_READ               16
 
 // SIGNATURE Length
-#define SIGNATURE_LENGTH                  32
-#define PAGES_PER_VERSION               (NFC_TAG_MF0_NTAG_VER_SIZE / NFC_TAG_MF0_NTAG_DATA_SIZE)
+#define SIGNATURE_LENGTH             32
+#define PAGES_PER_VERSION            (NFC_TAG_MF0_NTAG_VER_SIZE / NFC_TAG_MF0_NTAG_DATA_SIZE)
 
 // Values for MIRROR_CONF
-#define MIRROR_CONF_DISABLED               0
-#define MIRROR_CONF_UID                    1
-#define MIRROR_CONF_CNT                    2
-#define MIRROR_CONF_UID_CNT                3
+#define MIRROR_CONF_DISABLED         0
+#define MIRROR_CONF_UID              1
+#define MIRROR_CONF_CNT              2
+#define MIRROR_CONF_UID_CNT          3
 
-#define MIRROR_UID_SIZE                   14
-#define MIRROR_CNT_SIZE                    6
-#define MIRROR_UID_CNT_SIZE               21
+#define MIRROR_UID_SIZE              14
+#define MIRROR_CNT_SIZE              6
+#define MIRROR_UID_CNT_SIZE          21
 
 // NTAG215_Version[7] mean:
 // 0x0F ntag213
@@ -271,26 +270,33 @@ static int get_first_cfg_page_by_tag_type(tag_specific_type_t tag_type) {
 static int get_block_max_by_tag_type(tag_specific_type_t tag_type, bool read) {
     int max_pages = get_nr_pages_by_tag_type(tag_type);
 
-    if (m_tag_authenticated || m_tag_information->config.mode_uid_magic) return max_pages;
+    if (m_tag_authenticated || m_tag_information->config.mode_uid_magic)
+        return max_pages;
 
     if (tag_type == TAG_TYPE_MF0ICU2) {
         uint8_t auth0 = m_tag_information->memory[MF0ICU2_AUTH0_PAGE][0];
         uint8_t auth1 = m_tag_information->memory[MF0ICU2_AUTH1_PAGE][0];
-        if (auth0 >= 0x30) return max_pages;
-        if (read && ((auth1 & 0x01) != 0)) return max_pages;
+        if (auth0 >= 0x30)
+            return max_pages;
+        if (read && ((auth1 & 0x01) != 0))
+            return max_pages;
         return (max_pages > auth0) ? auth0 : max_pages;
     }
 
     int first_cfg_page = get_first_cfg_page_by_tag_type(tag_type);
-    if (first_cfg_page == 0) return max_pages;
+    if (first_cfg_page == 0)
+        return max_pages;
 
     uint8_t auth0 = m_tag_information->memory[first_cfg_page][CONF_AUTH0_BYTE];
     uint8_t access = m_tag_information->memory[first_cfg_page + 1][0];
 
-    NRF_LOG_INFO("auth0 %02x access %02x max_pages %02x first_cfg_page %02x authenticated %i", auth0, access, max_pages, first_cfg_page, m_tag_authenticated);
+    NRF_LOG_INFO("auth0 %02x access %02x max_pages %02x first_cfg_page %02x authenticated %i", auth0, access, max_pages,
+                 first_cfg_page, m_tag_authenticated);
 
-    if (!read || ((access & CONF_ACCESS_PROT) != 0)) return (max_pages > auth0) ? auth0 : max_pages;
-    else return max_pages;
+    if (!read || ((access & CONF_ACCESS_PROT) != 0))
+        return (max_pages > auth0) ? auth0 : max_pages;
+    else
+        return max_pages;
 }
 
 static bool is_ntag() {
@@ -377,15 +383,19 @@ int get_signature_page_by_tag_type(tag_specific_type_t tag_type) {
 uint8_t *nfc_tag_mf0_ntag_get_version_data() {
     int version_page = get_version_page_by_tag_type(m_tag_type);
 
-    if (version_page > 0) return &m_tag_information->memory[version_page][0];
-    else return NULL;
+    if (version_page > 0)
+        return &m_tag_information->memory[version_page][0];
+    else
+        return NULL;
 }
 
 uint8_t *nfc_tag_mf0_ntag_get_signature_data() {
     int signature_page = get_signature_page_by_tag_type(m_tag_type);
 
-    if (signature_page > 0) return &m_tag_information->memory[signature_page][0];
-    else return NULL;
+    if (signature_page > 0)
+        return &m_tag_information->memory[signature_page][0];
+    else
+        return NULL;
 }
 
 static void handle_get_version_command() {
@@ -397,7 +407,8 @@ static void handle_get_version_command() {
     } else {
         NRF_LOG_WARNING("current card type does not support GET_VERSION");
         // MF0ICU1 and MF0ICU2 do not support GET_VERSION
-        if (is_ntag()) nfc_tag_14a_tx_nbit(NAK_INVALID_OPERATION_TBV, 4);
+        if (is_ntag())
+            nfc_tag_14a_tx_nbit(NAK_INVALID_OPERATION_TBV, 4);
     }
 }
 
@@ -410,7 +421,8 @@ static void handle_read_sig_command() {
     } else {
         NRF_LOG_WARNING("current card type does not support READ_SIG");
         // MF0ICU1 and MF0ICU2 do not support READ_SIG
-        if (is_ntag()) nfc_tag_14a_tx_nbit(NAK_INVALID_OPERATION_TBV, 4);
+        if (is_ntag())
+            nfc_tag_14a_tx_nbit(NAK_INVALID_OPERATION_TBV, 4);
     }
 }
 
@@ -482,12 +494,14 @@ static uint8_t *get_counter_data_by_index(uint8_t index, bool external) {
             ctr_page_end = ctr_page_off + MF0ULx1_NUM_CTRS;
             break;
         case TAG_TYPE_NTAG_210:
-            if (external) return NULL; // NTAG 210 tags don't really have a counter
+            if (external)
+                return NULL; // NTAG 210 tags don't really have a counter
             ctr_page_off = NTAG210_PAGES;
             ctr_page_end = ctr_page_off + NTAG_NUM_CTRS;
             break;
         case TAG_TYPE_NTAG_212:
-            if (external) return NULL; // NTAG 212 tags don't really have a counter
+            if (external)
+                return NULL; // NTAG 212 tags don't really have a counter
             ctr_page_off = NTAG212_PAGES;
             ctr_page_end = ctr_page_off + NTAG_NUM_CTRS;
             break;
@@ -510,10 +524,12 @@ static uint8_t *get_counter_data_by_index(uint8_t index, bool external) {
             return NULL;
     }
 
-    if (!external) first_index = 0;
+    if (!external)
+        first_index = 0;
 
     // check that counter index is in bounds
-    if ((index < first_index) || ((index - first_index) >= (ctr_page_end - ctr_page_off))) return NULL;
+    if ((index < first_index) || ((index - first_index) >= (ctr_page_end - ctr_page_off)))
+        return NULL;
 
     return m_tag_information->memory[ctr_page_off + index - first_index];
 }
@@ -524,8 +540,10 @@ uint8_t *nfc_tag_mf0_ntag_get_counter_data_by_index(uint8_t index) {
 }
 
 static char hex_digit(int n) {
-    if (n < 10) return '0' + n;
-    else return 'A' + n - 10;
+    if (n < 10)
+        return '0' + n;
+    else
+        return 'A' + n - 10;
 }
 
 static void bytes2hex(const uint8_t *bytes, char *hex, size_t len) {
@@ -543,7 +561,8 @@ static void handle_any_read(uint8_t block_num, uint8_t block_cnt, uint8_t block_
 
     // password pages are present on all tags that have config pages
     uint8_t pwd_page = 0;
-    if (first_cfg_page != 0) pwd_page = first_cfg_page + CONF_PWD_PAGE_OFFSET;
+    if (first_cfg_page != 0)
+        pwd_page = first_cfg_page + CONF_PWD_PAGE_OFFSET;
 
     // extract mirroring config
     int mirror_page_off = 0;
@@ -617,7 +636,8 @@ static void handle_any_read(uint8_t block_num, uint8_t block_cnt, uint8_t block_
         }
 
         // apply mirroring if needed
-        if ((mirror_page_off > 0) && (mirror_size > 0) && (block_to_read >= mirror_page_off) && (block_to_read < mirror_page_end)) {
+        if ((mirror_page_off > 0) && (mirror_size > 0) && (block_to_read >= mirror_page_off) &&
+            (block_to_read < mirror_page_end)) {
             // When accessing the first page that includes mirrored data the offset into the mirror buffer is
             // definitely zero. Later pages need to account for the offset in the first page. Offset in the
             // destination page chunk will be zero however.
@@ -629,7 +649,8 @@ static void handle_any_read(uint8_t block_num, uint8_t block_cnt, uint8_t block_
             }
 
             int mirror_copy_size = mirror_size - mirror_buf_off;
-            if (mirror_copy_size > NFC_TAG_MF0_NTAG_DATA_SIZE) mirror_copy_size = NFC_TAG_MF0_NTAG_DATA_SIZE;
+            if (mirror_copy_size > NFC_TAG_MF0_NTAG_DATA_SIZE)
+                mirror_copy_size = NFC_TAG_MF0_NTAG_DATA_SIZE;
 
             // Ensure we don't corrupt memory here.
             ASSERT(offset_in_cur_block < NFC_TAG_MF0_NTAG_DATA_SIZE);
@@ -656,7 +677,8 @@ static void handle_any_read(uint8_t block_num, uint8_t block_cnt, uint8_t block_
                 if ((access & CONF_ACCESS_NFC_CNT_EN) != 0) {
                     uint8_t *ctr = get_counter_data_by_index(0, false);
                     uint32_t counter = (((uint32_t)ctr[0]) << 16) | (((uint32_t)ctr[1]) << 8) | ((uint32_t)ctr[2]);
-                    if (counter < 0xFFFFFF) counter += 1;
+                    if (counter < 0xFFFFFF)
+                        counter += 1;
                     ctr[0] = (uint8_t)(counter >> 16);
                     ctr[1] = (uint8_t)(counter >> 8);
                     ctr[2] = (uint8_t)(counter);
@@ -697,7 +719,8 @@ static void handle_fast_read_command(uint8_t block_num, uint8_t end_block_num) {
             // command is supported
             break;
         default:
-            if (is_ntag()) nfc_tag_14a_tx_nbit(NAK_INVALID_OPERATION_TBV, 4);
+            if (is_ntag())
+                nfc_tag_14a_tx_nbit(NAK_INVALID_OPERATION_TBV, 4);
             return;
     }
 
@@ -714,7 +737,8 @@ static void handle_fast_read_command(uint8_t block_num, uint8_t end_block_num) {
 }
 
 static bool check_ro_lock_on_page(int block_num) {
-    if (block_num < 3) return true;
+    if (block_num < 3)
+        return true;
     else if (block_num == 3) {
         switch (m_tag_type) {
             case TAG_TYPE_NTAG_213:
@@ -740,8 +764,10 @@ static bool check_ro_lock_on_page(int block_num) {
             }
             default:
                 // check block locking bits
-                if (block_num <= 9) locked |= (m_tag_information->memory[2][2] & 2) == 2;
-                else locked |= (m_tag_information->memory[2][2] & 4) == 4;
+                if (block_num <= 9)
+                    locked |= (m_tag_information->memory[2][2] & 2) == 2;
+                else
+                    locked |= (m_tag_information->memory[2][2] & 4) == 4;
 
                 locked |= (((*(uint16_t *)&m_tag_information->memory[2][2]) >> block_num) & 1) == 1;
 
@@ -934,12 +960,14 @@ static int handle_write_command(uint8_t block_num, uint8_t *p_data) {
                 for (int i = 0; i < NFC_TAG_MF0_NTAG_DATA_SIZE; i++) {
                     m_tag_information->memory[3][i] |= p_data[i];
                 }
-            } else return NAK_INVALID_OPERATION_TBV;
+            } else
+                return NAK_INVALID_OPERATION_TBV;
             break;
         default:
             if (!check_ro_lock_on_page(block_num)) {
                 memcpy(m_tag_information->memory[block_num], p_data, NFC_TAG_MF0_NTAG_DATA_SIZE);
-            } else return NAK_INVALID_OPERATION_TBV;
+            } else
+                return NAK_INVALID_OPERATION_TBV;
             break;
     }
 
@@ -982,7 +1010,8 @@ static void handle_incr_cnt_command(uint8_t block_num, uint8_t *p_data) {
             ctr_page_end = ctr_page_off + MF0ULx1_NUM_CTRS;
             break;
         default:
-            if (is_ntag()) nfc_tag_14a_tx_nbit(NAK_INVALID_OPERATION_TBV, 4);
+            if (is_ntag())
+                nfc_tag_14a_tx_nbit(NAK_INVALID_OPERATION_TBV, 4);
             return;
     }
 
@@ -1016,7 +1045,8 @@ static void handle_pwd_auth_command(uint8_t *p_data) {
     int first_cfg_page = get_first_cfg_page_by_tag_type(m_tag_type);
     uint8_t *cnt_data = get_counter_data_by_index(0, false);
     if (first_cfg_page == 0 || cnt_data == NULL) {
-        if (is_ntag()) nfc_tag_14a_tx_nbit(NAK_INVALID_OPERATION_TBV, 4);
+        if (is_ntag())
+            nfc_tag_14a_tx_nbit(NAK_INVALID_OPERATION_TBV, 4);
         return;
     }
 
@@ -1034,8 +1064,7 @@ static void handle_pwd_auth_command(uint8_t *p_data) {
     if (m_tag_information->config.detection_enable && m_auth_log.count < MF0_NTAG_AUTH_LOG_MAX) {
         memcpy(m_auth_log.logs[m_auth_log.count].pwd, &p_data[1], 4);
         m_auth_log.count++;
-        NRF_LOG_INFO("NTAG password: %02x%02x%02x%02x",
-                     p_data[1], p_data[2], p_data[3], p_data[4]);
+        NRF_LOG_INFO("NTAG password: %02x%02x%02x%02x", p_data[1], p_data[2], p_data[3], p_data[4]);
     }
 
     if (pwd != supplied_pwd) {
@@ -1062,7 +1091,8 @@ static void handle_check_tearing_event(int index) {
             uint8_t *ctr_data = get_counter_data_by_index(index, true);
 
             if (ctr_data) {
-                m_tag_tx_buffer.tx_buffer[0] = (ctr_data[MF0_NTAG_AUTHLIM_OFF_IN_CTR] & MF0_NTAG_TEARING_MASK_IN_AUTHLIM) == 0 ? 0xBD : 0x00;
+                m_tag_tx_buffer.tx_buffer[0] =
+                    (ctr_data[MF0_NTAG_AUTHLIM_OFF_IN_CTR] & MF0_NTAG_TEARING_MASK_IN_AUTHLIM) == 0 ? 0xBD : 0x00;
                 nfc_tag_14a_tx_bytes(m_tag_tx_buffer.tx_buffer, 1, true);
             } else {
                 nfc_tag_14a_tx_nbit(NAK_INVALID_OPERATION_TBV, 4);
@@ -1071,7 +1101,8 @@ static void handle_check_tearing_event(int index) {
             break;
         }
         default:
-            if (is_ntag()) nfc_tag_14a_tx_nbit(NAK_INVALID_OPERATION_TBV, 4);
+            if (is_ntag())
+                nfc_tag_14a_tx_nbit(NAK_INVALID_OPERATION_TBV, 4);
             break;
     }
 }
@@ -1086,12 +1117,14 @@ static void handle_vcsl_command(uint16_t szDataBits) {
             }
             break;
         default:
-            if (is_ntag()) nfc_tag_14a_tx_nbit(NAK_INVALID_OPERATION_TBV, 4);
+            if (is_ntag())
+                nfc_tag_14a_tx_nbit(NAK_INVALID_OPERATION_TBV, 4);
             break;
     }
 
     int first_cfg_page = get_first_cfg_page_by_tag_type(m_tag_type);
-    m_tag_tx_buffer.tx_buffer[0] = m_tag_information->memory[first_cfg_page + CONF_VCTID_PAGE_OFFSET][CONF_VCTID_PAGE_BYTE];
+    m_tag_tx_buffer.tx_buffer[0] =
+        m_tag_information->memory[first_cfg_page + CONF_VCTID_PAGE_OFFSET][CONF_VCTID_PAGE_BYTE];
 
     nfc_tag_14a_tx_bytes(m_tag_tx_buffer.tx_buffer, 1, true);
 }
@@ -1104,13 +1137,16 @@ static void ulc_emu_rng(uint8_t *buf, uint8_t len) {
 
 static void ulc_load_cipher_key(uint8_t out_key[16]) {
     const uint8_t *p = &m_tag_information->memory[MF0ICU2_FIRST_KEY_PAGE][0];
-    for (int i = 0; i < 8; i++) out_key[i] = p[7 - i];
-    for (int i = 0; i < 8; i++) out_key[8 + i] = p[15 - i];
+    for (int i = 0; i < 8; i++)
+        out_key[i] = p[7 - i];
+    for (int i = 0; i < 8; i++)
+        out_key[8 + i] = p[15 - i];
 }
 
 static void handle_ulc_auth_part1(void) {
     if (m_tag_type != TAG_TYPE_MF0ICU2) {
-        if (is_ntag()) nfc_tag_14a_tx_nbit(NAK_INVALID_OPERATION_TBV, 4);
+        if (is_ntag())
+            nfc_tag_14a_tx_nbit(NAK_INVALID_OPERATION_TBV, 4);
         return;
     }
 
@@ -1134,7 +1170,8 @@ static void handle_ulc_auth_part1(void) {
 
 static void handle_ulc_auth_part2(uint8_t *p_data, uint16_t szDataBits) {
     if (m_tag_type != TAG_TYPE_MF0ICU2) {
-        if (is_ntag()) nfc_tag_14a_tx_nbit(NAK_INVALID_OPERATION_TBV, 4);
+        if (is_ntag())
+            nfc_tag_14a_tx_nbit(NAK_INVALID_OPERATION_TBV, 4);
         return;
     }
     if (m_ulc_auth_step != 1 || szDataBits < (17 * 8)) {
@@ -1177,7 +1214,8 @@ static void nfc_tag_mf0_ntag_state_handler(uint8_t *p_data, uint16_t szDataBits)
     uint8_t command = p_data[0];
     uint8_t block_num = p_data[1];
 
-    if (szDataBits < 16) return;
+    if (szDataBits < 16)
+        return;
 
     NRF_LOG_INFO("received mfu command %x of size %u bits", command, szDataBits);
 
@@ -1230,7 +1268,8 @@ static void nfc_tag_mf0_ntag_state_handler(uint8_t *p_data, uint16_t szDataBits)
             break;
         }
         default:
-            if (is_ntag()) nfc_tag_14a_tx_nbit(NAK_INVALID_OPERATION_TBV, 4);
+            if (is_ntag())
+                nfc_tag_14a_tx_nbit(NAK_INVALID_OPERATION_TBV, 4);
             break;
     }
     return;
@@ -1254,7 +1293,8 @@ static void nfc_tag_mf0_ntag_reset_handler() {
 }
 
 static int get_information_size_by_tag_type(tag_specific_type_t type) {
-    return sizeof(nfc_tag_14a_coll_res_entity_t) + sizeof(nfc_tag_mf0_ntag_configure_t) + (get_total_pages_by_tag_type(type) * NFC_TAG_MF0_NTAG_DATA_SIZE);
+    return sizeof(nfc_tag_14a_coll_res_entity_t) + sizeof(nfc_tag_mf0_ntag_configure_t) +
+           (get_total_pages_by_tag_type(type) * NFC_TAG_MF0_NTAG_DATA_SIZE);
 }
 
 /** @brief MF0/NTAG callback before saving data
@@ -1308,15 +1348,14 @@ typedef struct __attribute__((aligned(4))) {
     nfc_tag_14a_coll_res_entity_t res_coll;
     nfc_tag_mf0_ntag_configure_t config;
     uint8_t memory[NFC_TAG_NTAG_BLOCK_MAX][NFC_TAG_MF0_NTAG_DATA_SIZE];
-}
-nfc_tag_mf0_ntag_information_max_t;
+} nfc_tag_mf0_ntag_information_max_t;
 
 // Initialized NTAG factory data
 bool nfc_tag_mf0_ntag_data_factory(uint8_t slot, tag_specific_type_t tag_type) {
     // default ntag data
-    uint8_t default_p0[] = { 0x04, 0x68, 0x95, 0x71 };
-    uint8_t default_p1[] = { 0xFA, 0x5C, 0x64, 0x80 };
-    uint8_t default_p2[] = { 0x42, 0x48, 0x0F, 0xE0 };
+    uint8_t default_p0[] = {0x04, 0x68, 0x95, 0x71};
+    uint8_t default_p1[] = {0xFA, 0x5C, 0x64, 0x80};
+    uint8_t default_p2[] = {0x42, 0x48, 0x0F, 0xE0};
 
     if (!is_ntag()) {
         default_p2[2] = 0;
@@ -1351,7 +1390,8 @@ bool nfc_tag_mf0_ntag_data_factory(uint8_t slot, tag_specific_type_t tag_type) {
     int first_cfg_page = get_first_cfg_page_by_tag_type(tag_type);
     if (first_cfg_page != 0) {
         p_ntag_information->memory[first_cfg_page][CONF_AUTH0_BYTE] = 0xFF; // set AUTH to 0xFF
-        *(uint32_t *)p_ntag_information->memory[first_cfg_page + CONF_PWD_PAGE_OFFSET] = 0xFFFFFFFF; // set PWD to FFFFFFFF
+        *(uint32_t *)p_ntag_information->memory[first_cfg_page + CONF_PWD_PAGE_OFFSET] =
+            0xFFFFFFFF; // set PWD to FFFFFFFF
 
         switch (tag_type) {
             case TAG_TYPE_MF0UL11:
@@ -1372,10 +1412,8 @@ bool nfc_tag_mf0_ntag_data_factory(uint8_t slot, tag_specific_type_t tag_type) {
     if (tag_type == TAG_TYPE_MF0ICU2) {
         p_ntag_information->memory[MF0ICU2_AUTH0_PAGE][0] = 0x30;
         p_ntag_information->memory[MF0ICU2_AUTH1_PAGE][0] = 0x00;
-        static const uint8_t default_ulc_key[16] = {
-            0x49, 0x45, 0x4D, 0x4B, 0x41, 0x45, 0x52, 0x42,
-            0x21, 0x4E, 0x41, 0x43, 0x55, 0x4F, 0x59, 0x46
-        };
+        static const uint8_t default_ulc_key[16] = {0x49, 0x45, 0x4D, 0x4B, 0x41, 0x45, 0x52, 0x42,
+                                                    0x21, 0x4E, 0x41, 0x43, 0x55, 0x4F, 0x59, 0x46};
         memcpy(p_ntag_information->memory[MF0ICU2_FIRST_KEY_PAGE], default_ulc_key, sizeof(default_ulc_key));
     }
 
@@ -1421,7 +1459,8 @@ bool nfc_tag_mf0_ntag_data_factory(uint8_t slot, tag_specific_type_t tag_type) {
 
         version_data[0] = VERSION_FIXED_HEADER;
         version_data[1] = VERSION_VENDOR_ID;
-        if (version_data[3] == 0) version_data[3] = VERSION_PRODUCT_SUBTYPE_50pF; // TODO: make configurable for MF0ULx1
+        if (version_data[3] == 0)
+            version_data[3] = VERSION_PRODUCT_SUBTYPE_50pF; // TODO: make configurable for MF0ULx1
         version_data[4] = VERSION_MAJOR_PRODUCT;
         version_data[5] = VERSION_MINOR_PRODUCT;
         version_data[7] = VERSION_PROTOCOL_TYPE;
@@ -1467,20 +1506,23 @@ bool nfc_tag_mf0_ntag_data_factory(uint8_t slot, tag_specific_type_t tag_type) {
 }
 
 int nfc_tag_mf0_ntag_get_uid_mode() {
-    if (m_tag_type == TAG_TYPE_UNDEFINED || m_tag_information == NULL) return -1;
+    if (m_tag_type == TAG_TYPE_UNDEFINED || m_tag_information == NULL)
+        return -1;
 
     return (int)m_tag_information->config.mode_uid_magic;
 }
 
 bool nfc_tag_mf0_ntag_set_uid_mode(bool enabled) {
-    if (m_tag_type == TAG_TYPE_UNDEFINED || m_tag_information == NULL) return false;
+    if (m_tag_type == TAG_TYPE_UNDEFINED || m_tag_information == NULL)
+        return false;
 
     m_tag_information->config.mode_uid_magic = enabled;
     return true;
 }
 
 void nfc_tag_mf0_ntag_set_write_mode(nfc_tag_mf0_ntag_write_mode_t write_mode) {
-    if (m_tag_type == TAG_TYPE_UNDEFINED || m_tag_information == NULL) return;
+    if (m_tag_type == TAG_TYPE_UNDEFINED || m_tag_information == NULL)
+        return;
 
     if (write_mode == NFC_TAG_MF0_NTAG_WRITE_SHADOW) {
         write_mode = NFC_TAG_MF0_NTAG_WRITE_SHADOW_REQ;
@@ -1501,12 +1543,14 @@ nfc_tag_mf0_ntag_auth_log_t *mf0_get_auth_log(uint32_t *count) {
 }
 
 void nfc_tag_mf0_ntag_set_detection_enable(bool enable) {
-    if (m_tag_type == TAG_TYPE_UNDEFINED || m_tag_information == NULL) return;
+    if (m_tag_type == TAG_TYPE_UNDEFINED || m_tag_information == NULL)
+        return;
     m_tag_information->config.detection_enable = enable;
 }
 
 bool nfc_tag_mf0_ntag_is_detection_enable(void) {
-    if (m_tag_type == TAG_TYPE_UNDEFINED || m_tag_information == NULL) return false;
+    if (m_tag_type == TAG_TYPE_UNDEFINED || m_tag_information == NULL)
+        return false;
     return m_tag_information->config.detection_enable;
 }
 

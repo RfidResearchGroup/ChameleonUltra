@@ -12,21 +12,21 @@
 #include "tag_base_type.h"
 #include "utils/manchester.h"
 
-#define EM_BITS_PER_ROW_COUNT (EM_COLUMN_COUNT + 1)
+#define EM_BITS_PER_ROW_COUNT        (EM_COLUMN_COUNT + 1)
 
-#define VIKING_RAW_SIZE (64) // Preamble (24) + data (32) + checksum (8)
-#define VIKING_DATA_SIZE (4) // Card data is 4 bytes
-#define VIKING_HEADER (0xf20000) // Preamble... 11110010 00000000 00000000
+#define VIKING_RAW_SIZE              (64)       // Preamble (24) + data (32) + checksum (8)
+#define VIKING_DATA_SIZE             (4)        // Card data is 4 bytes
+#define VIKING_HEADER                (0xf20000) // Preamble... 11110010 00000000 00000000
 
-#define VIKING_T55XX_BLOCK_COUNT (3) // config + 2 data blocks
+#define VIKING_T55XX_BLOCK_COUNT     (3) // config + 2 data blocks
 
 // Duration between falling edges is...
-#define VIKING_READ_TIME1_BASE (0x20) // on 16, off 16 cycles
-#define VIKING_READ_TIME2_BASE (0x30) // on 16, off 32 cycles  (or on 32 cycles, off 16 cycles)
-#define VIKING_READ_TIME3_BASE (0x40) // on 32, off 32 cycles
+#define VIKING_READ_TIME1_BASE       (0x20) // on 16, off 16 cycles
+#define VIKING_READ_TIME2_BASE       (0x30) // on 16, off 32 cycles  (or on 32 cycles, off 16 cycles)
+#define VIKING_READ_TIME3_BASE       (0x40) // on 32, off 32 cycles
 #define VIKING_READ_JITTER_TIME_BASE (0x07) // Jitter is just under half of 16 cycles.
 
-#define NRF_LOG_MODULE_NAME viking_protocol
+#define NRF_LOG_MODULE_NAME          viking_protocol
 #include "nrf_log.h"
 #include "nrf_log_ctrl.h"
 #include "nrf_log_default_backends.h"
@@ -66,8 +66,7 @@ static uint64_t viking_raw_data(uint8_t *uid) {
 }
 
 static bool viking_get_time(uint8_t interval, uint8_t base) {
-    return interval >= (base - VIKING_READ_JITTER_TIME_BASE) &&
-           interval <= (base + VIKING_READ_JITTER_TIME_BASE);
+    return interval >= (base - VIKING_READ_JITTER_TIME_BASE) && interval <= (base + VIKING_READ_JITTER_TIME_BASE);
 }
 
 static uint8_t viking_period(uint8_t interval) {
@@ -216,7 +215,6 @@ static const nrf_pwm_sequence_t *viking_modulator(viking_codec *d, uint8_t *buf)
         }
         m_viking_pwm_seq_vals[i].channel_0 = msb | 16;
         m_viking_pwm_seq_vals[i].counter_top = 32;
-
     }
     return &m_viking_pwm_seq;
 };
@@ -230,10 +228,10 @@ const protocol viking = {
     .get_data = (codec_get_data)viking_get_data,
     .modulator = (modulator)viking_modulator,
     .decoder =
-    {
-        .start = (decoder_start)viking_decoder_start,
-        .feed = (decoder_feed)viking_decoder_feed,
-    },
+        {
+            .start = (decoder_start)viking_decoder_start,
+            .feed = (decoder_feed)viking_decoder_feed,
+        },
 };
 
 // Encode viking card number to T55xx blocks.

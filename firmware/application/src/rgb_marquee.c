@@ -5,38 +5,31 @@
 #include "rgb_marquee.h"
 #include "bsp_time.h"
 
-
 #define NRF_LOG_MODULE_NAME rgb
 #include "nrf_log.h"
 #include "nrf_log_ctrl.h"
 #include "nrf_log_default_backends.h"
 NRF_LOG_MODULE_REGISTER();
 
-
-#define PWM_MAX 1000 // PWM Maximum
-#define LIGHT_LEVEL_MAX 99 // The maximum value of brightness level
+#define PWM_MAX         1000 // PWM Maximum
+#define LIGHT_LEVEL_MAX 99   // The maximum value of brightness level
 static nrf_drv_pwm_t pwm0_ins = NRF_DRV_PWM_INSTANCE(1);
 nrf_pwm_values_individual_t pwm_sequ_val; // PWM control 4 channels in the independent mode
-nrf_pwm_sequence_t const seq = { //Configure the structure of PWM output
+nrf_pwm_sequence_t const seq = {          //Configure the structure of PWM output
     .values.p_individual = &pwm_sequ_val,
-    .length          = 4,
-    .repeats         = 0,
-    .end_delay       = 0
-};
-nrf_drv_pwm_config_t pwm_config = {//PWM configuration structure
-    .irq_priority = APP_IRQ_PRIORITY_LOWEST,
-    .base_clock = NRF_PWM_CLK_1MHz,
-    .count_mode = NRF_PWM_MODE_UP,
-    .top_value = PWM_MAX,
+    .length = 4,
+    .repeats = 0,
+    .end_delay = 0};
+nrf_drv_pwm_config_t pwm_config = { //PWM configuration structure
+    .irq_priority = APP_IRQ_PRIORITY_LOWEST, .base_clock = NRF_PWM_CLK_1MHz,
+    .count_mode = NRF_PWM_MODE_UP,           .top_value = PWM_MAX,
     .load_mode = NRF_PWM_LOAD_INDIVIDUAL, // 4 channels for four values
-    .step_mode = NRF_PWM_STEP_AUTO
-};
+    .step_mode = NRF_PWM_STEP_AUTO};
 static autotimer *timer;
 static uint8_t rgb_marquee_usb_idle_step = 0;
 static uint8_t rgb_marquee_usb_idle_color = RGB_RED;
 static uint8_t rgb_marquee_usb_open_step = 0;
 extern bool g_usb_led_marquee_enable;
-
 
 void rgb_marquee_init(void) {
     timer = bsp_obtain_timer(0);
@@ -44,7 +37,7 @@ void rgb_marquee_init(void) {
 
 void rgb_marquee_stop(void) {
     nrfx_pwm_stop(&pwm0_ins, true);
-    nrfx_pwm_uninit(&pwm0_ins);//turn off pwm output
+    nrfx_pwm_uninit(&pwm0_ins); //turn off pwm output
     rgb_marquee_usb_idle_step = 0;
     rgb_marquee_usb_open_step = 0;
 }
@@ -100,10 +93,12 @@ void rgb_marquee_usb_open_sweep(uint8_t color, uint8_t dir) {
         for (uint8_t i = 0; i < 4; i++) {
             pwm_config.output_pins[i] = led_pins_arr[setled];
             setled++;
-            if (setled > 7)setled = 0;
+            if (setled > 7)
+                setled = 0;
         }
         startled++;
-        if (startled > 7)startled = 0;
+        if (startled > 7)
+            startled = 0;
         nrfx_pwm_uninit(&pwm0_ins);
         nrf_drv_pwm_init(&pwm0_ins, &pwm_config, NULL);
         nrf_drv_pwm_simple_playback(&pwm0_ins, &seq, 1, NRF_DRV_PWM_FLAG_LOOP);
@@ -152,7 +147,8 @@ void rgb_marquee_usb_open_symmetric(uint8_t color) {
         pwm_config.output_pins[2] = NRF_DRV_PWM_PIN_NOT_USED;
         pwm_config.output_pins[3] = NRF_DRV_PWM_PIN_NOT_USED;
         startled++;
-        if (startled > 7)startled = 0;
+        if (startled > 7)
+            startled = 0;
         nrfx_pwm_uninit(&pwm0_ins);
         nrf_drv_pwm_init(&pwm0_ins, &pwm_config, NULL);
         nrf_drv_pwm_simple_playback(&pwm0_ins, &seq, 1, NRF_DRV_PWM_FLAG_LOOP);
@@ -205,7 +201,8 @@ void rgb_marquee_sweep_to(uint8_t color, uint8_t dir, uint8_t end) {
             for (i = 0; i < leds2turnon; i++) {
                 pwm_config.output_pins[3 - i] = led_pins_arr[setled - i];
             }
-        } else if (setled <= 7) { //During the positive period, it can light up 4 LEDs when it is greater than 4 less than 4
+        } else if (setled <=
+                   7) { //During the positive period, it can light up 4 LEDs when it is greater than 4 less than 4
             // Set the PWM output channel
             for (i = 0; i < 4; i++) {
                 pwm_config.output_pins[3 - i] = led_pins_arr[setled];
@@ -234,15 +231,16 @@ void rgb_marquee_sweep_to(uint8_t color, uint8_t dir, uint8_t end) {
             if (end <= 7) {
                 pwm_config.output_pins[3] = led_pins_arr[end];
             }
-
         }
         nrfx_pwm_uninit(&pwm0_ins);
         nrf_drv_pwm_init(&pwm0_ins, &pwm_config, NULL);
         nrf_drv_pwm_simple_playback(&pwm0_ins, &seq, 1, NRF_DRV_PWM_FLAG_LOOP);
         bsp_delay_ms(40);
         startled++;
-        if (startled - end >= 4)break;
-        if (startled > 11)break;
+        if (startled - end >= 4)
+            break;
+        if (startled > 11)
+            break;
     }
 }
 
@@ -281,10 +279,11 @@ void rgb_marquee_slot_switch(uint8_t led_down, uint8_t color_led_down, uint8_t l
             nrf_drv_pwm_init(&pwm0_ins, &pwm_config, rgb_marquee_slot_switch_pwm_callback);
             nrf_drv_pwm_simple_playback(&pwm0_ins, &seq, 1, NRF_DRV_PWM_FLAG_LOOP);
 
-            while (callback_waiting == 0); //Waiting for the output of the PWM module to complete
+            while (callback_waiting == 0)
+                ; //Waiting for the output of the PWM module to complete
             bsp_delay_us(1234);
             callback_waiting = 0;
-            light_level --;
+            light_level--;
         }
     }
     for (uint8_t i = 0; i < RGB_LIST_NUM; i++) {
@@ -296,7 +295,7 @@ void rgb_marquee_slot_switch(uint8_t led_down, uint8_t color_led_down, uint8_t l
         pwm_config.output_pins[1] = NRF_DRV_PWM_PIN_NOT_USED;
         pwm_config.output_pins[2] = NRF_DRV_PWM_PIN_NOT_USED;
         pwm_config.output_pins[3] = NRF_DRV_PWM_PIN_NOT_USED;
-        light_level  = 0;
+        light_level = 0;
         while (light_level < 99) {
             //Process brightness
             pwm_sequ_val.channel_0 = get_pwmduty(light_level);
@@ -312,10 +311,11 @@ void rgb_marquee_slot_switch(uint8_t led_down, uint8_t color_led_down, uint8_t l
             nrf_drv_pwm_init(&pwm0_ins, &pwm_config, rgb_marquee_slot_switch_pwm_callback);
             nrf_drv_pwm_simple_playback(&pwm0_ins, &seq, 1, NRF_DRV_PWM_FLAG_LOOP);
 
-            while (callback_waiting == 0); //Waiting for the output of the PWM module to complete
+            while (callback_waiting == 0)
+                ; //Waiting for the output of the PWM module to complete
             bsp_delay_us(1234);
             callback_waiting = 0;
-            light_level ++;
+            light_level++;
         }
     }
 }
@@ -363,7 +363,8 @@ void rgb_marquee_sweep_fade(uint8_t color, uint8_t dir, uint8_t end, uint8_t sta
             for (i = 0; i < leds2turnon; i++) {
                 pwm_config.output_pins[3 - i] = led_pins_arr[setled - i];
             }
-        } else if (setled <= 7) { //During the positive period, it can light up 4 LEDs when it is greater than 4 less than 4
+        } else if (setled <=
+                   7) { //During the positive period, it can light up 4 LEDs when it is greater than 4 less than 4
             //Set the PWM output channel
             for (i = 0; i < 4; i++) {
                 pwm_config.output_pins[3 - i] = led_pins_arr[setled];
@@ -389,8 +390,10 @@ void rgb_marquee_sweep_fade(uint8_t color, uint8_t dir, uint8_t end, uint8_t sta
         nrf_drv_pwm_simple_playback(&pwm0_ins, &seq, 1, NRF_DRV_PWM_FLAG_LOOP);
         bsp_delay_ms(50);
         startled++;
-        if (startled - end >= 4)break;
-        if (startled > 11)break;
+        if (startled - end >= 4)
+            break;
+        if (startled > 11)
+            break;
     }
 }
 
@@ -422,7 +425,6 @@ void rgb_marquee_sweep_from_to(uint8_t color, uint8_t start, uint8_t stop) {
         setled = start < stop ? setled + 1 : setled - 1;
     }
 }
-
 
 // Charging animation
 // the current percentage of the battery 0-4 4 represents full electric breathing light
@@ -460,7 +462,7 @@ void rgb_marquee_usb_idle(void) {
     }
 
     if (rgb_marquee_usb_idle_step == 1) {
-        light_level  = 0;
+        light_level = 0;
         rgb_marquee_usb_idle_step = 2;
     }
 
@@ -478,7 +480,7 @@ void rgb_marquee_usb_idle(void) {
                 nrf_drv_pwm_simple_playback(&pwm0_ins, &seq, 1, NRF_DRV_PWM_FLAG_LOOP);
                 rgb_marquee_usb_idle_step = 3;
             }
-            if (rgb_marquee_usb_idle_step == 3) {  //Waiting for the output of the PWM module to complete
+            if (rgb_marquee_usb_idle_step == 3) { //Waiting for the output of the PWM module to complete
                 if (callback_waiting6 != 0) {
                     rgb_marquee_usb_idle_step = 4;
                     bsp_set_timer(timer, 0);
@@ -515,7 +517,7 @@ void rgb_marquee_usb_idle(void) {
                 nrf_drv_pwm_simple_playback(&pwm0_ins, &seq, 1, NRF_DRV_PWM_FLAG_LOOP);
                 rgb_marquee_usb_idle_step = 7;
             }
-            if (rgb_marquee_usb_idle_step == 7) {  //Waiting for the output of the PWM module to complete
+            if (rgb_marquee_usb_idle_step == 7) { //Waiting for the output of the PWM module to complete
                 if (callback_waiting6 != 0) {
                     rgb_marquee_usb_idle_step = 8;
                     bsp_set_timer(timer, 0);
@@ -532,7 +534,8 @@ void rgb_marquee_usb_idle(void) {
             rgb_marquee_usb_idle_step = 0;
             //if (++rgb_marquee_usb_idle_color == RGB_WHITE) rgb_marquee_usb_idle_color = RGB_RED;
             uint8_t new_color = rand() % 6;
-            for (; new_color == rgb_marquee_usb_idle_color; new_color = rand() % 6);
+            for (; new_color == rgb_marquee_usb_idle_color; new_color = rand() % 6)
+                ;
             rgb_marquee_usb_idle_color = new_color;
         }
     }
@@ -563,7 +566,8 @@ void rgb_marquee_symmetric_out(uint8_t color, uint8_t slot) {
 
         const uint8_t length = slide_leds + solid_leds + slide_leds;
         for (uint8_t offset = 0; offset < length; offset++) {
-            if (step < offset || step >= (offset + half_leds)) continue;
+            if (step < offset || step >= (offset + half_leds))
+                continue;
             switch (offset) {
                 case 0:
                 case length - 1:
@@ -581,8 +585,7 @@ void rgb_marquee_symmetric_out(uint8_t color, uint8_t slot) {
             }
         }
 
-        if ((slot <= 3 && slot > (3 - step + slide_leds)) ||
-                (slot >= 4 && slot < (4 + step - slide_leds))) {
+        if ((slot <= 3 && slot > (3 - step + slide_leds)) || (slot >= 4 && slot < (4 + step - slide_leds))) {
             nrf_gpio_pin_set(led_pins[slot]);
             for (uint8_t j = 0; j < 4; j++) {
                 if (pwm_config.output_pins[j] == led_pins[slot]) {
@@ -623,7 +626,8 @@ void rgb_marquee_symmetric_in(uint8_t color, uint8_t slot) {
 
         const uint8_t length = slide_leds + solid_leds + slide_leds;
         for (uint8_t offset = 0; offset < length; offset++) {
-            if (step < offset || step >= (offset + half_leds)) continue;
+            if (step < offset || step >= (offset + half_leds))
+                continue;
             switch (offset) {
                 case 0:
                 case length - 1:
@@ -641,8 +645,7 @@ void rgb_marquee_symmetric_in(uint8_t color, uint8_t slot) {
             }
         }
 
-        if ((slot <= 3 && slot > (0 + step - slide_leds)) ||
-                (slot >= 4 && slot < (7 - step + slide_leds))) {
+        if ((slot <= 3 && slot > (0 + step - slide_leds)) || (slot >= 4 && slot < (7 - step + slide_leds))) {
             nrf_gpio_pin_set(led_pins[slot]);
             for (uint8_t j = 0; j < 4; j++) {
                 if (pwm_config.output_pins[j] == led_pins[slot]) {

@@ -17,14 +17,14 @@ void reader_mode_enter(void) {
     if (rfid_state != DEVICE_MODE_READER) {
         rfid_state = DEVICE_MODE_READER;
 
-        tag_emulation_sense_end();          // to end tag emulation
+        tag_emulation_sense_end(); // to end tag emulation
 
         // pin init
         nrf_gpio_cfg_output(LF_ANT_DRIVER);
         nrf_gpio_cfg_output(READER_POWER);
-        nrf_gpio_pin_set(READER_POWER);     // reader power enable
+        nrf_gpio_pin_set(READER_POWER); // reader power enable
         nrf_gpio_cfg_output(HF_ANT_SEL);
-        nrf_gpio_pin_clear(HF_ANT_SEL);     // hf ant switch to reader mode
+        nrf_gpio_pin_clear(HF_ANT_SEL); // hf ant switch to reader mode
 
         // init reader
         lf_125khz_radio_init();
@@ -57,14 +57,14 @@ void tag_mode_enter(void) {
 
         // pin init
         nrf_gpio_cfg_output(LF_ANT_DRIVER);
-        nrf_gpio_pin_clear(LF_ANT_DRIVER);  // lf reader driver
+        nrf_gpio_pin_clear(LF_ANT_DRIVER); // lf reader driver
 
         nrf_gpio_cfg_output(READER_POWER);
-        nrf_gpio_pin_clear(READER_POWER);   // reader power disable
+        nrf_gpio_pin_clear(READER_POWER); // reader power disable
         TAG_FIELD_LED_OFF();
 
         nrf_gpio_cfg_output(HF_ANT_SEL);
-        nrf_gpio_pin_set(HF_ANT_SEL);       // hf ant switch to emulation mode
+        nrf_gpio_pin_set(HF_ANT_SEL); // hf ant switch to emulation mode
         // give time for fields to shutdown, else we get spurious LF detection triggered in LF emul
         // need at least about 30ms on dev kit. only needed when coming from reader mode.
         if (was_reader) {
@@ -121,10 +121,10 @@ uint8_t get_color_by_slot(uint8_t slot) {
     bool enabled_lf = is_slot_enabled(slot, TAG_SENSE_LF);
     bool enabled_hf = is_slot_enabled(slot, TAG_SENSE_HF);
     if (tag_types.tag_hf != TAG_TYPE_UNDEFINED && tag_types.tag_lf != TAG_TYPE_UNDEFINED && enabled_hf && enabled_lf) {
-        return 0;   // Dual -frequency card emulation, return R, indicate a dual -frequency card
-    } else if (tag_types.tag_hf != TAG_TYPE_UNDEFINED && enabled_hf) {   //High -frequency emulation, return G
+        return 0; // Dual -frequency card emulation, return R, indicate a dual -frequency card
+    } else if (tag_types.tag_hf != TAG_TYPE_UNDEFINED && enabled_hf) { //High -frequency emulation, return G
         return 1;
-    } else {    // Low -frequency emulation, return B
+    } else { // Low -frequency emulation, return B
         return 2;
     }
 }

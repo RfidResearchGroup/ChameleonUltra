@@ -18,6 +18,6 @@
  * @return            true on success
  */
 /** Maximum bytes a single raw capture can return (USB frame limit). */
-#define LF_SNIFF_MAX_SAMPLES  4000
+#define LF_SNIFF_MAX_SAMPLES 4000
 
 bool raw_read_to_buffer(uint8_t *data, size_t maxlen, uint32_t timeout_ms, size_t *outlen);

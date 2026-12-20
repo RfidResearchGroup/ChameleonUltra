@@ -8,14 +8,14 @@
 
 int main(int argc, char *argv[]) {
     struct Crypto1State *revstate;
-    uint64_t key;     // recovered key
-    uint32_t uid;     // serial number
-    uint32_t nt;      // tag challenge
-    uint32_t nr_enc;  // encrypted reader challenge
-    uint32_t ar_enc;  // encrypted reader response
-    uint32_t at_enc;  // encrypted tag response
-    uint32_t ks2;     // keystream used to encrypt reader response
-    uint32_t ks3;     // keystream used to encrypt tag response
+    uint64_t key;    // recovered key
+    uint32_t uid;    // serial number
+    uint32_t nt;     // tag challenge
+    uint32_t nr_enc; // encrypted reader challenge
+    uint32_t ar_enc; // encrypted reader response
+    uint32_t at_enc; // encrypted tag response
+    uint32_t ks2;    // keystream used to encrypt reader response
+    uint32_t ks3;    // keystream used to encrypt tag response
 
     printf("MIFARE Classic key recovery - based 64 bits of keystream\n");
     printf("Recover key from only one complete authentication!\n\n");
@@ -49,7 +49,7 @@ int main(int argc, char *argv[]) {
 
     for (int i = 0; i < encc; i++) {
         *(enclen + i) = strlen(argv[i + 6]) / 2;
-        for (int i2 = 0; i2 < * (enclen + i); i2++) {
+        for (int i2 = 0; i2 < *(enclen + i); i2++) {
             sscanf(argv[i + 6] + i2 * 2, "%2hhx", &enc[i][i2]);
         }
     }

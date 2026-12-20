@@ -12,28 +12,28 @@
 #include "tag_base_type.h"
 #include "utils/manchester.h"
 
-#define EM_BITS_PER_ROW_COUNT (EM_COLUMN_COUNT + 1)
+#define EM_BITS_PER_ROW_COUNT        (EM_COLUMN_COUNT + 1)
 
-#define EM_RAW_SIZE (64)
-#define EM_DATA_SIZE_BASE (5)
-#define EM_ELECTRA_EPILOGUE_SIZE (8)
-#define EM_DATA_SIZE_ELECTRA (EM_DATA_SIZE_BASE + EM_ELECTRA_EPILOGUE_SIZE)
-#define EM_DATA_SIZE_MAX (EM_DATA_SIZE_ELECTRA)
+#define EM_RAW_SIZE                  (64)
+#define EM_DATA_SIZE_BASE            (5)
+#define EM_ELECTRA_EPILOGUE_SIZE     (8)
+#define EM_DATA_SIZE_ELECTRA         (EM_DATA_SIZE_BASE + EM_ELECTRA_EPILOGUE_SIZE)
+#define EM_DATA_SIZE_MAX             (EM_DATA_SIZE_ELECTRA)
 #define EM_T55XX_ELECTRA_BLOCK_COUNT (5)
-#define EM_ROW_COUNT (10)
-#define EM_COLUMN_COUNT (4)
-#define EM_HEADER (0x1ff)  // 9 bits of 1
+#define EM_ROW_COUNT                 (10)
+#define EM_COLUMN_COUNT              (4)
+#define EM_HEADER                    (0x1ff) // 9 bits of 1
 
-#define EM_ENCODED_DATA_HEADER (0xFF80000000000000ULL)
+#define EM_ENCODED_DATA_HEADER       (0xFF80000000000000ULL)
 
-#define EM_T55XX_BLOCK_COUNT (3)
+#define EM_T55XX_BLOCK_COUNT         (3)
 
-#define EM_READ_TIME1_BASE (0x40)
-#define EM_READ_TIME2_BASE (0x60)
-#define EM_READ_TIME3_BASE (0x80)
-#define EM_READ_JITTER_TIME_BASE (0x10)
+#define EM_READ_TIME1_BASE           (0x40)
+#define EM_READ_TIME2_BASE           (0x60)
+#define EM_READ_TIME3_BASE           (0x80)
+#define EM_READ_JITTER_TIME_BASE     (0x10)
 
-#define NRF_LOG_MODULE_NAME em4100
+#define NRF_LOG_MODULE_NAME          em4100
 #include "nrf_log.h"
 #include "nrf_log_ctrl.h"
 #include "nrf_log_default_backends.h"
@@ -76,7 +76,7 @@ typedef struct {
 
 uint64_t em410x_raw_data(uint8_t *uid) {
     uint64_t raw = EM_HEADER;
-    uint8_t pc = 0x00;  // column parity
+    uint8_t pc = 0x00; // column parity
     // 10 rows, each row is 4 bits data + 1 bit parity
     for (int8_t i = 0; i < EM_ROW_COUNT; i++) {
         uint8_t data;
@@ -89,11 +89,11 @@ uint64_t em410x_raw_data(uint8_t *uid) {
         raw = (raw << EM_COLUMN_COUNT) | data;
         raw <<= 1;
         if (!oddparity8(data)) {
-            raw |= 0x01;  // row parity bit
+            raw |= 0x01; // row parity bit
         }
     }
-    raw = (raw << EM_COLUMN_COUNT) | pc;  // column parity
-    raw <<= 1;                            // stop bit
+    raw = (raw << EM_COLUMN_COUNT) | pc; // column parity
+    raw <<= 1;                           // stop bit
     return raw;
 }
 
@@ -127,15 +127,15 @@ uint8_t em410x_period(uint16_t divisor, uint8_t interval) {
 }
 
 uint8_t em410x_64_period(uint8_t interval) {
-    return em410x_period(1, interval);  // clock_per_bit = 64, divisor = 1
+    return em410x_period(1, interval); // clock_per_bit = 64, divisor = 1
 }
 
 uint8_t em410x_32_period(uint8_t interval) {
-    return em410x_period(2, interval);  // clock_per_bit = 32, divisor = 2
+    return em410x_period(2, interval); // clock_per_bit = 32, divisor = 2
 }
 
 uint8_t em410x_16_period(uint8_t interval) {
-    return em410x_period(4, interval);  // clock_per_bit = 16, divisor = 4
+    return em410x_period(4, interval); // clock_per_bit = 16, divisor = 4
 }
 
 em410x_codec *em410x_64_alloc(void) {
@@ -167,7 +167,9 @@ void em410x_free(em410x_codec *d) {
     free(d);
 };
 
-uint8_t *em410x_get_data(em410x_codec *d) { return d->data; };
+uint8_t *em410x_get_data(em410x_codec *d) {
+    return d->data;
+};
 
 void em410x_decoder_start(em410x_codec *d, uint8_t format) {
     memset(d->data, 0, EM_DATA_SIZE_MAX);
@@ -212,7 +214,7 @@ bool em410x_decode_feed(em410x_codec *d, bool bit) {
             break;
         }
 
-        if (!oddparity8(row)) {  // row parity
+        if (!oddparity8(row)) { // row parity
             return false;
         }
 
@@ -222,7 +224,7 @@ bool em410x_decode_feed(em410x_codec *d, bool bit) {
             d->data[i >> 1] = data << 4;
         }
     }
-    return pc == 0x00;  // column parity
+    return pc == 0x00; // column parity
 }
 
 bool em410x_decoder_feed(em410x_codec *d, uint16_t interval) {
@@ -278,7 +280,7 @@ static bool em410x_electra_decode_feed(em410x_codec *d, bool bit) {
             break;
         }
 
-        if (!oddparity8(row)) {  // row parity
+        if (!oddparity8(row)) { // row parity
             return false;
         }
 
@@ -358,10 +360,10 @@ const protocol em410x_electra = {
     .get_data = (codec_get_data)em410x_get_data,
     .modulator = (modulator)em410x_electra_modulator,
     .decoder =
-    {
-        .start = (decoder_start)em410x_electra_decoder_start,
-        .feed = (decoder_feed)em410x_electra_decoder_feed,
-    },
+        {
+            .start = (decoder_start)em410x_electra_decoder_start,
+            .feed = (decoder_feed)em410x_electra_decoder_feed,
+        },
 };
 
 // EM-Micro, EM410x/64 (std)
@@ -373,10 +375,10 @@ const protocol em410x_64 = {
     .get_data = (codec_get_data)em410x_get_data,
     .modulator = (modulator)em410x_modulator,
     .decoder =
-    {
-        .start = (decoder_start)em410x_decoder_start,
-        .feed = (decoder_feed)em410x_decoder_feed,
-    },
+        {
+            .start = (decoder_start)em410x_decoder_start,
+            .feed = (decoder_feed)em410x_decoder_feed,
+        },
 };
 
 // EM-Micro, EM410x/32
@@ -388,10 +390,10 @@ const protocol em410x_32 = {
     .get_data = (codec_get_data)em410x_get_data,
     .modulator = (modulator)em410x_modulator,
     .decoder =
-    {
-        .start = (decoder_start)em410x_decoder_start,
-        .feed = (decoder_feed)em410x_decoder_feed,
-    },
+        {
+            .start = (decoder_start)em410x_decoder_start,
+            .feed = (decoder_feed)em410x_decoder_feed,
+        },
 };
 
 // EM-Micro, EM410x/16
@@ -403,10 +405,10 @@ const protocol em410x_16 = {
     .get_data = (codec_get_data)em410x_get_data,
     .modulator = (modulator)em410x_modulator,
     .decoder =
-    {
-        .start = (decoder_start)em410x_decoder_start,
-        .feed = (decoder_feed)em410x_decoder_feed,
-    },
+        {
+            .start = (decoder_start)em410x_decoder_start,
+            .feed = (decoder_feed)em410x_decoder_feed,
+        },
 };
 
 // Encode EM410X card number to T55xx blocks.

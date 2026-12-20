@@ -15,13 +15,13 @@
 #include "nrf_log_default_backends.h"
 NRF_LOG_MODULE_REGISTER();
 
-#define PAC_DATA_SIZE       8   // 8-byte ASCII card ID
+#define PAC_DATA_SIZE       8 // 8-byte ASCII card ID
 
 // NRZ at RF/32: 32 carrier cycles per bit.
 // With SAADC sampling at 1 sample per carrier cycle, 32 samples = 1 bit.
 #define PAC_RF_PER_BIT      32
-#define PAC_HALF_BIT        16  // Half-bit for rounding interval → nbits
-#define PAC_MAX_BITS_RUN    20  // Max consecutive same-polarity bits we accept
+#define PAC_HALF_BIT        16 // Half-bit for rounding interval → nbits
+#define PAC_MAX_BITS_RUN    20 // Max consecutive same-polarity bits we accept
 
 // PAC frame is exactly 128 bits on T55xx (4 blocks × 32 bits):
 //   8-bit sync marker (0xFF) + 12 × 10-bit UART frames = 128 bits
@@ -30,10 +30,10 @@ NRF_LOG_MODULE_REGISTER();
 
 // Preamble: 1111111100100000010 (19 bits) = 0x7F902
 #define PAC_PREAMBLE        0x7F902UL
-#define PAC_PREAMBLE_INV    0x006FDUL  // Bitwise inverse masked to 19 bits
+#define PAC_PREAMBLE_INV    0x006FDUL // Bitwise inverse masked to 19 bits
 
 #define PAC_UART_FRAME_BITS 10
-#define PAC_PAYLOAD_BYTES   12  // STX + '2' + '0' + 8 card ID + XOR checksum
+#define PAC_PAYLOAD_BYTES   12 // STX + '2' + '0' + 8 card ID + XOR checksum
 #define PAC_STX             0x02
 
 // ADC demodulation: spike-clipping + threshold with dead zone.
@@ -59,23 +59,23 @@ NRF_LOG_MODULE_REGISTER();
 
 typedef struct {
     // NRZ shift register (128 bits)
-    uint64_t raw_hi;        // upper 64 bits
-    uint64_t raw_lo;        // lower 64 bits
-    bool polarity;          // current NRZ level (toggled on each edge)
-    uint16_t bit_count;     // total bits shifted in (capped at PAC_FRAME_BITS)
+    uint64_t raw_hi;    // upper 64 bits
+    uint64_t raw_lo;    // lower 64 bits
+    bool polarity;      // current NRZ level (toggled on each edge)
+    uint16_t bit_count; // total bits shifted in (capped at PAC_FRAME_BITS)
     uint8_t card_id[PAC_DATA_SIZE];
 
     // ADC → NRZ demodulation state (spike-clip + threshold with dead zone)
-    uint32_t total_samples; // total samples processed
-    int16_t raw_min;        // minimum raw sample seen (for spike cap)
-    int32_t spike_cap;      // clip level
-    int16_t clip_max;       // max of clipped samples during warmup
-    int16_t clip_min;       // min of clipped samples during warmup
-    int16_t thresh_high;    // above this → bit=1
-    int16_t thresh_low;     // below this → bit=0, between → keep previous
-    bool adc_state;         // current demodulated binary level
-    bool has_signal;        // true after first threshold crossing
-    uint32_t sample_count;  // samples since last transition
+    uint32_t total_samples;  // total samples processed
+    int16_t raw_min;         // minimum raw sample seen (for spike cap)
+    int32_t spike_cap;       // clip level
+    int16_t clip_max;        // max of clipped samples during warmup
+    int16_t clip_min;        // min of clipped samples during warmup
+    int16_t thresh_high;     // above this → bit=1
+    int16_t thresh_low;      // below this → bit=0, between → keep previous
+    bool adc_state;          // current demodulated binary level
+    bool has_signal;         // true after first threshold crossing
+    uint32_t sample_count;   // samples since last transition
     uint32_t decode_samples; // Phase 3 samples since last calibration
 } pac_codec;
 
@@ -243,8 +243,10 @@ static bool pac_decoder_feed(pac_codec *d, uint16_t raw_sample) {
 
     // Phase 2: Warmup — track min/max of clipped samples to find NRZ levels.
     if (warmup_samples <= PAC_WARMUP_SAMPLES) {
-        if (sample > d->clip_max) d->clip_max = sample;
-        if (sample < d->clip_min) d->clip_min = sample;
+        if (sample > d->clip_max)
+            d->clip_max = sample;
+        if (sample < d->clip_min)
+            d->clip_min = sample;
         if (warmup_samples == PAC_WARMUP_SAMPLES) {
             int16_t range = d->clip_max - d->clip_min;
             d->thresh_high = d->clip_min + (range * PAC_THRESH_FUZZ) / 100;
@@ -368,7 +370,7 @@ static const nrf_pwm_sequence_t *pac_modulator(pac_codec *d, uint8_t *buf) {
     return &m_pac_pwm_seq;
 }
 
-#define PAC_T55XX_BLOCK_COUNT 5  // 1 config + 4 data blocks
+#define PAC_T55XX_BLOCK_COUNT 5 // 1 config + 4 data blocks
 
 uint8_t pac_t55xx_writer(uint8_t *data, uint32_t *blks) {
     uint8_t bits[PAC_FRAME_BITS];
@@ -393,8 +395,8 @@ const protocol pac = {
     .get_data = (codec_get_data)pac_get_data,
     .modulator = (modulator)pac_modulator,
     .decoder =
-    {
-        .start = (decoder_start)pac_decoder_start,
-        .feed = (decoder_feed)pac_decoder_feed,
-    },
+        {
+            .start = (decoder_start)pac_decoder_start,
+            .feed = (decoder_feed)pac_decoder_feed,
+        },
 };

@@ -18,20 +18,15 @@ NRF_LOG_MODULE_REGISTER();
 static void cdc_acm_user_ev_handler(app_usbd_class_inst_t const *p_inst, app_usbd_cdc_acm_user_event_t event);
 
 #define CDC_ACM_COMM_INTERFACE 0
-#define CDC_ACM_COMM_EPIN NRF_DRV_USBD_EPIN2
+#define CDC_ACM_COMM_EPIN      NRF_DRV_USBD_EPIN2
 
 #define CDC_ACM_DATA_INTERFACE 1
-#define CDC_ACM_DATA_EPIN NRF_DRV_USBD_EPIN1
-#define CDC_ACM_DATA_EPOUT NRF_DRV_USBD_EPOUT1
+#define CDC_ACM_DATA_EPIN      NRF_DRV_USBD_EPIN1
+#define CDC_ACM_DATA_EPOUT     NRF_DRV_USBD_EPOUT1
 
 /** @brief CDC_ACM class instance */
-APP_USBD_CDC_ACM_GLOBAL_DEF(m_app_cdc_acm,
-                            cdc_acm_user_ev_handler,
-                            CDC_ACM_COMM_INTERFACE,
-                            CDC_ACM_DATA_INTERFACE,
-                            CDC_ACM_COMM_EPIN,
-                            CDC_ACM_DATA_EPIN,
-                            CDC_ACM_DATA_EPOUT,
+APP_USBD_CDC_ACM_GLOBAL_DEF(m_app_cdc_acm, cdc_acm_user_ev_handler, CDC_ACM_COMM_INTERFACE, CDC_ACM_DATA_INTERFACE,
+                            CDC_ACM_COMM_EPIN, CDC_ACM_DATA_EPIN, CDC_ACM_DATA_EPOUT,
                             APP_USBD_CDC_COMM_PROTOCOL_AT_V250);
 
 // USB DEFINES END
@@ -134,9 +129,7 @@ static void usbd_user_ev_handler(app_usbd_event_type_t event) {
 
 void usb_cdc_init(void) {
     ret_code_t ret;
-    static const app_usbd_config_t usbd_config = {
-        .ev_state_proc = usbd_user_ev_handler
-    };
+    static const app_usbd_config_t usbd_config = {.ev_state_proc = usbd_user_ev_handler};
 
     app_usbd_serial_num_generate();
 

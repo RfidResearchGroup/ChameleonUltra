@@ -22,8 +22,8 @@
  * Reference: Proxmark3 cmdlfjablotron.c
  */
 
-#define JABLOTRON_RAW_SIZE (64)
-#define JABLOTRON_DATA_SIZE (5)
+#define JABLOTRON_RAW_SIZE              (64)
+#define JABLOTRON_DATA_SIZE             (5)
 // 2 half-bit entries per bit * 2 passes (double-frame) = 256 entries.
 // The frame is encoded twice so the PWM buffer loops cleanly: a single
 // 64-bit diphase frame with an odd number of zero bits ends at a level
@@ -31,16 +31,16 @@
 // where the reader expects one.  Encoding the frame twice with level
 // persisting between passes guarantees a continuous diphase stream
 // regardless of the data's zero-count parity.
-#define JABLOTRON_PWM_SIZE (JABLOTRON_RAW_SIZE * 2 * 2)
-#define JABLOTRON_T55XX_BLOCK_COUNT (3)
+#define JABLOTRON_PWM_SIZE              (JABLOTRON_RAW_SIZE * 2 * 2)
+#define JABLOTRON_T55XX_BLOCK_COUNT     (3)
 
 // Edge timing for RF/64, same thresholds as EM410x/64
-#define JABLOTRON_READ_TIME1_BASE (0x40)
-#define JABLOTRON_READ_TIME2_BASE (0x60)
-#define JABLOTRON_READ_TIME3_BASE (0x80)
+#define JABLOTRON_READ_TIME1_BASE       (0x40)
+#define JABLOTRON_READ_TIME2_BASE       (0x60)
+#define JABLOTRON_READ_TIME3_BASE       (0x80)
 #define JABLOTRON_READ_JITTER_TIME_BASE (0x10)
 
-#define NRF_LOG_MODULE_NAME jablotron_protocol
+#define NRF_LOG_MODULE_NAME             jablotron_protocol
 #include "nrf_log.h"
 #include "nrf_log_ctrl.h"
 #include "nrf_log_default_backends.h"
@@ -63,7 +63,7 @@ typedef struct {
 } jablotron_codec;
 
 static uint64_t jablotron_raw_data(uint8_t *uid) {
-    uint64_t raw = (uint64_t)0xFFFF << 48;  // preamble
+    uint64_t raw = (uint64_t)0xFFFF << 48; // preamble
 
     // 40-bit data (5 bytes) at bits 47-8
     uint8_t chksum = 0;
@@ -79,8 +79,7 @@ static uint64_t jablotron_raw_data(uint8_t *uid) {
 }
 
 static bool jablotron_get_time(uint8_t interval, uint8_t base) {
-    return interval >= (base - JABLOTRON_READ_JITTER_TIME_BASE) &&
-           interval <= (base + JABLOTRON_READ_JITTER_TIME_BASE);
+    return interval >= (base - JABLOTRON_READ_JITTER_TIME_BASE) && interval <= (base + JABLOTRON_READ_JITTER_TIME_BASE);
 }
 
 static uint8_t jablotron_period(uint8_t interval) {
@@ -201,7 +200,7 @@ static bool jablotron_decoder_feed(jablotron_codec *d, uint16_t interval) {
  */
 static const nrf_pwm_sequence_t *jablotron_modulator(jablotron_codec *d, uint8_t *buf) {
     uint64_t raw = jablotron_raw_data(buf);
-    bool level = false;  // carries across both passes
+    bool level = false; // carries across both passes
 
     int out = 0;
     for (int pass = 0; pass < 2; pass++) {

@@ -19,23 +19,22 @@
 #include "tag_emulation.h"
 
 /* Maximum APDU size (FSCI=8 → FSC=256, minus PCB+CRC = 253) */
-#define NFC_14A_4_MAX_APDU  260  /* max APDU in RAM; flash entries capped at 253 */
+#define NFC_14A_4_MAX_APDU             260 /* max APDU in RAM; flash entries capped at 253 */
 
 /* Static APDU response table — up to 12 pre-configured command/response pairs.
  * Loaded before field activation; firmware responds autonomously without USB. */
-#define NFC_14A_4_MAX_STATIC_RESPONSES  12
-#define NFC_14A_4_MAX_LARGE_RESPONSES   4    /* RAM-only, for resp > 253 bytes   */
-#define NFC_14A_4_MAX_LARGE_RESP_LEN    260  /* max large response size          */
-#define NFC_14A_4_MAX_STATIC_CMD_LEN    16
-#define NFC_14A_4_MAX_STATIC_RESP_LEN   253  /* max bytes in flash-backed slot    */
+#define NFC_14A_4_MAX_STATIC_RESPONSES 12
+#define NFC_14A_4_MAX_LARGE_RESPONSES  4   /* RAM-only, for resp > 253 bytes   */
+#define NFC_14A_4_MAX_LARGE_RESP_LEN   260 /* max large response size          */
+#define NFC_14A_4_MAX_STATIC_CMD_LEN   16
+#define NFC_14A_4_MAX_STATIC_RESP_LEN  253 /* max bytes in flash-backed slot    */
 
 typedef struct __attribute__((packed)) {
     uint8_t cmd_len;
     uint8_t cmd[NFC_14A_4_MAX_STATIC_CMD_LEN];
     uint8_t resp_len;
     uint8_t resp[NFC_14A_4_MAX_STATIC_RESP_LEN];
-}
-nfc_tag_14a_4_static_response_t;
+} nfc_tag_14a_4_static_response_t;
 
 /**
  * Per-slot persistent data layout stored in FDS flash.
@@ -43,24 +42,22 @@ nfc_tag_14a_4_static_response_t;
  */
 typedef struct __attribute__((packed)) {
     nfc_tag_14a_coll_res_entity_t res_coll;
-    uint8_t                       static_resp_count;
+    uint8_t static_resp_count;
     nfc_tag_14a_4_static_response_t static_resp[NFC_14A_4_MAX_STATIC_RESPONSES];
-}
-nfc_tag_14a_4_information_t;
+} nfc_tag_14a_4_information_t;
 
 /* T=CL session state */
 typedef struct __attribute__((packed)) {
-    uint8_t  m_block_num;
-    bool     m_cid_supported;
-    uint8_t  m_cid;
-    uint8_t  m_apdu_buf[NFC_14A_4_MAX_APDU];
+    uint8_t m_block_num;
+    bool m_cid_supported;
+    uint8_t m_cid;
+    uint8_t m_apdu_buf[NFC_14A_4_MAX_APDU];
     uint16_t m_apdu_len;
-    bool     m_apdu_pending;
-    uint8_t  m_resp_buf[NFC_14A_4_MAX_APDU];
+    bool m_apdu_pending;
+    uint8_t m_resp_buf[NFC_14A_4_MAX_APDU];
     uint16_t m_resp_len;
-    bool     m_response_ready;
-}
-nfc_tag_14a_4_tcl_state_t;
+    bool m_response_ready;
+} nfc_tag_14a_4_tcl_state_t;
 
 /* Anti-collision resource — used by get_coll_res_data in app_cmd.c */
 nfc_tag_14a_coll_res_reference_t *nfc_tag_14a_4_get_coll_res(void);
@@ -70,13 +67,12 @@ bool nfc_tag_14a_4_base_handler(nfc_tag_14a_4_tcl_state_t *m_tcl_session_state, 
 void nfc_tag_14a_4_base_respond(nfc_tag_14a_4_tcl_state_t *m_tcl_session_state);
 
 /* tag_base_map callbacks */
-int  nfc_tag_14a_4_data_loadcb(tag_specific_type_t type, tag_data_buffer_t *buffer);
-int  nfc_tag_14a_4_data_savecb(tag_specific_type_t type, tag_data_buffer_t *buffer);
+int nfc_tag_14a_4_data_loadcb(tag_specific_type_t type, tag_data_buffer_t *buffer);
+int nfc_tag_14a_4_data_savecb(tag_specific_type_t type, tag_data_buffer_t *buffer);
 bool nfc_tag_14a_4_data_factory(uint8_t slot, tag_specific_type_t tag_type);
 
 /* Static response table management (called before hw mode -e) */
-void nfc_tag_14a_4_add_static_response(const uint8_t *cmd,  uint8_t cmd_len,
-                                       const uint8_t *resp, uint16_t resp_len);
+void nfc_tag_14a_4_add_static_response(const uint8_t *cmd, uint8_t cmd_len, const uint8_t *resp, uint16_t resp_len);
 void nfc_tag_14a_4_clear_static_responses(void);
 
 /* APDU relay — host-driven responses */

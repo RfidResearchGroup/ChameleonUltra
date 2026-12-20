@@ -3,7 +3,7 @@
 #include "nfc_mf1.h"
 #include "nfc_14a.h"
 #include "hex_utils.h"
-#include "mf1_crapto1.h"  // for prng_successor — real MFC LFSR PRNG
+#include "mf1_crapto1.h" // for prng_successor — real MFC LFSR PRNG
 #include "fds_util.h"
 #include "tag_persistence.h"
 
@@ -19,48 +19,46 @@
 #include "nrf_log_default_backends.h"
 NRF_LOG_MODULE_REGISTER();
 
-
-#define MEM_KEY_A_OFFSET            48        /* Bytes */
-#define MEM_KEY_B_OFFSET            58        /* Bytes */
-#define MEM_KEY_BIGSECTOR_OFFSET    192
-#define MEM_KEY_SIZE                6        /* Bytes */
-#define MEM_ACC_GPB_SIZE            4        /* Bytes */
-#define MEM_SECTOR_ADDR_MASK        0xFC
-#define MEM_BIGSECTOR_ADDR_MASK     0xF0
-#define MEM_BYTES_PER_BLOCK         16        /* Bytes */
-#define MEM_VALUE_SIZE              4       /* Bytes */
+#define MEM_KEY_A_OFFSET             48 /* Bytes */
+#define MEM_KEY_B_OFFSET             58 /* Bytes */
+#define MEM_KEY_BIGSECTOR_OFFSET     192
+#define MEM_KEY_SIZE                 6 /* Bytes */
+#define MEM_ACC_GPB_SIZE             4 /* Bytes */
+#define MEM_SECTOR_ADDR_MASK         0xFC
+#define MEM_BIGSECTOR_ADDR_MASK      0xF0
+#define MEM_BYTES_PER_BLOCK          16 /* Bytes */
+#define MEM_VALUE_SIZE               4  /* Bytes */
 
 /* NXP Originality check */
 /* Sector 18/Block 68..71 is used to store signature data for NXP originality check */
-#define MEM_EV1_SIGNATURE_BLOCK     68
-#define MEM_EV1_SIGNATURE_TRAILER   ((MEM_EV1_SIGNATURE_BLOCK + 3 ) * MEM_BYTES_PER_BLOCK)
+#define MEM_EV1_SIGNATURE_BLOCK      68
+#define MEM_EV1_SIGNATURE_TRAILER    ((MEM_EV1_SIGNATURE_BLOCK + 3) * MEM_BYTES_PER_BLOCK)
 
+#define CMD_AUTH_A                   0x60
+#define CMD_AUTH_B                   0x61
+#define CMD_AUTH_FRAME_SIZE          2 /* Bytes without CRCA */
+#define CMD_AUTH_RB_FRAME_SIZE       4 /* Bytes */
+#define CMD_AUTH_AB_FRAME_SIZE       8 /* Bytes */
+#define CMD_AUTH_BA_FRAME_SIZE       4 /* Bytes */
+#define CMD_HALT                     0x50
+#define CMD_HALT_FRAME_SIZE          2 /* Bytes without CRCA */
+#define CMD_READ                     0x30
+#define CMD_READ_FRAME_SIZE          2  /* Bytes without CRCA */
+#define CMD_READ_RESPONSE_FRAME_SIZE 16 /* Bytes without CRCA */
+#define CMD_WRITE                    0xA0
+#define CMD_WRITE_FRAME_SIZE         2 /* Bytes without CRCA */
+#define CMD_DECREMENT                0xC0
+#define CMD_DECREMENT_FRAME_SIZE     2 /* Bytes without CRCA */
+#define CMD_INCREMENT                0xC1
+#define CMD_INCREMENT_FRAME_SIZE     2 /* Bytes without CRCA */
+#define CMD_RESTORE                  0xC2
+#define CMD_RESTORE_FRAME_SIZE       2 /* Bytes without CRCA */
+#define CMD_TRANSFER                 0xB0
+#define CMD_TRANSFER_FRAME_SIZE      2 /* Bytes without CRCA */
 
-#define CMD_AUTH_A                  0x60
-#define CMD_AUTH_B                  0x61
-#define CMD_AUTH_FRAME_SIZE         2         /* Bytes without CRCA */
-#define CMD_AUTH_RB_FRAME_SIZE      4         /* Bytes */
-#define CMD_AUTH_AB_FRAME_SIZE      8         /* Bytes */
-#define CMD_AUTH_BA_FRAME_SIZE      4         /* Bytes */
-#define CMD_HALT                    0x50
-#define CMD_HALT_FRAME_SIZE         2         /* Bytes without CRCA */
-#define CMD_READ                    0x30
-#define CMD_READ_FRAME_SIZE         2         /* Bytes without CRCA */
-#define CMD_READ_RESPONSE_FRAME_SIZE 16       /* Bytes without CRCA */
-#define CMD_WRITE                   0xA0
-#define CMD_WRITE_FRAME_SIZE        2         /* Bytes without CRCA */
-#define CMD_DECREMENT               0xC0
-#define CMD_DECREMENT_FRAME_SIZE    2         /* Bytes without CRCA */
-#define CMD_INCREMENT               0xC1
-#define CMD_INCREMENT_FRAME_SIZE    2         /* Bytes without CRCA */
-#define CMD_RESTORE                 0xC2
-#define CMD_RESTORE_FRAME_SIZE      2         /* Bytes without CRCA */
-#define CMD_TRANSFER                0xB0
-#define CMD_TRANSFER_FRAME_SIZE     2         /* Bytes without CRCA */
-
-#define CMD_CHINESE_UNLOCK          0x40
-#define CMD_CHINESE_WIPE            0x41
-#define CMD_CHINESE_UNLOCK_RW       0x43
+#define CMD_CHINESE_UNLOCK           0x40
+#define CMD_CHINESE_WIPE             0x41
+#define CMD_CHINESE_UNLOCK_RW        0x43
 
 /*
 Source: NXP: MF1S50YYX Product data sheet
@@ -81,14 +79,12 @@ C1 C2 C3        read  write  read   write  read  write
 
 [1] For this access condition key B is readable and may be used for data
 */
-#define ACC_TRAILER_READ_KEYA   0x01
-#define ACC_TRAILER_WRITE_KEYA  0x02
-#define ACC_TRAILER_READ_ACC    0x04
-#define ACC_TRAILER_WRITE_ACC   0x08
-#define ACC_TRAILER_READ_KEYB   0x10
-#define ACC_TRAILER_WRITE_KEYB  0x20
-
-
+#define ACC_TRAILER_READ_KEYA        0x01
+#define ACC_TRAILER_WRITE_KEYA       0x02
+#define ACC_TRAILER_READ_ACC         0x04
+#define ACC_TRAILER_WRITE_ACC        0x08
+#define ACC_TRAILER_READ_KEYB        0x10
+#define ACC_TRAILER_WRITE_KEYB       0x20
 
 /*
 Access conditions for data blocks
@@ -106,124 +102,102 @@ C1 C2 C3      read      write     increment     decrement,
 1  1  1       never     never     never         never       read/write block
 
 */
-#define ACC_BLOCK_READ      0x01
-#define ACC_BLOCK_WRITE     0x02
-#define ACC_BLOCK_INCREMENT 0x04
-#define ACC_BLOCK_DECREMENT 0x08
+#define ACC_BLOCK_READ               0x01
+#define ACC_BLOCK_WRITE              0x02
+#define ACC_BLOCK_INCREMENT          0x04
+#define ACC_BLOCK_DECREMENT          0x08
 
-#define KEY_A 0
-#define KEY_B 1
-
+#define KEY_A                        0
+#define KEY_B                        1
 
 /* Decoding table for Access conditions of the sector trailer */
 static const uint8_t abTrailerAccessConditions[8][2] = {
     /* 0  0  0 RdKA:never WrKA:key A  RdAcc:key A WrAcc:never  RdKB:key A WrKB:key A      Key B may be read[1] */
-    {
-        /* Access with Key A */
-        ACC_TRAILER_WRITE_KEYA | ACC_TRAILER_READ_ACC | ACC_TRAILER_READ_KEYB | ACC_TRAILER_WRITE_KEYB,
-        /* Access with Key B */
-        0
-    },
+    {/* Access with Key A */
+     ACC_TRAILER_WRITE_KEYA | ACC_TRAILER_READ_ACC | ACC_TRAILER_READ_KEYB | ACC_TRAILER_WRITE_KEYB,
+     /* Access with Key B */
+     0},
     /* 1  0  0 RdKA:never WrKA:key B  RdAcc:keyA|B WrAcc:never RdKB:never WrKB:key B */
-    {
-        /* Access with Key A */
-        ACC_TRAILER_READ_ACC,
-        /* Access with Key B */
-        ACC_TRAILER_WRITE_KEYA | ACC_TRAILER_READ_ACC |  ACC_TRAILER_WRITE_KEYB
-    },
+    {/* Access with Key A */
+     ACC_TRAILER_READ_ACC,
+     /* Access with Key B */
+     ACC_TRAILER_WRITE_KEYA | ACC_TRAILER_READ_ACC | ACC_TRAILER_WRITE_KEYB},
     /* 0  1  0 RdKA:never WrKA:never  RdAcc:key A WrAcc:never  RdKB:key A WrKB:never  Key B may be read[1] */
-    {
-        /* Access with Key A */
-        ACC_TRAILER_READ_ACC | ACC_TRAILER_READ_KEYB,
-        /* Access with Key B */
-        0
-    },
+    {/* Access with Key A */
+     ACC_TRAILER_READ_ACC | ACC_TRAILER_READ_KEYB,
+     /* Access with Key B */
+     0},
     /* 1  1  0         never never  keyA|B never never never */
-    {
-        /* Access with Key A */
-        ACC_TRAILER_READ_ACC,
-        /* Access with Key B */
-        ACC_TRAILER_READ_ACC
-    },
+    {/* Access with Key A */
+     ACC_TRAILER_READ_ACC,
+     /* Access with Key B */
+     ACC_TRAILER_READ_ACC},
     /* 0  0  1         never key A  key A  key A key A key A  Key B may be read,transport configuration[1] */
-    {
-        /* Access with Key A */
-        ACC_TRAILER_WRITE_KEYA | ACC_TRAILER_READ_ACC | ACC_TRAILER_WRITE_ACC | ACC_TRAILER_READ_KEYB | ACC_TRAILER_WRITE_KEYB,
-        /* Access with Key B */
-        0
-    },
+    {/* Access with Key A */
+     ACC_TRAILER_WRITE_KEYA | ACC_TRAILER_READ_ACC | ACC_TRAILER_WRITE_ACC | ACC_TRAILER_READ_KEYB |
+         ACC_TRAILER_WRITE_KEYB,
+     /* Access with Key B */
+     0},
     /* 1  0  1         never never  keyA|B key B never never */
-    {
-        /* Access with Key A */
-        ACC_TRAILER_READ_ACC,
-        /* Access with Key B */
-        ACC_TRAILER_READ_ACC | ACC_TRAILER_WRITE_ACC
-    },
+    {/* Access with Key A */
+     ACC_TRAILER_READ_ACC,
+     /* Access with Key B */
+     ACC_TRAILER_READ_ACC | ACC_TRAILER_WRITE_ACC},
     /* 0  1  1         never key B  keyA|B key B never key B */
-    {
-        /* Access with Key A */
-        ACC_TRAILER_READ_ACC,
-        /* Access with Key B */
-        ACC_TRAILER_WRITE_KEYA | ACC_TRAILER_READ_ACC | ACC_TRAILER_WRITE_ACC | ACC_TRAILER_WRITE_KEYB
-    },
+    {/* Access with Key A */
+     ACC_TRAILER_READ_ACC,
+     /* Access with Key B */
+     ACC_TRAILER_WRITE_KEYA | ACC_TRAILER_READ_ACC | ACC_TRAILER_WRITE_ACC | ACC_TRAILER_WRITE_KEYB},
     /* 1  1  1         never never  keyA|B never never never */
-    {
-        /* Access with Key A */
-        ACC_TRAILER_READ_ACC,
-        /* Access with Key B */
-        ACC_TRAILER_READ_ACC
-    },
+    {/* Access with Key A */
+     ACC_TRAILER_READ_ACC,
+     /* Access with Key B */
+     ACC_TRAILER_READ_ACC},
 };
 
 static const uint8_t abDataAccessConditions[8][2] = {
-    { // 0 0 0    key A|B key A|B key A|B key A|B 
-        /* Access with Key A */
-        ACC_BLOCK_READ | ACC_BLOCK_WRITE | ACC_BLOCK_INCREMENT | ACC_BLOCK_DECREMENT,
-        /* Access with Key B */
-        ACC_BLOCK_READ | ACC_BLOCK_WRITE | ACC_BLOCK_INCREMENT | ACC_BLOCK_DECREMENT
-    },
-    { // 1 0 0    key A|B key B never never
+    {// 0 0 0    key A|B key A|B key A|B key A|B
+     /* Access with Key A */
+     ACC_BLOCK_READ | ACC_BLOCK_WRITE | ACC_BLOCK_INCREMENT | ACC_BLOCK_DECREMENT,
+     /* Access with Key B */
+     ACC_BLOCK_READ | ACC_BLOCK_WRITE | ACC_BLOCK_INCREMENT | ACC_BLOCK_DECREMENT},
+    {
+        // 1 0 0    key A|B key B never never
         /* Access with Key A */
         ACC_BLOCK_READ,
         /* Access with Key B */
         ACC_BLOCK_READ | ACC_BLOCK_WRITE,
     },
-    { // 0 1 0    key A|B never never never
-        /* Access with Key A */
-        ACC_BLOCK_READ,
-        /* Access with Key B */
-        ACC_BLOCK_READ
-    },
-    { // 1 1 0    key A|B key B key B key A|B
-        /* Access with Key A */
-        ACC_BLOCK_READ | ACC_BLOCK_DECREMENT,
-        /* Access with Key B */
-        ACC_BLOCK_READ | ACC_BLOCK_WRITE | ACC_BLOCK_INCREMENT | ACC_BLOCK_DECREMENT
-    },
-    { // 0 0 1    key A|B never never key A|B
-        /* Access with Key A */
-        ACC_BLOCK_READ | ACC_BLOCK_DECREMENT,
-        /* Access with Key B */
-        ACC_BLOCK_READ | ACC_BLOCK_DECREMENT
-    },
-    { // 1 0 1    key B never never never
-        /* Access with Key A */
-        0,
-        /* Access with Key B */
-        ACC_BLOCK_READ
-    },
-    { // 0 1 1    key B key B never never
-        /* Access with Key A */
-        0,
-        /* Access with Key B */
-        ACC_BLOCK_READ | ACC_BLOCK_WRITE
-    },
-    { // 1 1 1    never never never never
-        /* Access with Key A */
-        0,
-        /* Access with Key B */
-        0
-    },
+    {// 0 1 0    key A|B never never never
+     /* Access with Key A */
+     ACC_BLOCK_READ,
+     /* Access with Key B */
+     ACC_BLOCK_READ},
+    {// 1 1 0    key A|B key B key B key A|B
+     /* Access with Key A */
+     ACC_BLOCK_READ | ACC_BLOCK_DECREMENT,
+     /* Access with Key B */
+     ACC_BLOCK_READ | ACC_BLOCK_WRITE | ACC_BLOCK_INCREMENT | ACC_BLOCK_DECREMENT},
+    {// 0 0 1    key A|B never never key A|B
+     /* Access with Key A */
+     ACC_BLOCK_READ | ACC_BLOCK_DECREMENT,
+     /* Access with Key B */
+     ACC_BLOCK_READ | ACC_BLOCK_DECREMENT},
+    {// 1 0 1    key B never never never
+     /* Access with Key A */
+     0,
+     /* Access with Key B */
+     ACC_BLOCK_READ},
+    {// 0 1 1    key B key B never never
+     /* Access with Key A */
+     0,
+     /* Access with Key B */
+     ACC_BLOCK_READ | ACC_BLOCK_WRITE},
+    {// 1 1 1    never never never never
+     /* Access with Key A */
+     0,
+     /* Access with Key B */
+     0},
 };
 
 // Save the current MF1 standard status
@@ -250,7 +224,7 @@ static struct Crypto1State *pcs = &mpcs;
 
 // Define the buffer of the data that stored the detected data
 // Place this data in a dormant RAM to save time and space to write into Flash
-#define MF1_AUTH_LOG_MAX_SIZE   1000
+#define MF1_AUTH_LOG_MAX_SIZE 1000
 static __attribute__((section(".noinit_mf1"))) struct nfc_tag_mf1_auth_log_buffer {
     uint32_t count;
     nfc_tag_mf1_auth_log_t logs[MF1_AUTH_LOG_MAX_SIZE];
@@ -266,26 +240,25 @@ static uint8_t m_data_block_buffer[MEM_BYTES_PER_BLOCK];
 // MifareClassic crypto1 setup use fixed uid by cascade level
 #define UID_BY_CASCADE_LEVEL (m_shadow_coll_res.uid + (*m_shadow_coll_res.size - NFC_TAG_14A_UID_SINGLE_SIZE))
 
-#define BYTE_SWAP(x) (((uint8_t)(x)>>4)|((uint8_t)(x)<<4))
-#define NO_ACCESS 0x07
-
+#define BYTE_SWAP(x)         (((uint8_t)(x) >> 4) | ((uint8_t)(x) << 4))
+#define NO_ACCESS            0x07
 
 /* decode Access conditions for a block */
 uint8_t GetAccessCondition(uint8_t Block) {
-    uint8_t  InvSAcc0;
-    uint8_t  InvSAcc1;
-    uint8_t  Acc0 = m_tag_trailer_info->acs[0];
-    uint8_t  Acc1 = m_tag_trailer_info->acs[1];
-    uint8_t  Acc2 = m_tag_trailer_info->acs[2];
-    uint8_t  ResultForBlock = 0;
+    uint8_t InvSAcc0;
+    uint8_t InvSAcc1;
+    uint8_t Acc0 = m_tag_trailer_info->acs[0];
+    uint8_t Acc1 = m_tag_trailer_info->acs[1];
+    uint8_t Acc2 = m_tag_trailer_info->acs[2];
+    uint8_t ResultForBlock = 0;
 
     InvSAcc0 = ~BYTE_SWAP(Acc0);
     InvSAcc1 = ~BYTE_SWAP(Acc1);
 
     /* Check */
-    if (((InvSAcc0 ^ Acc1) & 0xf0) ||    /* C1x */
-            ((InvSAcc0 ^ Acc2) & 0x0f) ||   /* C2x */
-            ((InvSAcc1 ^ Acc2) & 0xf0)) {   /* C3x */
+    if (((InvSAcc0 ^ Acc1) & 0xf0) || /* C1x */
+        ((InvSAcc0 ^ Acc2) & 0x0f) || /* C2x */
+        ((InvSAcc1 ^ Acc2) & 0xf0)) { /* C3x */
         return (NO_ACCESS);
     }
     /* Fix for MFClassic 4K cards */
@@ -303,9 +276,9 @@ uint8_t GetAccessCondition(uint8_t Block) {
             Block = 2;
     }
 
-    Acc0 = ~Acc0;       /* C1x Bits to bit 0..3 */
-    Acc1 =  Acc2;       /* C2x Bits to bit 0..3 */
-    Acc2 =  Acc2 >> 4;  /* C3x Bits to bit 0..3 */
+    Acc0 = ~Acc0;     /* C1x Bits to bit 0..3 */
+    Acc1 = Acc2;      /* C2x Bits to bit 0..3 */
+    Acc2 = Acc2 >> 4; /* C3x Bits to bit 0..3 */
 
     if (Block) {
         Acc0 >>= Block;
@@ -313,21 +286,16 @@ uint8_t GetAccessCondition(uint8_t Block) {
         Acc2 >>= Block;
     }
     /* combine the bits */
-    ResultForBlock = ((Acc2 & 1) << 2) |
-                     ((Acc1 & 1) << 1) |
-                     (Acc0 & 1);
+    ResultForBlock = ((Acc2 & 1) << 2) | ((Acc1 & 1) << 1) | (Acc0 & 1);
     return (ResultForBlock);
 }
 
 bool CheckValueIntegrity(uint8_t *Block) {
     // Value Blocks contain a value stored three times, with the middle portion inverted.
-    if ((Block[0] == (uint8_t) ~Block[4]) && (Block[0] == Block[8])
-            && (Block[1] == (uint8_t) ~Block[5]) && (Block[1] == Block[9])
-            && (Block[2] == (uint8_t) ~Block[6]) && (Block[2] == Block[10])
-            && (Block[3] == (uint8_t) ~Block[7]) && (Block[3] == Block[11])
-            && (Block[12] == (uint8_t) ~Block[13])
-            && (Block[12] == Block[14])
-            && (Block[14] == (uint8_t) ~Block[15])) {
+    if ((Block[0] == (uint8_t)~Block[4]) && (Block[0] == Block[8]) && (Block[1] == (uint8_t)~Block[5]) &&
+        (Block[1] == Block[9]) && (Block[2] == (uint8_t)~Block[6]) && (Block[2] == Block[10]) &&
+        (Block[3] == (uint8_t)~Block[7]) && (Block[3] == Block[11]) && (Block[12] == (uint8_t)~Block[13]) &&
+        (Block[12] == Block[14]) && (Block[14] == (uint8_t)~Block[15])) {
         return true;
     } else {
         return false;
@@ -336,10 +304,10 @@ bool CheckValueIntegrity(uint8_t *Block) {
 
 void ValueFromBlock(uint32_t *Value, uint8_t *Block) {
     *Value = 0;
-    *Value |= ((uint32_t) Block[0] << 0);
-    *Value |= ((uint32_t) Block[1] << 8);
-    *Value |= ((uint32_t) Block[2] << 16);
-    *Value |= ((uint32_t) Block[3] << 24);
+    *Value |= ((uint32_t)Block[0] << 0);
+    *Value |= ((uint32_t)Block[1] << 8);
+    *Value |= ((uint32_t)Block[2] << 16);
+    *Value |= ((uint32_t)Block[3] << 24);
 }
 
 void ValueToBlock(uint8_t *Block, uint32_t Value) {
@@ -463,7 +431,7 @@ void append_mf1_auth_log_step1(bool isKeyB, bool isNested, uint8_t block, uint8_
         m_auth_log.logs[m_auth_log.count].block = block;
         m_auth_log.logs[m_auth_log.count].is_nested = isNested;
         memcpy(m_auth_log.logs[m_auth_log.count].uid, UID_BY_CASCADE_LEVEL, 4);
-//        m_auth_log.logs[m_auth_log.count].nt = U32HTONL(*(uint32_t *)nonce);
+        //        m_auth_log.logs[m_auth_log.count].nt = U32HTONL(*(uint32_t *)nonce);
         memcpy(m_auth_log.logs[m_auth_log.count].nt, nonce, 4);
     }
 }
@@ -479,8 +447,8 @@ void append_mf1_auth_log_step2(uint8_t *nr, uint8_t *ar) {
     }
     if (m_tag_information->config.detection_enable) {
         // Cache encryption information
-//        m_auth_log.logs[m_auth_log.count].nr = U32HTONL(*(uint32_t *)nr);
-//        m_auth_log.logs[m_auth_log.count].ar = U32HTONL(*(uint32_t *)ar);
+        //        m_auth_log.logs[m_auth_log.count].nr = U32HTONL(*(uint32_t *)nr);
+        //        m_auth_log.logs[m_auth_log.count].ar = U32HTONL(*(uint32_t *)ar);
         memcpy(m_auth_log.logs[m_auth_log.count].nr, nr, 4);
         memcpy(m_auth_log.logs[m_auth_log.count].ar, ar, 4);
     }
@@ -573,15 +541,17 @@ void nfc_tag_mf1_state_handler(uint8_t *p_data, uint16_t szDataBits) {
                 // The second back door card verification
                 if (m_gen1a_state == GEN1A_STATE_UNLOCKING) {
                     // NRF_LOG_INFO("MIFARE_MAGICWUPC2 received.\n");
-                    nfc_tag_14a_set_state(NFC_TAG_STATE_14A_ACTIVE);    //Update the status machine of the external 14A
-                    m_gen1a_state = GEN1A_STATE_UNLOCKED_RW_WAIT;       // Update the Gen1A status machine
-                    m_mf1_state = MF1_STATE_UNAUTHENTICATED;                     // Update MF1 status machine
-                    nfc_tag_14a_tx_nbit(ACK_VALUE, 4);     //Reply to the card reader Gen1a label unlock the back door success
+                    nfc_tag_14a_set_state(NFC_TAG_STATE_14A_ACTIVE); //Update the status machine of the external 14A
+                    m_gen1a_state = GEN1A_STATE_UNLOCKED_RW_WAIT;    // Update the Gen1A status machine
+                    m_mf1_state = MF1_STATE_UNAUTHENTICATED;         // Update MF1 status machine
+                    nfc_tag_14a_tx_nbit(ACK_VALUE,
+                                        4); //Reply to the card reader Gen1a label unlock the back door success
 #ifndef NFC_MF1_FAST_SIM
-                    crypto1_deinit(pcs);                                // Reset crypto1 handler
+                    crypto1_deinit(pcs); // Reset crypto1 handler
 #endif
                 } else {
-                    m_gen1a_state = GEN1A_STATE_DISABLE;                // If you find that you have not taken the first step, directly reset the Gen1a status machine
+                    m_gen1a_state =
+                        GEN1A_STATE_DISABLE; // If you find that you have not taken the first step, directly reset the Gen1a status machine
                 }
             }
         }
@@ -592,8 +562,8 @@ void nfc_tag_mf1_state_handler(uint8_t *p_data, uint16_t szDataBits) {
 
     // Processing MiFare's status machine
     switch (m_mf1_state) {
-        case MF1_STATE_UNAUTHENTICATED: {    // Unparalleled state, communication is open
-            if (szDataBits == 32) {    // 32 -bit, may be instructions
+        case MF1_STATE_UNAUTHENTICATED: { // Unparalleled state, communication is open
+            if (szDataBits == 32) {       // 32 -bit, may be instructions
                 if (nfc_tag_14a_checks_crc(p_data, 4)) {
                     switch (p_data[0]) {
                         case CMD_AUTH_A:
@@ -658,16 +628,15 @@ void nfc_tag_mf1_state_handler(uint8_t *p_data, uint16_t szDataBits) {
                                 // Passing the current anti -collision UID
                                 UID_BY_CASCADE_LEVEL,
                                 // Passing into a clear random number, this random number will be used to decrypt subsequent communication
-                                CardNonce
-                            );
+                                CardNonce);
 #else
                             // Set the Crypto1 key flow and discard the previous encryption state
                             crypto1_deinit(pcs);
                             // Load key flow
-                            crypto1_init(pcs,
-                                         // Select A or B secrets based on the current instruction type
-                                         bytes_to_num(KeyInUse ? m_tag_trailer_info->key_b : m_tag_trailer_info->key_a, 6)
-                                        );
+                            crypto1_init(
+                                pcs,
+                                // Select A or B secrets based on the current instruction type
+                                bytes_to_num(KeyInUse ? m_tag_trailer_info->key_b : m_tag_trailer_info->key_a, 6));
                             // Set key flow
                             crypto1_word(pcs, bytes_to_num(UID_BY_CASCADE_LEVEL, 4) ^ bytes_to_num(CardNonce, 4), 0);
 #endif
@@ -679,7 +648,8 @@ void nfc_tag_mf1_state_handler(uint8_t *p_data, uint16_t szDataBits) {
                             // I received a block -related reading instruction without verification.
                             if (m_gen1a_state == GEN1A_STATE_UNLOCKED_RW_WAIT) {
                                 CurrentAddress = p_data[1];
-                                memcpy(m_tag_tx_buffer.tx_raw_buffer, m_tag_information->memory[CurrentAddress], NFC_TAG_MF1_DATA_SIZE);
+                                memcpy(m_tag_tx_buffer.tx_raw_buffer, m_tag_information->memory[CurrentAddress],
+                                       NFC_TAG_MF1_DATA_SIZE);
                                 nfc_tag_14a_tx_bytes(m_tag_tx_buffer.tx_raw_buffer, NFC_TAG_MF1_DATA_SIZE, true);
                             } else {
                                 nfc_tag_14a_tx_nbit(NAK_INVALID_OPERATION_TBIV, 4);
@@ -756,19 +726,17 @@ void nfc_tag_mf1_state_handler(uint8_t *p_data, uint16_t szDataBits) {
                 crypto1_word(pcs, nr, 1);
                 num_to_bytes(ar ^ crypto1_word(pcs, 0, 0), 4, &p_data[4]);
 #endif
-                uint8_t Acc = abTrailerAccessConditions[ GetAccessCondition(3) ][ KEY_A ];
+                uint8_t Acc = abTrailerAccessConditions[GetAccessCondition(3)][KEY_A];
                 // NXP MF1 spec: when the sector's access bits make Key B readable via Key A, Key B
                 // cannot be used for authentication. Many card clones rely on the permissive behaviour.
-                bool key_b_lockout = m_tag_information->config.mode_strict_key_b_auth
-                                     && KeyInUse == KEY_B
-                                     && (Acc & ACC_TRAILER_READ_KEYB) != 0;
+                bool key_b_lockout = m_tag_information->config.mode_strict_key_b_auth && KeyInUse == KEY_B &&
+                                     (Acc & ACC_TRAILER_READ_KEYB) != 0;
                 if (key_b_lockout) {
                     NRF_LOG_INFO("MF1 auth: rejecting Key B - readable via Key A (strict mode)");
                 }
                 // Was the random number of the return of the card reader was sent by us
-                if ((p_data[4] == ReaderResponse[0]) && (p_data[5] == ReaderResponse[1]) && (p_data[6] == ReaderResponse[2]) && (p_data[7] == ReaderResponse[3])
-                    && !key_b_lockout
-                ) {
+                if ((p_data[4] == ReaderResponse[0]) && (p_data[5] == ReaderResponse[1]) &&
+                    (p_data[6] == ReaderResponse[2]) && (p_data[7] == ReaderResponse[3]) && !key_b_lockout) {
                     // The reader has passed the authentication.The estimated calculation card response data and generating the puppet test position.
                     m_tag_tx_buffer.tx_raw_buffer[0] = CardResponse[0];
                     m_tag_tx_buffer.tx_raw_buffer[1] = CardResponse[1];
@@ -784,7 +752,9 @@ void nfc_tag_mf1_state_handler(uint8_t *p_data, uint16_t szDataBits) {
                     m_mf1_state = MF1_STATE_AUTHENTICATED;
                     nfc_tag_14a_set_state(NFC_TAG_STATE_14A_PROPRIETARY);
                     // Package, stitch the Qiqi school inspection, return
-                    m_tag_tx_buffer.tx_frame_bit_size = nfc_tag_14a_wrap_frame(m_tag_tx_buffer.tx_raw_buffer, 32, m_tag_tx_buffer.tx_bit_parity, m_tag_tx_buffer.tx_warp_frame);
+                    m_tag_tx_buffer.tx_frame_bit_size =
+                        nfc_tag_14a_wrap_frame(m_tag_tx_buffer.tx_raw_buffer, 32, m_tag_tx_buffer.tx_bit_parity,
+                                               m_tag_tx_buffer.tx_warp_frame);
                     nfc_tag_14a_tx_bits(m_tag_tx_buffer.tx_warp_frame, m_tag_tx_buffer.tx_frame_bit_size);
                 } else {
                     // Temporary only stored verification failed logs
@@ -826,11 +796,12 @@ void nfc_tag_mf1_state_handler(uint8_t *p_data, uint16_t szDataBits) {
                             uint8_t Acc = GetAccessCondition(CurrentAddress);
                             // Read the command.Read data from memory and add CRCA.Note: Reading operations are limited by the control bit, but at present we only restrict the reading of the control bit
                             if (isSectorTrailer(CurrentAddress)) {
-                                Acc = abTrailerAccessConditions[ Acc ][ KeyInUse ];
+                                Acc = abTrailerAccessConditions[Acc][KeyInUse];
                                 // Clear the buffer to avoid the cache data that affect the follow -up operation
                                 memset(m_tag_tx_buffer.tx_raw_buffer, 0x00, sizeof(m_tag_tx_buffer.tx_raw_buffer));
                                 // Make this data area into the type of tail blocks we need
-                                nfc_tag_mf1_trailer_info_t *respTrailerInfo = (nfc_tag_mf1_trailer_info_t *)m_tag_tx_buffer.tx_raw_buffer;
+                                nfc_tag_mf1_trailer_info_t *respTrailerInfo =
+                                    (nfc_tag_mf1_trailer_info_t *)m_tag_tx_buffer.tx_raw_buffer;
                                 // The reading of the tail block has the following conditions:
                                 // 1. Key A can never be read
                                 // 2. Always copy ACS bytes
@@ -840,10 +811,11 @@ void nfc_tag_mf1_state_handler(uint8_t *p_data, uint16_t szDataBits) {
                                     memcpy(respTrailerInfo->key_b, m_tag_trailer_info->key_b, 6);
                                 }
                             } else {
-                                Acc = abDataAccessConditions[ Acc ][ KeyInUse ];
+                                Acc = abDataAccessConditions[Acc][KeyInUse];
                                 if (Acc & ACC_BLOCK_READ) {
                                     // For data, just return to the corresponding location sector
-                                    memcpy(m_tag_tx_buffer.tx_raw_buffer, m_tag_information->memory[CurrentAddress], 16);
+                                    memcpy(m_tag_tx_buffer.tx_raw_buffer, m_tag_information->memory[CurrentAddress],
+                                           16);
                                 } else {
                                     mf1_response_4bit_auto_encrypt(NAK_INVALID_OPERATION_TBIV);
                                     nfc_tag_mf1_reset_handler();
@@ -855,12 +827,16 @@ void nfc_tag_mf1_state_handler(uint8_t *p_data, uint16_t szDataBits) {
                             nfc_tag_14a_append_crc(m_tag_tx_buffer.tx_raw_buffer, NFC_TAG_MF1_DATA_SIZE);
                             // Reply and calculate the coupling school inspection to reply to the card reader
 #ifdef NFC_MF1_FAST_SIM
-                            Crypto1ByteArrayWithParity(m_tag_tx_buffer.tx_raw_buffer, m_tag_tx_buffer.tx_bit_parity, NFC_TAG_MF1_FRAME_SIZE);
+                            Crypto1ByteArrayWithParity(m_tag_tx_buffer.tx_raw_buffer, m_tag_tx_buffer.tx_bit_parity,
+                                                       NFC_TAG_MF1_FRAME_SIZE);
 #else
-                            mf_crypto1_encrypt(pcs, m_tag_tx_buffer.tx_raw_buffer, NFC_TAG_MF1_FRAME_SIZE, m_tag_tx_buffer.tx_bit_parity);
+                            mf_crypto1_encrypt(pcs, m_tag_tx_buffer.tx_raw_buffer, NFC_TAG_MF1_FRAME_SIZE,
+                                               m_tag_tx_buffer.tx_bit_parity);
 #endif
                             // Combined Qiqi School Check Data Frame
-                            m_tag_tx_buffer.tx_frame_bit_size = nfc_tag_14a_wrap_frame(m_tag_tx_buffer.tx_raw_buffer, 144, m_tag_tx_buffer.tx_bit_parity, m_tag_tx_buffer.tx_warp_frame);
+                            m_tag_tx_buffer.tx_frame_bit_size =
+                                nfc_tag_14a_wrap_frame(m_tag_tx_buffer.tx_raw_buffer, 144,
+                                                       m_tag_tx_buffer.tx_bit_parity, m_tag_tx_buffer.tx_warp_frame);
                             // Start sending
                             nfc_tag_14a_tx_bits(m_tag_tx_buffer.tx_warp_frame, m_tag_tx_buffer.tx_frame_bit_size);
                             return;
@@ -879,11 +855,14 @@ void nfc_tag_mf1_state_handler(uint8_t *p_data, uint16_t szDataBits) {
                                 status = NAK_INVALID_OPERATION_TBIV;
                             } else if (isSectorTrailer(CurrentAddress)) {
                                 // Sector trailer write command.
-                                Acc = abTrailerAccessConditions[ Acc ][ KeyInUse ];
-                                status = (Acc & (ACC_TRAILER_WRITE_ACC | ACC_TRAILER_WRITE_KEYA | ACC_TRAILER_WRITE_KEYB)) ? ACK_VALUE : NAK_INVALID_OPERATION_TBIV;
+                                Acc = abTrailerAccessConditions[Acc][KeyInUse];
+                                status =
+                                    (Acc & (ACC_TRAILER_WRITE_ACC | ACC_TRAILER_WRITE_KEYA | ACC_TRAILER_WRITE_KEYB))
+                                        ? ACK_VALUE
+                                        : NAK_INVALID_OPERATION_TBIV;
                             } else {
                                 // Normally write command.
-                                Acc = abDataAccessConditions[ Acc ][ KeyInUse ];
+                                Acc = abDataAccessConditions[Acc][KeyInUse];
                                 status = (Acc & ACC_BLOCK_WRITE) ? ACK_VALUE : NAK_INVALID_OPERATION_TBIV;
                             }
 
@@ -899,8 +878,9 @@ void nfc_tag_mf1_state_handler(uint8_t *p_data, uint16_t szDataBits) {
                         case CMD_DECREMENT: {
                             uint8_t status = ACK_VALUE;
                             CurrentAddress = p_data[1];
-                            uint8_t Acc = abDataAccessConditions[ GetAccessCondition(CurrentAddress) ][ KeyInUse ];
-                            if (blockToSector(CurrentAddress) != AuthenticatedSector || isSectorTrailer(CurrentAddress) || (Acc & ACC_BLOCK_DECREMENT) == 0) {
+                            uint8_t Acc = abDataAccessConditions[GetAccessCondition(CurrentAddress)][KeyInUse];
+                            if (blockToSector(CurrentAddress) != AuthenticatedSector ||
+                                isSectorTrailer(CurrentAddress) || (Acc & ACC_BLOCK_DECREMENT) == 0) {
                                 status = NAK_INVALID_OPERATION_TBIV;
                             }
                             m_mf1_state = MF1_STATE_DECREMENT;
@@ -913,8 +893,9 @@ void nfc_tag_mf1_state_handler(uint8_t *p_data, uint16_t szDataBits) {
                         case CMD_INCREMENT: {
                             uint8_t status = ACK_VALUE;
                             CurrentAddress = p_data[1];
-                            uint8_t Acc = abDataAccessConditions[ GetAccessCondition(CurrentAddress) ][ KeyInUse ];
-                            if (blockToSector(CurrentAddress) != AuthenticatedSector || isSectorTrailer(CurrentAddress) || (Acc & ACC_BLOCK_INCREMENT) == 0) {
+                            uint8_t Acc = abDataAccessConditions[GetAccessCondition(CurrentAddress)][KeyInUse];
+                            if (blockToSector(CurrentAddress) != AuthenticatedSector ||
+                                isSectorTrailer(CurrentAddress) || (Acc & ACC_BLOCK_INCREMENT) == 0) {
                                 status = NAK_INVALID_OPERATION_TBIV;
                             }
                             m_mf1_state = MF1_STATE_INCREMENT;
@@ -927,8 +908,9 @@ void nfc_tag_mf1_state_handler(uint8_t *p_data, uint16_t szDataBits) {
                         case CMD_RESTORE: {
                             uint8_t status = ACK_VALUE;
                             CurrentAddress = p_data[1];
-                            uint8_t Acc = abDataAccessConditions[ GetAccessCondition(CurrentAddress) ][ KeyInUse ];
-                            if (blockToSector(CurrentAddress) != AuthenticatedSector || isSectorTrailer(CurrentAddress) || (Acc & ACC_BLOCK_DECREMENT) == 0) {
+                            uint8_t Acc = abDataAccessConditions[GetAccessCondition(CurrentAddress)][KeyInUse];
+                            if (blockToSector(CurrentAddress) != AuthenticatedSector ||
+                                isSectorTrailer(CurrentAddress) || (Acc & ACC_BLOCK_DECREMENT) == 0) {
                                 status = NAK_INVALID_OPERATION_TBIV;
                             }
                             m_mf1_state = MF1_STATE_RESTORE;
@@ -941,8 +923,9 @@ void nfc_tag_mf1_state_handler(uint8_t *p_data, uint16_t szDataBits) {
                         case CMD_TRANSFER: {
                             uint8_t status;
                             CurrentAddress = p_data[1];
-                            uint8_t Acc = abDataAccessConditions[ GetAccessCondition(CurrentAddress) ][ KeyInUse ];
-                            if (blockToSector(CurrentAddress) != AuthenticatedSector || isSectorTrailer(CurrentAddress) || (Acc & ACC_BLOCK_DECREMENT) == 0) {
+                            uint8_t Acc = abDataAccessConditions[GetAccessCondition(CurrentAddress)][KeyInUse];
+                            if (blockToSector(CurrentAddress) != AuthenticatedSector ||
+                                isSectorTrailer(CurrentAddress) || (Acc & ACC_BLOCK_DECREMENT) == 0) {
                                 status = NAK_INVALID_OPERATION_TBIV;
                             } else if (m_tag_information->config.mode_block_write == NFC_TAG_MF1_WRITE_DENIED) {
                                 // Do not judge the current writing mode here to control the writing mode
@@ -953,7 +936,8 @@ void nfc_tag_mf1_state_handler(uint8_t *p_data, uint16_t szDataBits) {
                                 status = ACK_VALUE;
                             } else {
                                 // Write the block address specified by the global buffer back in the instruction parameter
-                                memcpy(m_tag_information->memory[CurrentAddress], m_data_block_buffer, MEM_BYTES_PER_BLOCK);
+                                memcpy(m_tag_information->memory[CurrentAddress], m_data_block_buffer,
+                                       MEM_BYTES_PER_BLOCK);
                                 status = ACK_VALUE;
                             }
                             mf1_response_4bit_auto_encrypt(status);
@@ -1031,23 +1015,26 @@ void nfc_tag_mf1_state_handler(uint8_t *p_data, uint16_t szDataBits) {
                                 m_tag_tx_buffer.tx_bit_parity,
                                 // Explain the user: Decrypt = false for the tag, decrypt = true for the reader
                                 // We are currently a label character, so we are introduced into false
-                                false
-                            );
+                                false);
 #else
                             // Set the Crypto1 key flow and discard the previous encryption state
                             crypto1_deinit(pcs);
                             //Load key flow
-                            crypto1_init(pcs,
-                                         // Select A or B secrets based on the current instruction type
-                                         bytes_to_num(KeyInUse ? m_tag_trailer_info->key_b : m_tag_trailer_info->key_a, 6)
-                                        );
+                            crypto1_init(
+                                pcs,
+                                // Select A or B secrets based on the current instruction type
+                                bytes_to_num(KeyInUse ? m_tag_trailer_info->key_b : m_tag_trailer_info->key_a, 6));
                             // Random number encryption
                             uint8_t m_auth_nt_keystream[4];
-                            num_to_bytes(bytes_to_num(UID_BY_CASCADE_LEVEL, 4) ^ bytes_to_num(CardNonce, 4), 4, m_auth_nt_keystream);
-                            mf_crypto1_encryptEx(pcs, CardNonce, m_auth_nt_keystream, m_tag_tx_buffer.tx_raw_buffer, 4, m_tag_tx_buffer.tx_bit_parity);
+                            num_to_bytes(bytes_to_num(UID_BY_CASCADE_LEVEL, 4) ^ bytes_to_num(CardNonce, 4), 4,
+                                         m_auth_nt_keystream);
+                            mf_crypto1_encryptEx(pcs, CardNonce, m_auth_nt_keystream, m_tag_tx_buffer.tx_raw_buffer, 4,
+                                                 m_tag_tx_buffer.tx_bit_parity);
 #endif
                             // In the case of nested verification, after the frame is set up, a encrypted random number is replied, and the puppet school inspection does not bring CRC
-                            m_tag_tx_buffer.tx_frame_bit_size = nfc_tag_14a_wrap_frame(m_tag_tx_buffer.tx_raw_buffer, 32, m_tag_tx_buffer.tx_bit_parity, m_tag_tx_buffer.tx_warp_frame);
+                            m_tag_tx_buffer.tx_frame_bit_size =
+                                nfc_tag_14a_wrap_frame(m_tag_tx_buffer.tx_raw_buffer, 32, m_tag_tx_buffer.tx_bit_parity,
+                                                       m_tag_tx_buffer.tx_warp_frame);
                             nfc_tag_14a_tx_bits(m_tag_tx_buffer.tx_warp_frame, m_tag_tx_buffer.tx_frame_bit_size);
                             break;
                         }
@@ -1108,7 +1095,7 @@ void nfc_tag_mf1_state_handler(uint8_t *p_data, uint16_t szDataBits) {
                         // Other remaining modes can be updated to the labeled RAM
                         if (isSectorTrailer(CurrentAddress)) {
                             // Verify access conditions; restore original trailer fields that are not writable with the current key
-                            uint8_t Acc = abTrailerAccessConditions[ GetAccessCondition(CurrentAddress) ][ KeyInUse ];
+                            uint8_t Acc = abTrailerAccessConditions[GetAccessCondition(CurrentAddress)][KeyInUse];
                             nfc_tag_mf1_trailer_info_t *writeTrailerInfo = (nfc_tag_mf1_trailer_info_t *)p_data;
                             if ((Acc & ACC_TRAILER_WRITE_KEYA) == 0) {
                                 memcpy(writeTrailerInfo->key_a, m_tag_trailer_info->key_a, MEM_KEY_SIZE);
@@ -1207,11 +1194,11 @@ nfc_tag_14a_coll_res_reference_t *get_mifare_coll_res() {
     if (m_tag_information->config.use_mf1_coll_res && m_tag_information->res_coll.size == NFC_TAG_14A_UID_SINGLE_SIZE) {
         // Manufacturer information obtained by the data area
         nfc_tag_mf1_factory_info_t *block0_factory_info = (nfc_tag_mf1_factory_info_t *)m_tag_information->memory[0];
-        m_shadow_coll_res.sak = block0_factory_info->sak;               //Replace SAK
-        m_shadow_coll_res.atqa = block0_factory_info->atqa;             //Replace ATQA
-        m_shadow_coll_res.uid = block0_factory_info->uid;               // Replace UID
-        m_shadow_coll_res.size = &(m_tag_information->res_coll.size);   // Reuse type
-        m_shadow_coll_res.ats = &(m_tag_information->res_coll.ats);     // Reuse ATS
+        m_shadow_coll_res.sak = block0_factory_info->sak;             //Replace SAK
+        m_shadow_coll_res.atqa = block0_factory_info->atqa;           //Replace ATQA
+        m_shadow_coll_res.uid = block0_factory_info->uid;             // Replace UID
+        m_shadow_coll_res.size = &(m_tag_information->res_coll.size); // Reuse type
+        m_shadow_coll_res.ats = &(m_tag_information->res_coll.ats);   // Reuse ATS
     } else {
         // Use a separate anti -conflict information instead of using the information in the sector
         m_shadow_coll_res.sak = m_tag_information->res_coll.sak;
@@ -1223,7 +1210,6 @@ nfc_tag_14a_coll_res_reference_t *get_mifare_coll_res() {
     // Finally, a shadow data structure pointer with only reference, no physical shadow,
     return &m_shadow_coll_res;
 }
-
 
 nfc_tag_14a_coll_res_reference_t *get_saved_mifare_coll_res() {
     // Always give saved data, not from block 0
@@ -1256,7 +1242,8 @@ void nfc_tag_mf1_reset_handler() {
  * The length of the information should be the anti -collision information plus the configuration information plus the length of the sector
  */
 static int get_information_size_by_tag_type(tag_specific_type_t type) {
-    return sizeof(nfc_tag_14a_coll_res_entity_t) + sizeof(nfc_tag_mf1_configure_t) + (get_block_max_by_tag_type(type) * NFC_TAG_MF1_DATA_SIZE);
+    return sizeof(nfc_tag_14a_coll_res_entity_t) + sizeof(nfc_tag_mf1_configure_t) +
+           (get_block_max_by_tag_type(type) * NFC_TAG_MF1_DATA_SIZE);
 }
 
 /** @brief MF1's callback before saving data
@@ -1312,9 +1299,12 @@ int nfc_tag_mf1_data_loadcb(tag_specific_type_t type, tag_data_buffer_t *buffer)
 // Factory data for initialization of MF1
 bool nfc_tag_mf1_data_factory(uint8_t slot, tag_specific_type_t tag_type) {
     // default mf1 data
-    uint8_t default_blk0[] = { 0xDE, 0xAD, 0xBE, 0xEF, 0x22, 0x08, 0x04, 0x00, 0x01, 0x77, 0xA2, 0xCC, 0x35, 0xAF, 0xA5, 0x1D };
-    uint8_t default_data[] = { 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00 };
-    uint8_t default_trail[] = { 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0x07, 0x80, 0x69, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF };
+    uint8_t default_blk0[] = {0xDE, 0xAD, 0xBE, 0xEF, 0x22, 0x08, 0x04, 0x00,
+                              0x01, 0x77, 0xA2, 0xCC, 0x35, 0xAF, 0xA5, 0x1D};
+    uint8_t default_data[] = {0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+                              0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00};
+    uint8_t default_trail[] = {0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0x07,
+                               0x80, 0x69, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF};
 
     // default mf1 info
     nfc_tag_mf1_information_t mf1_tmp_information;

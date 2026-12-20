@@ -16,8 +16,8 @@
 // number in a byte-reversed layout, matching the format used by common
 // IDTECK readers; see cmdlfidteck.c in the Proxmark3 client for details).
 
-#define IDTECK_PWM_ENTRIES        (IDTECK_BIT_COUNT * LF_PSK1_RF32_SUBCYCLES_PER_BIT)
-#define IDTECK_T55XX_BLOCK_COUNT  (3)   // config word + 2 data blocks
+#define IDTECK_PWM_ENTRIES       (IDTECK_BIT_COUNT * LF_PSK1_RF32_SUBCYCLES_PER_BIT)
+#define IDTECK_T55XX_BLOCK_COUNT (3) // config word + 2 data blocks
 
 static nrf_pwm_values_wave_form_t m_idteck_pwm_seq_vals[IDTECK_PWM_ENTRIES] = {};
 
@@ -64,9 +64,8 @@ static bool idteck_decoder_feed(idteck_codec *d, uint16_t val) {
 static const nrf_pwm_sequence_t *idteck_modulator(idteck_codec *d, uint8_t *buf) {
     (void)d;
 
-    size_t n = lf_psk1_build_sequence(buf, IDTECK_BIT_COUNT,
-                                      m_idteck_pwm_seq_vals, IDTECK_PWM_ENTRIES);
-    m_idteck_pwm_seq.length = (uint16_t)(n * 4);   // 4 uint16 fields per wave-form entry
+    size_t n = lf_psk1_build_sequence(buf, IDTECK_BIT_COUNT, m_idteck_pwm_seq_vals, IDTECK_PWM_ENTRIES);
+    m_idteck_pwm_seq.length = (uint16_t)(n * 4); // 4 uint16 fields per wave-form entry
     return &m_idteck_pwm_seq;
 }
 
@@ -88,8 +87,10 @@ const protocol idteck = {
 // the 64-bit frame big-endian.
 uint8_t idteck_t55xx_writer(uint8_t *uid, uint32_t *blks) {
     uint32_t hi = 0, lo = 0;
-    for (int i = 0; i < 4; i++) hi = (hi << 8) | uid[i];
-    for (int i = 4; i < 8; i++) lo = (lo << 8) | uid[i];
+    for (int i = 0; i < 4; i++)
+        hi = (hi << 8) | uid[i];
+    for (int i = 4; i < 8; i++)
+        lo = (lo << 8) | uid[i];
     blks[0] = T5577_IDTECK_CONFIG;
     blks[1] = hi;
     blks[2] = lo;

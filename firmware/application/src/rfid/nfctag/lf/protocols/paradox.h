@@ -2,7 +2,7 @@
 
 #include "protocols.h"
 
-#define PARADOX_DATA_SIZE (6)
+#define PARADOX_DATA_SIZE         (6)
 #define PARADOX_T55XX_BLOCK_COUNT (4)
 
 extern const protocol paradox;

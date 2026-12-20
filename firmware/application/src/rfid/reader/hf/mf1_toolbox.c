@@ -21,7 +21,6 @@ static uint32_t g_ant_reset_delay = 100;
 static picc_14a_tag_t m_tag_info;
 static picc_14a_tag_t *p_tag_info = &m_tag_info;
 
-
 /**
 * @brief    : Calculate the distance value of the random number, and calculate the multi -type table based on real -time
 *               Official comment:x,y valid tag nonces, then prng_successor(x, nonce_distance(x, y)) = y
@@ -94,7 +93,8 @@ static inline void reset_radio_field_with_delay(void) {
 * @retval   : The length of the card response data, this length is the length of the bit, not the length of Byte
 *
 */
-static uint8_t send_cmd(struct Crypto1State *pcs, uint8_t encrypted, uint8_t cmd, uint8_t data, uint8_t *status, uint8_t *answer, uint8_t *answer_parity, uint16_t answer_max_bit) {
+static uint8_t send_cmd(struct Crypto1State *pcs, uint8_t encrypted, uint8_t cmd, uint8_t data, uint8_t *status,
+                        uint8_t *answer, uint8_t *answer_parity, uint16_t answer_max_bit) {
     // Here we set directly to static
     static uint8_t pos;
     static uint16_t len;
@@ -117,24 +117,9 @@ static uint8_t send_cmd(struct Crypto1State *pcs, uint8_t encrypted, uint8_t cmd
             ecmd[pos] = crypto1_byte(pcs, 0x00, 0) ^ dcmd[pos];
             par[pos] = filter(pcs->odd) ^ oddparity8(dcmd[pos]);
         }
-        *status = pcd_14a_reader_bits_transfer(
-                      ecmd,
-                      32,
-                      par,
-                      answer,
-                      answer_parity,
-                      &len,
-                      answer_max_bit
-                  );
+        *status = pcd_14a_reader_bits_transfer(ecmd, 32, par, answer, answer_parity, &len, answer_max_bit);
     } else {
-        *status = pcd_14a_reader_bytes_transfer(
-                      PCD_TRANSCEIVE,
-                      dcmd,
-                      4,
-                      answer,
-                      &len,
-                      answer_max_bit
-                  );
+        *status = pcd_14a_reader_bytes_transfer(PCD_TRANSCEIVE, dcmd, 4, answer, &len, answer_max_bit);
     }
 
     // There is a problem with communication, do not continue the next task
@@ -171,15 +156,16 @@ static uint8_t send_cmd(struct Crypto1State *pcs, uint8_t encrypted, uint8_t cmd
 * @retval   : Verification returns 0, the verification is unsuccessful to return the non -0 value
 *
 */
-int authex(struct Crypto1State *pcs, uint32_t uid, uint8_t blockNo, uint8_t keyType, uint64_t ui64Key, uint8_t isNested, uint32_t *ntptr) {
-    static uint8_t status;                                      // tag response status
-    static uint16_t len;                                        // tag response length
-    static uint32_t pos, nt, ntpp;                              // Supplied tag nonce
-    static const uint8_t nr[]   = { 0x12, 0x34, 0x56, 0x78 };   // Use a fixed card to random NR, which is Nonce Reader.
-    uint8_t par[]               = { 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00 };
-    uint8_t mf_nr_ar[]          = { 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00 };
-    uint8_t answer[]            = { 0x00, 0x00, 0x00, 0x00 };
-    uint8_t parity[]            = { 0x00, 0x00, 0x00, 0x00 };
+int authex(struct Crypto1State *pcs, uint32_t uid, uint8_t blockNo, uint8_t keyType, uint64_t ui64Key, uint8_t isNested,
+           uint32_t *ntptr) {
+    static uint8_t status;                                // tag response status
+    static uint16_t len;                                  // tag response length
+    static uint32_t pos, nt, ntpp;                        // Supplied tag nonce
+    static const uint8_t nr[] = {0x12, 0x34, 0x56, 0x78}; // Use a fixed card to random NR, which is Nonce Reader.
+    uint8_t par[] = {0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00};
+    uint8_t mf_nr_ar[] = {0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00};
+    uint8_t answer[] = {0x00, 0x00, 0x00, 0x00};
+    uint8_t parity[] = {0x00, 0x00, 0x00, 0x00};
 
     len = send_cmd(pcs, isNested, keyType, blockNo, &status, answer, parity, U8ARR_BIT_LEN(answer));
     if (len != 32) {
@@ -259,12 +245,13 @@ int authex(struct Crypto1State *pcs, uint32_t uid, uint8_t blockNo, uint8_t keyT
 * As a result, the CPU cannot complete the replay attack within the same time.
 * There is basically no solution in this situation. It is recommended to close the non -critical interruption and task scheduling outside this code
 */
-static uint8_t darkside_select_nonces(picc_14a_tag_t *tag, uint8_t block, uint8_t keytype, uint32_t *nt, mf1_darkside_status_t *darkside_status) {
+static uint8_t darkside_select_nonces(picc_14a_tag_t *tag, uint8_t block, uint8_t keytype, uint32_t *nt,
+                                      mf1_darkside_status_t *darkside_status) {
 #define NT_COUNT 15
-    uint8_t tag_auth[4]         = { keytype, block, 0x00, 0x00 };
-    uint8_t tag_resp[4]         = { 0x00 };
-    uint8_t nt_count[NT_COUNT]  = { 0x00 };
-    uint32_t nt_list[NT_COUNT]  = { 0x00 };
+    uint8_t tag_auth[4] = {keytype, block, 0x00, 0x00};
+    uint8_t tag_resp[4] = {0x00};
+    uint8_t nt_count[NT_COUNT] = {0x00};
+    uint32_t nt_list[NT_COUNT] = {0x00};
     uint8_t i, m, max, status;
     uint16_t len;
 
@@ -273,7 +260,8 @@ static uint8_t darkside_select_nonces(picc_14a_tag_t *tag, uint8_t block, uint8_
     //Random number collection
     for (i = 0; i < NT_COUNT; i++) {
         bsp_wdt_feed();
-        while (NRF_LOG_PROCESS());
+        while (NRF_LOG_PROCESS())
+            ;
         //When the antenna is reset, we must make sure
         // 1. The antenna is powered off for a long time to ensure that the card is completely powered off, otherwise the pseudo -random number generator of the card cannot be reset
         // 2. Moderate power -off time, don't be too long, it will affect efficiency, and don't be too short.
@@ -326,7 +314,8 @@ static uint8_t darkside_select_nonces(picc_14a_tag_t *tag, uint8_t block, uint8_
 
     // NT is fixed successfully, the one with the highest number of times we take out
     // NRF_LOG_INFO("Sync nt: %"PRIu32", max = %d\n", nt_list[m], max);
-    if (nt) *nt = nt_list[m];  // Only when the caller needs to get NT
+    if (nt)
+        *nt = nt_list[m]; // Only when the caller needs to get NT
     *darkside_status = DARKSIDE_OK;
     return STATUS_HF_TAG_OK;
 }
@@ -338,40 +327,42 @@ static uint8_t darkside_select_nonces(picc_14a_tag_t *tag, uint8_t block, uint8_
 * @retval   : Collect successfully returning hf_tag_ok, verify that the corresponding abnormal code is not successfully returned
 *
 */
-uint8_t darkside_recover_key(uint8_t targetBlk, uint8_t targetTyp,
-                             uint8_t firstRecover, uint8_t ntSyncMax, DarksideCore_t *dc,
-                             mf1_darkside_status_t *darkside_status) {
+uint8_t darkside_recover_key(uint8_t targetBlk, uint8_t targetTyp, uint8_t firstRecover, uint8_t ntSyncMax,
+                             DarksideCore_t *dc, mf1_darkside_status_t *darkside_status) {
 
     // Card information for fixed use
-    static uint32_t uid_ori                 = 0;
-    uint32_t uid_cur                        = 0;
+    static uint32_t uid_ori = 0;
+    uint32_t uid_cur = 0;
 
     // Fixed random number and random number of each time
-    static uint32_t nt_ori                  = 0;
-    uint32_t nt_cur                         = 0;
+    static uint32_t nt_ori = 0;
+    uint32_t nt_cur = 0;
 
     // Mr_nr changes every time
-    static uint8_t par_low                  = 0;
-    static uint8_t mf_nr_ar3                = 0;
+    static uint8_t par_low = 0;
+    static uint8_t mf_nr_ar3 = 0;
 
     // Card interaction communication                         Wow, so neat variable definition
-    uint8_t tag_auth[4]                     = { targetTyp, targetBlk, 0x00, 0x00 };
-    uint8_t par_list[8]                     = { 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00 };
-    uint8_t ks_list[8]                      = { 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00 };
-    uint8_t mf_nr_ar[8]                     = { 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00 };
+    uint8_t tag_auth[4] = {targetTyp, targetBlk, 0x00, 0x00};
+    uint8_t par_list[8] = {0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00};
+    uint8_t ks_list[8] = {0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00};
+    uint8_t mf_nr_ar[8] = {0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00};
 
     // During the real communication, the length of 8 byte is enough to accommodate all data
-    uint8_t par_byte[8]                     = { 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00 };
-    uint8_t dat_recv[8]                     = { 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00 };
+    uint8_t par_byte[8] = {0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00};
+    uint8_t dat_recv[8] = {0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00};
 
     // Control variable
-    uint8_t resync_count                    = 0x00;  // This variable is responsible for counting the current sync clock with the number of attempts of synchronous NT
-    uint8_t received_nack                   = 0x00;  // This variable is responsible for whether it receives the reply from Nack
-    uint8_t par                             = 0x00;  // This variable is responsible for increasing the puppet school inspection, and the reply of the collision card
-    uint8_t status                          = 0x00;  // This variable is responsible for saving card communication status
-    uint16_t len                            = 0x00;  // This variable is responsible for saving the data of the card in the communication process to respond to the length of the card
-    uint8_t nt_diff                         = 0x00;  // This variable is critical, don't initialize it, because the following is used directly
-    bool led_toggle                         = false;
+    uint8_t resync_count =
+        0x00; // This variable is responsible for counting the current sync clock with the number of attempts of synchronous NT
+    uint8_t received_nack = 0x00; // This variable is responsible for whether it receives the reply from Nack
+    uint8_t par =
+        0x00; // This variable is responsible for increasing the puppet school inspection, and the reply of the collision card
+    uint8_t status = 0x00; // This variable is responsible for saving card communication status
+    uint16_t len =
+        0x00; // This variable is responsible for saving the data of the card in the communication process to respond to the length of the card
+    uint8_t nt_diff = 0x00; // This variable is critical, don't initialize it, because the following is used directly
+    bool led_toggle = false;
 
     // We need to confirm the use of a certain card first
     if (pcd_14a_reader_scan_auto(p_tag_info) == STATUS_HF_TAG_OK) {
@@ -392,9 +383,9 @@ uint8_t darkside_recover_key(uint8_t targetBlk, uint8_t targetTyp,
     // Initialize the static variable if it is the first attack
     if (firstRecover) {
         // Reset key variable
-        nt_ori      = 0;
-        mf_nr_ar3   = 0;
-        par_low     = 0;
+        nt_ori = 0;
+        mf_nr_ar3 = 0;
+        par_low = 0;
 
         // For the first time, we need to use a card fixed
         uid_ori = get_u32_tag_uid(p_tag_info);
@@ -420,7 +411,8 @@ uint8_t darkside_recover_key(uint8_t targetBlk, uint8_t targetTyp,
     // Always collect different NACK under a large cycle
     do {
         bsp_wdt_feed();
-        while (NRF_LOG_PROCESS());
+        while (NRF_LOG_PROCESS())
+            ;
         // update LEDs
         led_toggle ^= 1;
         if (led_toggle) {
@@ -512,7 +504,7 @@ uint8_t darkside_recover_key(uint8_t targetBlk, uint8_t targetTyp,
             }
 
             par_list[nt_diff] = (par * 0x0202020202ULL & 0x010884422010ULL) % 1023;
-            ks_list[nt_diff] = dat_recv[0] ^ 0x05;  // xor with NACK value to get keystream
+            ks_list[nt_diff] = dat_recv[0] ^ 0x05; // xor with NACK value to get keystream
 
             // Test if the information is complete
             if (nt_diff == 0x07) {
@@ -526,14 +518,14 @@ uint8_t darkside_recover_key(uint8_t targetBlk, uint8_t targetTyp,
             // No NACK.
             if (nt_diff == 0) {
                 par++;
-                if (par == 0) {    // tried all 256 possible parities without success. Card doesn't send NACK.
+                if (par == 0) { // tried all 256 possible parities without success. Card doesn't send NACK.
                     NRF_LOG_INFO("Card doesn't send NACK.\r\n");
                     *darkside_status = DARKSIDE_NO_NAK_SENT;
                     return STATUS_HF_TAG_OK;
                 }
             } else {
                 par = ((par + 1) & 0x1F) | par_low;
-                if (par == par_low) {    // tried all 32 possible parities without success. Got some NACK but not all 8...
+                if (par == par_low) { // tried all 32 possible parities without success. Got some NACK but not all 8...
                     NRF_LOG_INFO("Card sent only %i/8 NACK.", nt_diff);
                     return DARKSIDE_NO_NAK_SENT;
                 }
@@ -577,10 +569,10 @@ void antenna_switch_delay(uint32_t delay_ms) {
 *
 */
 uint8_t check_tag_response_nt(picc_14a_tag_t *tag, uint32_t *nt) {
-    struct Crypto1State mpcs            = { 0, 0 };
-    struct Crypto1State *pcs            = &mpcs;
-    uint8_t par_recv[4]                 = { 0x00 };
-    uint8_t dat_recv[4]                 = { 0x00 };
+    struct Crypto1State mpcs = {0, 0};
+    struct Crypto1State *pcs = &mpcs;
+    uint8_t par_recv[4] = {0x00};
+    uint8_t dat_recv[4] = {0x00};
     uint8_t status;
 
     // Reset card communication
@@ -776,7 +768,7 @@ uint32_t measure_median(uint32_t *src, uint32_t length) {
 static uint8_t measure_distance(uint64_t u64Key, uint8_t block, uint8_t type, uint32_t *distance) {
     struct Crypto1State mpcs = {0, 0};
     struct Crypto1State *pcs = &mpcs;
-    uint32_t distances[DIST_NR] = { 0x00 };
+    uint32_t distances[DIST_NR] = {0x00};
     uint32_t uid = get_u32_tag_uid(p_tag_info);
     uint32_t nt1, nt2;
     uint8_t index = 0;
@@ -812,9 +804,9 @@ static uint8_t measure_distance(uint64_t u64Key, uint8_t block, uint8_t type, ui
         // NRF_LOG_INFO("dist = %"PRIu32"\n\n", distances[index - 1]);
     } while (index < DIST_NR);
 
-//The final calculation of the distance between the two NTs and spread it directly
-    *distance =  measure_median(distances, DIST_NR);
-// You need to return the OK value to successfully log in
+    //The final calculation of the distance between the two NTs and spread it directly
+    *distance = measure_median(distances, DIST_NR);
+    // You need to return the OK value to successfully log in
     return STATUS_HF_TAG_OK;
 }
 
@@ -829,7 +821,8 @@ static uint8_t measure_distance(uint64_t u64Key, uint8_t block, uint8_t type, ui
 * @retval   : Successfully return hf_tag_ok, verify the unsuccessful return of the non -hf_tag_ok value
 *
 */
-static uint8_t nested_recover_core(mf1_nested_core_t *pnc, uint64_t keyKnown, uint8_t blkKnown, uint8_t typKnown, uint8_t targetBlock, uint8_t targetType) {
+static uint8_t nested_recover_core(mf1_nested_core_t *pnc, uint64_t keyKnown, uint8_t blkKnown, uint8_t typKnown,
+                                   uint8_t targetBlock, uint8_t targetType) {
     struct Crypto1State mpcs = {0, 0};
     struct Crypto1State *pcs = &mpcs;
     uint8_t status;
@@ -875,7 +868,8 @@ static uint8_t nested_recover_core(mf1_nested_core_t *pnc, uint64_t keyKnown, ui
 * @retval   :The attack success return STATUS_HF_TAG_OK, else return the error code
 *
 */
-uint8_t nested_recover_key(uint64_t keyKnown, uint8_t blkKnown, uint8_t typKnown, uint8_t targetBlock, uint8_t targetType, mf1_nested_core_t ncs[SETS_NR]) {
+uint8_t nested_recover_key(uint64_t keyKnown, uint8_t blkKnown, uint8_t typKnown, uint8_t targetBlock,
+                           uint8_t targetType, mf1_nested_core_t ncs[SETS_NR]) {
     uint8_t m, res;
     // all operations must be based on the card
     res = pcd_14a_reader_scan_auto(p_tag_info);
@@ -884,14 +878,7 @@ uint8_t nested_recover_key(uint64_t keyKnown, uint8_t blkKnown, uint8_t typKnown
     }
     //Then collect the specified number of random array
     for (m = 0; m < SETS_NR; m++) {
-        res = nested_recover_core(
-                  &(ncs[m]),
-                  keyKnown,
-                  blkKnown,
-                  typKnown,
-                  targetBlock,
-                  targetType
-              );
+        res = nested_recover_core(&(ncs[m]), keyKnown, blkKnown, typKnown, targetBlock, targetType);
         if (res != STATUS_HF_TAG_OK) {
             return res;
         }
@@ -909,8 +896,8 @@ uint8_t nested_recover_key(uint64_t keyKnown, uint8_t blkKnown, uint8_t typKnown
 *
 */
 uint8_t nested_distance_detect(uint8_t block, uint8_t type, uint8_t *key, uint8_t *uid, uint32_t *distance) {
-    uint8_t status      = STATUS_HF_TAG_OK;
-    *distance   = 0;
+    uint8_t status = STATUS_HF_TAG_OK;
+    *distance = 0;
     //Must ensure that there is a card on the court
     status = pcd_14a_reader_scan_auto(p_tag_info);
     if (status != STATUS_HF_TAG_OK) {
@@ -937,7 +924,8 @@ uint8_t nested_distance_detect(uint8_t block, uint8_t type, uint8_t *key, uint8_
 * @retval   : Successfully collected and returned to STATUS_HF_TAG_OK, otherwise an error code will be returned.
 *
 */
-uint8_t static_nested_recover_core(uint8_t *p_nt1, uint8_t *p_nt2, uint64_t keyKnown, uint8_t blkKnown, uint8_t typKnown, uint8_t targetBlock, uint8_t targetType, uint8_t nestedAgain) {
+uint8_t static_nested_recover_core(uint8_t *p_nt1, uint8_t *p_nt2, uint64_t keyKnown, uint8_t blkKnown,
+                                   uint8_t typKnown, uint8_t targetBlock, uint8_t targetType, uint8_t nestedAgain) {
     struct Crypto1State mpcs = {0, 0};
     struct Crypto1State *pcs = &mpcs;
     uint8_t status, len;
@@ -982,18 +970,21 @@ uint8_t static_nested_recover_core(uint8_t *p_nt1, uint8_t *p_nt2, uint64_t keyK
 * @retval   : Successfully collected and returned to STATUS_HF_TAG_OK, otherwise an error code will be returned.
 *
 */
-uint8_t static_nested_recover_key(uint64_t keyKnown, uint8_t blkKnown, uint8_t typKnown, uint8_t targetBlock, uint8_t targetType, mf1_static_nested_core_t *sncs) {
+uint8_t static_nested_recover_key(uint64_t keyKnown, uint8_t blkKnown, uint8_t typKnown, uint8_t targetBlock,
+                                  uint8_t targetType, mf1_static_nested_core_t *sncs) {
     uint8_t res;
     res = pcd_14a_reader_scan_auto(p_tag_info);
     if (res != STATUS_HF_TAG_OK) {
         return res;
     }
     get_4byte_tag_uid(p_tag_info, sncs->uid);
-    res = static_nested_recover_core(sncs->core[0].nt1, sncs->core[0].nt2, keyKnown, blkKnown, typKnown, targetBlock, targetType, false);
+    res = static_nested_recover_core(sncs->core[0].nt1, sncs->core[0].nt2, keyKnown, blkKnown, typKnown, targetBlock,
+                                     targetType, false);
     if (res != STATUS_HF_TAG_OK) {
         return res;
     }
-    res = static_nested_recover_core(sncs->core[1].nt1, sncs->core[1].nt2, keyKnown, blkKnown, typKnown, targetBlock, targetType, true);
+    res = static_nested_recover_core(sncs->core[1].nt1, sncs->core[1].nt2, keyKnown, blkKnown, typKnown, targetBlock,
+                                     targetType, true);
     if (res != STATUS_HF_TAG_OK) {
         return res;
     }
@@ -1022,13 +1013,12 @@ inline void mf1_toolbox_antenna_restart() {
 
 inline void mf1_toolbox_report_healthy() {
     bsp_wdt_feed();
-    while (NRF_LOG_PROCESS());
+    while (NRF_LOG_PROCESS())
+        ;
 }
 
-uint16_t mf1_toolbox_check_keys_of_sectors(
-    mf1_toolbox_check_keys_of_sectors_in_t *in,
-    mf1_toolbox_check_keys_of_sectors_out_t *out
-) {
+uint16_t mf1_toolbox_check_keys_of_sectors(mf1_toolbox_check_keys_of_sectors_in_t *in,
+                                           mf1_toolbox_check_keys_of_sectors_out_t *out) {
     memset(out, 0, sizeof(mf1_toolbox_check_keys_of_sectors_out_t));
     uint8_t trailer[18] = {}; // trailer 16 bytes + padding 2 bytes
 
@@ -1036,10 +1026,12 @@ uint16_t mf1_toolbox_check_keys_of_sectors(
     uint8_t i, j, maskSector, maskShift, trailerNo;
     for (i = 0; i < in->keys_len; i++) {
         for (j = i + 1; j < in->keys_len; j++) {
-            if (memcmp(&in->keys[i], &in->keys[j], sizeof(mf1_key_t)) != 0) continue;
+            if (memcmp(&in->keys[i], &in->keys[j], sizeof(mf1_key_t)) != 0)
+                continue;
 
             // key duplicated, replace with last key
-            if (j != in->keys_len - 1) in->keys[j] = in->keys[in->keys_len - 1];
+            if (j != in->keys_len - 1)
+                in->keys[j] = in->keys[in->keys_len - 1];
             in->keys_len--;
             j--;
         }
@@ -1055,11 +1047,13 @@ uint16_t mf1_toolbox_check_keys_of_sectors(
         if ((maskSector & 0b10) == 0) {
             for (j = 0; j < in->keys_len; j++) {
                 mf1_toolbox_report_healthy();
-                if (status != STATUS_HF_TAG_OK) mf1_toolbox_antenna_restart();
+                if (status != STATUS_HF_TAG_OK)
+                    mf1_toolbox_antenna_restart();
 
                 status = auth_key_use_522_hw(trailerNo, PICC_AUTHENT1A, in->keys[j].key);
                 if (status != STATUS_HF_TAG_OK) { // auth failed
-                    if (status == STATUS_HF_TAG_NO) return STATUS_HF_TAG_NO;
+                    if (status == STATUS_HF_TAG_NO)
+                        return STATUS_HF_TAG_NO;
                     continue;
                 }
                 // key A found
@@ -1068,23 +1062,27 @@ uint16_t mf1_toolbox_check_keys_of_sectors(
                 // try to read keyB from trailer of sector
                 status = pcd_14a_reader_mf1_read(trailerNo, trailer);
                 // key B not in trailer
-                if (status != STATUS_HF_TAG_OK || 0 == *(uint64_t *) &trailer[10]) break;
+                if (status != STATUS_HF_TAG_OK || 0 == *(uint64_t *)&trailer[10])
+                    break;
                 // key B found
                 skipKeyB = true;
                 out->found.b[i / 4] |= 0b1 << maskShift;
-                out->keys[i][1] = *(mf1_key_t*)&trailer[10];
+                out->keys[i][1] = *(mf1_key_t *)&trailer[10];
                 break;
             }
         }
-        if (skipKeyB) continue;
+        if (skipKeyB)
+            continue;
 
         for (j = 0; j < in->keys_len; j++) {
             mf1_toolbox_report_healthy();
-            if (status != STATUS_HF_TAG_OK) mf1_toolbox_antenna_restart();
+            if (status != STATUS_HF_TAG_OK)
+                mf1_toolbox_antenna_restart();
 
             status = auth_key_use_522_hw(trailerNo, PICC_AUTHENT1B, in->keys[j].key);
             if (status != STATUS_HF_TAG_OK) { // auth failed
-                if (status == STATUS_HF_TAG_NO) return STATUS_HF_TAG_NO;
+                if (status == STATUS_HF_TAG_NO)
+                    return STATUS_HF_TAG_NO;
                 continue;
             }
             // key B found
@@ -1111,18 +1109,19 @@ uint16_t mf1_toolbox_check_keys_of_sectors(
 *
 */
 uint8_t mf1_hardnested_nonces_acquire(bool slow, uint8_t blkKnown, uint8_t typKnown, uint64_t keyKnown,
-                                      uint8_t targetBlk, uint8_t targetTyp, uint8_t *nonces, uint16_t noncesMax, uint8_t *num_nonces) {
-    struct Crypto1State mpcs = { 0, 0 };
+                                      uint8_t targetBlk, uint8_t targetTyp, uint8_t *nonces, uint16_t noncesMax,
+                                      uint8_t *num_nonces) {
+    struct Crypto1State mpcs = {0, 0};
     struct Crypto1State *pcs = &mpcs;
-    uint8_t answer[]         = { 0x00, 0x00, 0x00, 0x00 };
-    uint8_t parity[]         = { 0x00, 0x00, 0x00, 0x00 };
-    uint8_t nt_par_enc       = 0;
-    uint8_t status           = STATUS_HF_TAG_NO;
-    uint32_t cuid            = 0;   // cuid can be fixed when selecting card
-    uint16_t len             = 0;
-    *num_nonces              = 0;   // The number of random numbers currently counted must be reset
-    bool tag_selected        = false;
-    uint8_t err_count        = 0;
+    uint8_t answer[] = {0x00, 0x00, 0x00, 0x00};
+    uint8_t parity[] = {0x00, 0x00, 0x00, 0x00};
+    uint8_t nt_par_enc = 0;
+    uint8_t status = STATUS_HF_TAG_NO;
+    uint32_t cuid = 0; // cuid can be fixed when selecting card
+    uint16_t len = 0;
+    *num_nonces = 0; // The number of random numbers currently counted must be reset
+    bool tag_selected = false;
+    uint8_t err_count = 0;
 
     for (uint16_t i = 0; i <= noncesMax - 9;) {
         // NRF_LOG_INFO("AcquireEncryptedNonces: %d\r\n", i);
@@ -1194,7 +1193,9 @@ uint8_t mf1_hardnested_nonces_acquire(bool slow, uint8_t blkKnown, uint8_t typKn
 // acquire static encrypted nonces in order to perform the attack described in
 // Philippe Teuwen, "MIFARE Classic: exposing the static encrypted nonce variant"
 //-----------------------------------------------------------------------------
-uint8_t mf1_static_encrypted_nonces_acquire(uint64_t keyKnown, uint8_t sector_count, uint8_t starting_sector, uint8_t sector_data[40][sizeof(mf1_static_nonce_sector_t)], uint8_t *sectors_acquired, uint32_t *cardUid) {
+uint8_t mf1_static_encrypted_nonces_acquire(uint64_t keyKnown, uint8_t sector_count, uint8_t starting_sector,
+                                            uint8_t sector_data[40][sizeof(mf1_static_nonce_sector_t)],
+                                            uint8_t *sectors_acquired, uint32_t *cardUid) {
     struct Crypto1State mpcs = {0, 0};
     struct Crypto1State *pcs = &mpcs;
 
@@ -1231,7 +1232,8 @@ uint8_t mf1_static_encrypted_nonces_acquire(uint64_t keyKnown, uint8_t sector_co
             }
 
             uint8_t cmd_status;
-            uint8_t res = send_cmd(pcs, AUTH_NESTED, 0x60 + keyType + 4, blockNo, &cmd_status, receivedAnswer, par_enc, sizeof(receivedAnswer) * 8);
+            uint8_t res = send_cmd(pcs, AUTH_NESTED, 0x60 + keyType + 4, blockNo, &cmd_status, receivedAnswer, par_enc,
+                                   sizeof(receivedAnswer) * 8);
             if (res != 32) {
                 return STATUS_MF_ERR_AUTH;
             }
@@ -1250,7 +1252,8 @@ uint8_t mf1_static_encrypted_nonces_acquire(uint64_t keyKnown, uint8_t sector_co
                 return STATUS_MF_ERR_AUTH;
             }
 
-            res = send_cmd(pcs, AUTH_NESTED, 0x60 + keyType, blockNo, &cmd_status, receivedAnswer, par_enc, sizeof(receivedAnswer) * 8);
+            res = send_cmd(pcs, AUTH_NESTED, 0x60 + keyType, blockNo, &cmd_status, receivedAnswer, par_enc,
+                           sizeof(receivedAnswer) * 8);
             if (res != 32) {
                 return STATUS_MF_ERR_AUTH;
             }
@@ -1284,10 +1287,8 @@ uint8_t mf1_static_encrypted_nonces_acquire(uint64_t keyKnown, uint8_t sector_co
     return STATUS_HF_TAG_OK;
 }
 
-uint16_t mf1_toolbox_check_keys_on_block(
-    mf1_toolbox_check_keys_on_block_in_t *in,
-    mf1_toolbox_check_keys_on_block_out_t *out
-) {
+uint16_t mf1_toolbox_check_keys_on_block(mf1_toolbox_check_keys_on_block_in_t *in,
+                                         mf1_toolbox_check_keys_on_block_out_t *out) {
     memset(out, 0, sizeof(mf1_toolbox_check_keys_on_block_out_t));
 
     struct Crypto1State mpcs = {0, 0};
@@ -1317,7 +1318,8 @@ uint16_t mf1_toolbox_check_keys_on_block(
         uint64_t key_u64 = bytes_to_num(in->keys[i].key, 6);
         status = authex(pcs, cuid, in->block, in->key_type, key_u64, AUTH_FIRST, &nt1);
         if (status != STATUS_HF_TAG_OK) {
-            if (status == STATUS_HF_TAG_NO) return STATUS_HF_TAG_NO;
+            if (status == STATUS_HF_TAG_NO)
+                return STATUS_HF_TAG_NO;
             continue;
         }
         out->found = 1;

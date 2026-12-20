@@ -7,7 +7,7 @@
 typedef uint8_t (*period)(uint8_t interval);
 
 typedef struct {
-    bool boundary;  // true: at bit boundary, false: at mid-bit
+    bool boundary; // true: at bit boundary, false: at mid-bit
     period rp;
 } diphase;
 

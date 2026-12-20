@@ -8,9 +8,9 @@
 // Structure for packed wiegand messages
 // Always align lowest value (last transmitted) bit to ordinal position 0 (lowest valued bit bottom)
 typedef struct {
-    uint8_t length;  // number of encoded bits in wiegand message (excluding headers and preamble)
-    uint64_t hi;     // bits in x<<64 positions
-    uint64_t lo;     // lowest ordinal positions
+    uint8_t length; // number of encoded bits in wiegand message (excluding headers and preamble)
+    uint64_t hi;    // bits in x<<64 positions
+    uint64_t lo;    // lowest ordinal positions
 } wiegand_message_t;
 
 // Structure for unpacked wiegand card, like HID prox
@@ -24,10 +24,10 @@ typedef struct {
 
 typedef struct {
     bool has_parity;
-    uint32_t max_fc;   // max facility code
-    uint64_t max_cn;   // max cardNumber
-    uint32_t max_il;   // max issue_level
-    uint32_t max_oem;  // max oem
+    uint32_t max_fc;  // max facility code
+    uint64_t max_cn;  // max cardNumber
+    uint32_t max_il;  // max issue_level
+    uint32_t max_oem; // max oem
 } card_format_descriptor_t;
 
 typedef enum {
@@ -80,7 +80,7 @@ typedef struct {
     card_format_t format;
     uint64_t (*pack)(wiegand_card_t *card);
     wiegand_card_t *(*unpack)(uint64_t hi, uint64_t lo);
-    uint32_t bits;  // number of bits in this format
+    uint32_t bits; // number of bits in this format
     card_format_descriptor_t fields;
 } card_format_table_t;
 

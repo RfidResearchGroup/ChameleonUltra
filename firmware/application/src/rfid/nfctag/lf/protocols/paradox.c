@@ -7,16 +7,16 @@
 #include "nrf_pwm.h"
 #include "t55xx.h"
 
-#define PARADOX_FRAME_BITS (96)
-#define PARADOX_BUFFER_BITS (104)
-#define PARADOX_PREAMBLE_BITS (8)
-#define PARADOX_PREAMBLE (0x0F)
-#define PARADOX_DATA_BITS (44)
+#define PARADOX_FRAME_BITS      (96)
+#define PARADOX_BUFFER_BITS     (104)
+#define PARADOX_PREAMBLE_BITS   (8)
+#define PARADOX_PREAMBLE        (0x0F)
+#define PARADOX_DATA_BITS       (44)
 #define PARADOX_PWM_MAX_ENTRIES (PARADOX_FRAME_BITS * 6)
-#define PARADOX_PHASE_COUNT (2)
-#define PARADOX_PHASE_OFFSET (25)
-#define PARADOX_GOERTZEL_15625 (1.41421356237f)
-#define PARADOX_GOERTZEL_12500 (1.61803398875f)
+#define PARADOX_PHASE_COUNT     (2)
+#define PARADOX_PHASE_OFFSET    (25)
+#define PARADOX_GOERTZEL_15625  (1.41421356237f)
+#define PARADOX_GOERTZEL_12500  (1.61803398875f)
 
 /*
  * Keep Paradox demodulation local. The shared FSK decoder serves other
@@ -31,11 +31,11 @@
  * GPLv3 protocol_paradox.c. This implementation uses local FSK and PWM APIs.
  */
 
-#define PARADOX_FSK_BITRATE (50)
-#define PARADOX_FSK0_LOOP (6)
-#define PARADOX_FSK0_TOP (8)
-#define PARADOX_FSK1_LOOP (5)
-#define PARADOX_FSK1_TOP (10)
+#define PARADOX_FSK_BITRATE     (50)
+#define PARADOX_FSK0_LOOP       (6)
+#define PARADOX_FSK0_TOP        (8)
+#define PARADOX_FSK1_LOOP       (5)
+#define PARADOX_FSK1_TOP        (10)
 
 static nrf_pwm_values_wave_form_t m_paradox_pwm_seq_vals[PARADOX_PWM_MAX_ENTRIES] = {};
 
@@ -124,10 +124,8 @@ static bool paradox_fsk_feed(paradox_fsk_demod *demod, uint16_t sample, bool *bi
         sum += demod->samples[i];
     }
     float mean = (float)sum / (float)PARADOX_FSK_BITRATE;
-    float low_frequency_power =
-        paradox_goertzel_power(PARADOX_GOERTZEL_15625, demod->samples, mean);
-    float high_frequency_power =
-        paradox_goertzel_power(PARADOX_GOERTZEL_12500, demod->samples, mean);
+    float low_frequency_power = paradox_goertzel_power(PARADOX_GOERTZEL_15625, demod->samples, mean);
+    float high_frequency_power = paradox_goertzel_power(PARADOX_GOERTZEL_12500, demod->samples, mean);
 
     *bit = high_frequency_power > low_frequency_power;
     demod->sample_count = 0;
@@ -159,16 +157,14 @@ static uint8_t paradox_frame_crc(const uint8_t *frame) {
 static bool paradox_decode_frame(const paradox_phase *phase, uint8_t *output) {
     uint8_t decoded[PARADOX_DATA_SIZE] = {0};
 
-    if (phase->encoded_bit_count < PARADOX_BUFFER_BITS ||
-        !paradox_preamble_valid(phase->encoded_bits) ||
+    if (phase->encoded_bit_count < PARADOX_BUFFER_BITS || !paradox_preamble_valid(phase->encoded_bits) ||
         !paradox_preamble_valid(phase->encoded_bits + PARADOX_FRAME_BITS)) {
         return false;
     }
 
     for (uint8_t i = 0; i < PARADOX_DATA_BITS; i++) {
         uint8_t pair_index = (uint8_t)(PARADOX_PREAMBLE_BITS + (i * 2));
-        uint8_t pair = (uint8_t)((phase->encoded_bits[pair_index] << 1) |
-                                 phase->encoded_bits[pair_index + 1]);
+        uint8_t pair = (uint8_t)((phase->encoded_bits[pair_index] << 1) | phase->encoded_bits[pair_index + 1]);
         uint8_t bit;
 
         if (pair == 0x01) {
@@ -198,9 +194,7 @@ static void paradox_push_bit(paradox_phase *phase, bool bit) {
         return;
     }
 
-    memmove(phase->encoded_bits,
-            phase->encoded_bits + 1,
-            PARADOX_BUFFER_BITS - 1);
+    memmove(phase->encoded_bits, phase->encoded_bits + 1, PARADOX_BUFFER_BITS - 1);
     phase->encoded_bits[PARADOX_BUFFER_BITS - 1] = (uint8_t)bit;
 }
 
@@ -305,10 +299,11 @@ const protocol paradox = {
     .free = paradox_free,
     .get_data = paradox_get_data,
     .modulator = paradox_modulator,
-    .decoder = {
-        .start = paradox_decoder_start,
-        .feed = paradox_decoder_feed,
-    },
+    .decoder =
+        {
+            .start = paradox_decoder_start,
+            .feed = paradox_decoder_feed,
+        },
 };
 
 uint8_t paradox_t55xx_writer(uint8_t *data, uint32_t *blks) {

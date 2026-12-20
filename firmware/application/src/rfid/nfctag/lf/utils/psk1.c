@@ -14,9 +14,7 @@ static inline bool read_last_bit(const uint8_t *frame_bytes, size_t bit_count) {
     return read_bit_msb_first(frame_bytes, last_idx);
 }
 
-size_t lf_psk1_build_sequence(const uint8_t *frame_bytes,
-                              size_t bit_count,
-                              nrf_pwm_values_wave_form_t *out_buf,
+size_t lf_psk1_build_sequence(const uint8_t *frame_bytes, size_t bit_count, nrf_pwm_values_wave_form_t *out_buf,
                               size_t out_capacity) {
     size_t required = bit_count * LF_PSK1_RF32_SUBCYCLES_PER_BIT;
     if (required > out_capacity) {

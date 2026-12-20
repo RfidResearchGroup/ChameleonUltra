@@ -10,10 +10,10 @@ int main(int argc, char *const argv[]) {
     uint32_t i, j, m;
     uint32_t nt1, nt2, nttest, ks1, dist;
     uint8_t par_int;
-    uint8_t par_arr[3] = { 0x00 };
+    uint8_t par_arr[3] = {0x00};
 
-    uint32_t authuid = atoui(argv[1]);   // uid
-    dist = atoui(argv[2]);  // dist
+    uint32_t authuid = atoui(argv[1]); // uid
+    dist = atoui(argv[2]);             // dist
 
     // process all args.
     for (i = 3, j = 0; i < argc; i += 3) {

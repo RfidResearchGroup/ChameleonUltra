@@ -11,10 +11,10 @@
 #include "nrf_log_default_backends.h"
 NRF_LOG_MODULE_REGISTER();
 
-const uint32_t start_gap = 30 * 8;     // 30Tc
-const uint32_t write_gap = 9 * 8;      // 9Tc
-const uint32_t gap_sep_zero = 24 * 8;  // 24Tc
-const uint32_t gap_sep_one = 54 * 8;   // 54Tc
+const uint32_t start_gap = 30 * 8;    // 30Tc
+const uint32_t write_gap = 9 * 8;     // 9Tc
+const uint32_t gap_sep_zero = 24 * 8; // 24Tc
+const uint32_t gap_sep_one = 54 * 8;  // 54Tc
 
 static struct {
     uint8_t opcode;
@@ -25,9 +25,9 @@ static struct {
 } t55xx_cmd;
 
 void t55xx_send_gap(uint32_t nus) {
-    stop_lf_125khz_radio();  // turn off 125khz field
+    stop_lf_125khz_radio(); // turn off 125khz field
     bsp_delay_us(nus);
-    start_lf_125khz_radio();  // turn on 125khz field
+    start_lf_125khz_radio(); // turn on 125khz field
 }
 
 void t55xx_tx_bit(uint8_t data) {
@@ -111,7 +111,7 @@ void t55xx_send_cmd(uint8_t opcode, uint32_t *passwd, uint8_t lock_bit, uint32_t
     request_timeslot(37 * 1000, t55xx_timeslot_callback);
 
     if (opcode != 0) {
-        bsp_delay_ms(6);  // Maybe continue to write a card next time, you need to wait more for a while
+        bsp_delay_ms(6); // Maybe continue to write a card next time, you need to wait more for a while
     } else {
         bsp_delay_ms(1);
     }
@@ -140,7 +140,9 @@ void t55xx_write_data(uint32_t passwd, uint32_t *blks, uint8_t blk_count) {
  * @param new_passwd target card password (32bits)
  */
 void t55xx_reset_passwd(uint32_t old_passwd, uint32_t new_passwd) {
-    t55xx_send_cmd(T5577_OPCODE_PAGE0, &old_passwd, 0, &new_passwd, 7);  // 0 area 7 blocks to write new passwords (passwords)
-    t55xx_send_cmd(T5577_OPCODE_PAGE0, &old_passwd, 0, &new_passwd, 7);  // 0 area 7 blocks to write new passwords (passwords)
+    t55xx_send_cmd(T5577_OPCODE_PAGE0, &old_passwd, 0, &new_passwd,
+                   7); // 0 area 7 blocks to write new passwords (passwords)
+    t55xx_send_cmd(T5577_OPCODE_PAGE0, &old_passwd, 0, &new_passwd,
+                   7); // 0 area 7 blocks to write new passwords (passwords)
     t55xx_send_cmd(T5577_OPCODE_RESET, NULL, 0, NULL, 0);
 }

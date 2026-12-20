@@ -10,7 +10,7 @@ int main(int argc, char *const argv[]) {
     uint32_t i, j, m;
     uint32_t nt1, nt2, nttest, ks1, dist;
 
-    uint32_t authuid = atoui(argv[1]);   // uid
+    uint32_t authuid = atoui(argv[1]);      // uid
     uint8_t type = (uint8_t)atoui(argv[2]); // target key type
 
     // process all args.
@@ -25,8 +25,8 @@ int main(int argc, char *const argv[]) {
             if (nt1 == 0x01200145) {
                 // There is no loophole in this generation.
                 // This tag can be decrypted with the default parameter value 160!
-                dist = 160; // st gen1
-            } else if (nt1 == 0x009080A2) {   // st gen2
+                dist = 160;                 // st gen1
+            } else if (nt1 == 0x009080A2) { // st gen2
                 // We found that the gen2 tag is vulnerable too but parameter must be adapted depending on the attacked key
                 if (type == 0x61) {
                     dist = 161;

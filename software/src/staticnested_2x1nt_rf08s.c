@@ -207,7 +207,7 @@ int main(int argc, char *const argv[]) {
         uint16_t seednt2 = compute_seednt16_nt32(nt2, keys2[j]);
         for (uint32_t i = 0; i < keycount1; i++) {
             if (seednt2 == seednt1[i]) {
-//                printf("MATCH: key1=%012" PRIx64 " key2=%012" PRIx64 "\n", keys1[i], keys2[j]);
+                //                printf("MATCH: key1=%012" PRIx64 " key2=%012" PRIx64 "\n", keys1[i], keys2[j]);
                 filter_keys1[i] = 1;
                 filter_keys2[j] = 1;
             }

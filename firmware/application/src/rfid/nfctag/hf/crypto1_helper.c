@@ -20,7 +20,8 @@ void mf_crypto1_decrypt(struct Crypto1State *pcs, uint8_t *data, int len) {
     mf_crypto1_decryptEx(pcs, data, len, data);
 }
 
-void mf_crypto1_encryptEx(struct Crypto1State *pcs, uint8_t *data_in, uint8_t *keystream, uint8_t *data_out, uint16_t len, uint8_t *par) {
+void mf_crypto1_encryptEx(struct Crypto1State *pcs, uint8_t *data_in, uint8_t *keystream, uint8_t *data_out,
+                          uint16_t len, uint8_t *par) {
     int i;
     for (i = 0; i < len; i++) {
         uint8_t bt = data_in[i];

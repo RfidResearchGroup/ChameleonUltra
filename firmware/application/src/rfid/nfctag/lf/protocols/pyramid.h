@@ -16,9 +16,9 @@
 // read matches the emulation layout, so a read result can be written straight
 // into a slot. Card number / format length are decoded host-side by the CLI.
 
-#define PYRAMID_DATA_SIZE 16   // 128-bit frame, MSB-first
-#define PYRAMID_RAW_BITS 128
-#define PYRAMID_MAX_BITS 256   // bit ring buffer for the reader (~2 frames)
+#define PYRAMID_DATA_SIZE 16 // 128-bit frame, MSB-first
+#define PYRAMID_RAW_BITS  128
+#define PYRAMID_MAX_BITS  256 // bit ring buffer for the reader (~2 frames)
 
 typedef struct {
     fsk_t *modem;                   // FSK demodulator (reader path only)
