@@ -13,8 +13,8 @@ find . \( -not -path "./.git/*" -and -not -path "./firmware/nrf52_sdk/*" -and -n
     -exec sh -c "echo >> {}" \;
 # Apply clang-format on *.c, *.h
 "$(dirname "$0")/format_c.sh"
-# Apply ruff format on the CLI
-(cd "$(git rev-parse --show-toplevel)/software" && uv run ruff format .)
+# Apply ruff format on the CLI and the scripts in resource/tools
+(cd "$(git rev-parse --show-toplevel)/software" && uv run ruff format . ../resource/tools)
 
 
 # Detecting tabs.
