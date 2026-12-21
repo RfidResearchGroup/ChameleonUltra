@@ -2,6 +2,7 @@ import os
 import sys
 import threading
 import time
+from typing import Optional, TextIO
 
 # From https://stackoverflow.com/a/29834357
 
@@ -13,11 +14,9 @@ class OutputGrabber(object):
 
     escape_char = "\b"
 
-    def __init__(self, stream=None, threaded=False):
-        self.origstream = stream
+    def __init__(self, stream: Optional[TextIO] = None, threaded=False):
+        self.origstream: TextIO = sys.stdout if stream is None else stream
         self.threaded = threaded
-        if self.origstream is None:
-            self.origstream = sys.stdout
         self.origstreamfd = self.origstream.fileno()
         self.captured_text = ""
         # Create a pipe so the stream can be captured:

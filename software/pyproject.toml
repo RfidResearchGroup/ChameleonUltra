@@ -22,6 +22,7 @@ ignore-missing-imports = ["PyQt5.*", "pyqtgraph", "matplotlib", "matplotlib.*", 
 [dependency-groups]
 dev = [
     "pyrefly>=1.5.3",
+    "pytest>=8.4.2",
     "ruff>=0.12.8",
 ]
 

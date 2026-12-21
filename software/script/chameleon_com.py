@@ -4,7 +4,7 @@ import struct
 import threading
 import time
 import platform
-from typing import Union
+from typing import Any, Union
 from enum import Enum, auto
 import serial
 import socket
@@ -84,7 +84,8 @@ class ChameleonCom:
         :return:
         """
         return self.transport is not None and (
-            self.transport_type is TransportType.SOCKET or self.transport.is_open
+            self.transport_type is TransportType.SOCKET
+            or (isinstance(self.transport, serial.Serial) and self.transport.is_open)
         )
 
     def open(self, port) -> "ChameleonCom":
@@ -125,6 +126,7 @@ class ChameleonCom:
             assert self.transport is not None
             assert self.transport_type is not TransportType.NONE
             if self.transport_type is TransportType.SERIAL:
+                assert isinstance(self.transport, serial.Serial)
                 try:
                     self.transport.dtr = True  # must make dtr enable
                 except Exception:
@@ -132,6 +134,7 @@ class ChameleonCom:
                     pass
                 self.transport.timeout = THREAD_BLOCKING_TIMEOUT
             else:  # SOCKET
+                assert isinstance(self.transport, socket.socket)
                 self.transport.settimeout(THREAD_BLOCKING_TIMEOUT)
             # clear variable
             self.send_data_queue.queue.clear()
@@ -202,7 +205,7 @@ class ChameleonCom:
             assert self.transport_type is not TransportType.NONE
             if self.transport_type is TransportType.SERIAL:
                 try:
-                    assert self.transport is not None
+                    assert isinstance(self.transport, serial.Serial)
                     data_bytes = bytearray(self.transport.read())
                 except Exception as e:
                     if not self.event_closing.is_set():
@@ -211,6 +214,7 @@ class ChameleonCom:
                     break
             else:  # SOCKET
                 try:
+                    assert isinstance(self.transport, socket.socket)
                     data_bytes = bytearray(self.transport.recv(1024))
                 except socket.timeout:
                     continue
@@ -353,7 +357,7 @@ class ChameleonCom:
             assert self.transport_type is not TransportType.NONE
             if self.transport_type == TransportType.SERIAL:
                 try:
-                    assert self.transport is not None
+                    assert isinstance(self.transport, serial.Serial)
                     # send to device
                     self.transport.write(task["frame"])
                 except Exception as e:
@@ -362,7 +366,7 @@ class ChameleonCom:
                     break
             else:  # SOCKET
                 try:
-                    assert self.transport is not None
+                    assert isinstance(self.transport, socket.socket)
                     self.transport.sendall(task["frame"])
                 except OSError as e:
                     self.transport = None
@@ -435,7 +439,7 @@ class ChameleonCom:
         data: Union[bytes, None] = None,
         status: int = 0,
         callback=None,
-        timeout: int = 3,
+        timeout: float = 3,
         close: bool = False,
     ):
         """
@@ -466,7 +470,12 @@ class ChameleonCom:
             hexdata = data.hex() if data is not None else ""
             print(f"<={color_string((CC, cmd_string.ljust(40)), (CY, hexdata))}")
         data_frame = self.make_data_frame_bytes(cmd, data, status)
-        task = {"cmd": cmd, "frame": data_frame, "timeout": timeout, "close": close}
+        task: dict[str, Any] = {
+            "cmd": cmd,
+            "frame": data_frame,
+            "timeout": timeout,
+            "close": close,
+        }
         if callable(callback):
             task["callback"] = callback
         self.send_data_queue.put(task)
@@ -476,7 +485,7 @@ class ChameleonCom:
         cmd: int,
         data: Union[bytes, None] = None,
         status: int = 0,
-        timeout: int = 3,
+        timeout: float = 3,
     ) -> Response:
         """
             Send cmd to device, and block receive data.

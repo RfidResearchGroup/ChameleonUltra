@@ -40,7 +40,7 @@ class MockDevice(ChameleonCom):
         cmd: int,
         data: Optional[bytes] = None,
         status: int = 0,
-        timeout: int = 3,
+        timeout: float = 3,
     ) -> Response:
         self.calls.append((cmd, data))
         if cmd == Command.GET_DEVICE_MODE:

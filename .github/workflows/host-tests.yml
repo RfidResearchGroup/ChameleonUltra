@@ -1,0 +1,46 @@
+name: Host tests
+
+# Runs software/script/tests without a device. CLI tests talk to mock devices,
+# and codec tests compile firmware sources with the runner's gcc.
+# Tests that need a device skip unless CHAMELEON_PORT is set.
+on:
+  pull_request:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  host-tests:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        # The oldest Python that pyproject.toml allows, and a current one.
+        python: ["3.9", "3.13"]
+    env:
+      # uv downloads this Python if the runner lacks it.
+      UV_PYTHON: ${{ matrix.python }}
+    defaults:
+      run:
+        shell: bash
+        working-directory: software
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Set up uv
+        uses: astral-sh/setup-uv@c771a70e6277c0a99b617c7a806ffedaca235ff9 # v9.0.0
+
+      - name: Install dependencies with uv
+        run: uv sync --dev
+
+      - name: Run host tests
+        working-directory: software/script
+        run: uv run python -m pytest tests -v -rs
