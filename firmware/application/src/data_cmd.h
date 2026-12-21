@@ -195,6 +195,13 @@
 #define DATA_CMD_SEOS_WRITE_EMU_KEYS            (4044)
 #define DATA_CMD_MF1_GET_STRICT_KEY_B_AUTH      (4045)
 #define DATA_CMD_MF1_SET_STRICT_KEY_B_AUTH      (4046)
+#define DATA_CMD_SL1_PROFILE_STATUS             (4060)
+#define DATA_CMD_SL1_PROFILE_BEGIN              (4061)
+#define DATA_CMD_SL1_PROFILE_WRITE              (4062)
+#define DATA_CMD_SL1_PROFILE_SAVE               (4063)
+#define DATA_CMD_SL1_PROFILE_CANCEL             (4064)
+#define DATA_CMD_SL1_PROFILE_CLEAR              (4065)
+#define DATA_CMD_SL1_PROFILE_SET_ENABLED        (4066)
 //
 // ******************************************************************
 
