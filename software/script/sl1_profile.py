@@ -14,7 +14,7 @@ COUNTS = {
     "2k": (128, 32, 1002),
     "4k": (256, 40, 1003),
 }
-COMMANDS = set(range(4045, 4052))
+COMMANDS = set(range(4060, 4067))
 
 
 def fields(value: Any, names: str) -> dict[str, Any]:

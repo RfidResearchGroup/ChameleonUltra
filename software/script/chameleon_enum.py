@@ -63,6 +63,8 @@ class Command(enum.IntEnum):
 
     GET_LONG_PRESS_THRESHOLD = 1041
     SET_LONG_PRESS_THRESHOLD = 1042
+    GET_BLE_ADVERTISING_ENABLE = 1044
+    SET_BLE_ADVERTISING_ENABLE = 1045
 
     HF14A_SCAN = 2000
     MF1_DETECT_SUPPORT = 2001
@@ -109,6 +111,9 @@ class Command(enum.IntEnum):
     JABLOTRON_SCAN = 3019
     JABLOTRON_WRITE_TO_T55XX = 3020
     PYRAMID_SCAN = 3021
+    PARADOX_SCAN = 3022
+    PARADOX_WRITE_TO_T55XX = 3023
+    LF_T55XX_WRITE_FEATURES = 3028  # provisional ID
 
     MF1_WRITE_EMU_BLOCK_DATA = 4000
     HF14A_SET_ANTI_COLL_DATA = 4001
@@ -163,13 +168,15 @@ class Command(enum.IntEnum):
     SEOS_WRITE_EMU_DATA = 4043
     SEOS_WRITE_EMU_KEYS = 4044
 
-    SL1_PROFILE_STATUS = 4045
-    SL1_PROFILE_BEGIN = 4046
-    SL1_PROFILE_WRITE = 4047
-    SL1_PROFILE_SAVE = 4048
-    SL1_PROFILE_CANCEL = 4049
-    SL1_PROFILE_CLEAR = 4050
-    SL1_PROFILE_SET_ENABLED = 4051
+    MF1_GET_STRICT_KEY_B_AUTH = 4045
+    MF1_SET_STRICT_KEY_B_AUTH = 4046
+    SL1_PROFILE_STATUS = 4060
+    SL1_PROFILE_BEGIN = 4061
+    SL1_PROFILE_WRITE = 4062
+    SL1_PROFILE_SAVE = 4063
+    SL1_PROFILE_CANCEL = 4064
+    SL1_PROFILE_CLEAR = 4065
+    SL1_PROFILE_SET_ENABLED = 4066
 
     # ISO14443-4 T=CL emulation
     HF14A_4_APDU_RECV = 6000
@@ -193,6 +200,12 @@ class Command(enum.IntEnum):
     JABLOTRON_GET_EMU_ID = 5011
     IDTECK_SET_EMU_ID = 5012
     IDTECK_GET_EMU_ID = 5013
+    PARADOX_SET_EMU_ID = 5014
+    PARADOX_GET_EMU_ID = 5015
+    INDALA_SET_EMU_ID = 5016
+    INDALA_GET_EMU_ID = 5017
+    INDALA_SCAN = 3026
+    INDALA_WRITE_TO_T55XX = 3027
     EM4X05_SCAN = 3030
     EM4X05_READSNIFF = 3032
     LF_SNIFF = 3031
@@ -341,10 +354,10 @@ class TagSpecificType(enum.IntEnum):
     ioProx = 201
     Pyramid = 202
     # AWID
-    # Paradox
+    Paradox = 203
 
     # PSK Tag-Talk-First      300
-    # Indala
+    Indala = 300
     # Keri
     # NexWatch
     IDTECK = 310
@@ -427,6 +440,8 @@ class TagSpecificType(enum.IntEnum):
             return "HIDProx"
         elif self == TagSpecificType.ioProx:
             return "ioProx"
+        elif self == TagSpecificType.Paradox:
+            return "Paradox"
         elif self == TagSpecificType.Pyramid:
             return "Farpointe/Pyramid"
         elif self == TagSpecificType.PAC:
@@ -437,6 +452,8 @@ class TagSpecificType(enum.IntEnum):
             return "Jablotron"
         elif self == TagSpecificType.IDTECK:
             return "IDTECK"
+        elif self == TagSpecificType.Indala:
+            return "Indala"
         elif self == TagSpecificType.MIFARE_Mini:
             return "Mifare Mini"
         elif self == TagSpecificType.MIFARE_1024:

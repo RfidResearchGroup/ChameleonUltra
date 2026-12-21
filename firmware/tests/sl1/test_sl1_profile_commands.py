@@ -193,32 +193,32 @@ class ProfileCommandTests(unittest.TestCase):
     def output(self):return bytes(self.lib.host_output()[:self.lib.host_get(1)])
     def command(self,index):return self.lib.host_command(index)
 
-    def test_actual_ultra_capabilities_map_4045_to_4051_lite_omits_them(self):
+    def test_actual_ultra_capabilities_map_4060_to_4066_lite_omits_them(self):
         for model,lib in self.libraries.items():
             lib.host_reset();lib.host_capabilities()
             output=bytes(lib.host_output()[:lib.host_get(1)])
             commands=[int.from_bytes(output[i:i+2],'big') for i in range(0,len(output),2)]
-            for command in range(4045,4052):self.assertEqual(commands.count(command),int(model=='ultra'))
+            for command in range(4060,4067):self.assertEqual(commands.count(command),int(model=='ultra'))
         self.lib=self.libraries['lite']
-        for command in range(4045,4052):
+        for command in range(4060,4067):
             self.assertEqual(self.call(command,b'\x01\0')[0],0x67)
             self.assertEqual(self.lib.host_get(2),0)
 
     def test_real_dispatch_mapping_exact_status_and_completed_payload_wiping(self):
         credential=b'NEVER_ECHO_AES!!!'+bytes(range(32))
-        for command in range(4045,4052):
+        for command in range(4060,4067):
             for status in (0x68,0x60,0x70,0x75):
                 self.lib.host_reset();self.lib.host_set(0,status)
                 self.assertEqual(self.call(command,credential),(status,bytes(len(credential))))
-                self.assertEqual(self.lib.host_get(2),command-4044)
+                self.assertEqual(self.lib.host_get(2),command - 4060 + 1)
                 self.assertEqual(self.lib.host_get(11),len(credential))
                 self.assertEqual(bytes(self.lib.host_input()[:len(credential)]),credential)
-                expected=bytes(range(1,15)) if command==4045 and status==0x68 else b''
+                expected=bytes(range(1,15)) if command==4060 and status==0x68 else b''
                 self.assertEqual(self.output(),expected)
                 self.assertNotIn(credential[:16],self.output())
 
     def test_completed_empty_profile_request_is_safe(self):
-        self.assertEqual(self.call(4046,b''),(0x68,b''))
+        self.assertEqual(self.call(4061,b''),(0x68,b''))
         self.assertEqual(self.lib.host_get(2),2)
 
     def test_legacy_image_identity_default_type_delete_invalidate_before_mutation(self):
@@ -292,7 +292,7 @@ class ProfileCommandTests(unittest.TestCase):
 
     def test_quarantine_dispatch_preserves_recovery_lf_nickname_status_and_slot_selection(self):
         self.lib.host_set(5,3)
-        for command in range(4045,4052):
+        for command in range(4060,4067):
             self.assertEqual(self.call(command,b"\x01\0")[0],0x68)
         for command in (1000,1003,5000,6004,6005):
             self.assertEqual(self.call(command,b"\x01")[0],0x68)

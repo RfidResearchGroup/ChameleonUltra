@@ -255,14 +255,14 @@ class ProfileTests(unittest.TestCase):
         cmd.sl1_profile_write(7, 128, bytes(128))
         self.assertEqual(device.calls[-1][1], b"\x01\x07\x00\x80" + bytes(128))
         for method, command in (
-            (cmd.sl1_profile_save, 4048),
-            (cmd.sl1_profile_cancel, 4049),
-            (cmd.sl1_profile_clear, 4050),
+            (cmd.sl1_profile_save, 4063),
+            (cmd.sl1_profile_cancel, 4064),
+            (cmd.sl1_profile_clear, 4065),
         ):
             method(2)
             self.assertEqual(device.calls[-1], (command, b"\x01\x02"))
         cmd.sl1_profile_set_enabled(2, False)
-        self.assertEqual(device.calls[-1], (4051, b"\x01\x02\x00"))
+        self.assertEqual(device.calls[-1], (4066, b"\x01\x02\x00"))
 
     def test_status_and_failure_status(self):
         class Device:

@@ -51,6 +51,8 @@
 #define DATA_CMD_GET_LONG_PRESS_THRESHOLD       (1041)
 #define DATA_CMD_SET_LONG_PRESS_THRESHOLD       (1042)
 #define DATA_CMD_GET_BATTERY_INFO_EX            (1043)
+#define DATA_CMD_GET_BLE_ADVERTISING_ENABLE     (1044)
+#define DATA_CMD_SET_BLE_ADVERTISING_ENABLE     (1045)
 
 //
 // ******************************************************************
@@ -116,11 +118,26 @@
 #define DATA_CMD_IOPROX_WRITE_TO_T55XX          (3011)
 #define DATA_CMD_IOPROX_DECODE_RAW              (3012)
 #define DATA_CMD_IOPROX_COMPOSE_ID              (3013)
+#define DATA_CMD_INDALA_SCAN                    (3026)
+#define DATA_CMD_INDALA_WRITE_TO_T55XX          (3027)
 #define DATA_CMD_LF_T55XX_WRITE                 (3016)
 #define DATA_CMD_IDTECK_WRITE_TO_T55XX          (3018)
 #define DATA_CMD_JABLOTRON_SCAN                 (3019)
 #define DATA_CMD_JABLOTRON_WRITE_TO_T55XX       (3020)
 #define DATA_CMD_PYRAMID_SCAN                   (3021)
+#define DATA_CMD_PARADOX_SCAN                   (3022)
+#define DATA_CMD_PARADOX_WRITE_TO_T55XX         (3023)
+// Provisional ID: 3035 and 3036 are claimed by an open PR.
+#define DATA_CMD_LF_T55XX_WRITE_FEATURES        (3028)
+
+// Optional trailing byte on the *_WRITE_TO_T55XX commands, after the old keys.
+// Without it, the tag is written with no password.
+#define T55XX_WRITE_FLAG_NO_PASSWORD            (0x01)
+#define T55XX_WRITE_FLAG_SET_PASSWORD           (0x02)
+
+// Bits returned by DATA_CMD_LF_T55XX_WRITE_FEATURES.
+// Bit 0: password mode is opt-in and the trailing flag byte above is understood.
+#define T55XX_WRITE_FEATURE_PASSWORD_OPT_IN     (1 << 0)
 
 //
 // ******************************************************************
@@ -176,13 +193,15 @@
 #define DATA_CMD_SEOS_READ_EMU_DATA             (4042)
 #define DATA_CMD_SEOS_WRITE_EMU_DATA            (4043)
 #define DATA_CMD_SEOS_WRITE_EMU_KEYS            (4044)
-#define DATA_CMD_SL1_PROFILE_STATUS             (4045)
-#define DATA_CMD_SL1_PROFILE_BEGIN              (4046)
-#define DATA_CMD_SL1_PROFILE_WRITE              (4047)
-#define DATA_CMD_SL1_PROFILE_SAVE               (4048)
-#define DATA_CMD_SL1_PROFILE_CANCEL             (4049)
-#define DATA_CMD_SL1_PROFILE_CLEAR              (4050)
-#define DATA_CMD_SL1_PROFILE_SET_ENABLED        (4051)
+#define DATA_CMD_MF1_GET_STRICT_KEY_B_AUTH      (4045)
+#define DATA_CMD_MF1_SET_STRICT_KEY_B_AUTH      (4046)
+#define DATA_CMD_SL1_PROFILE_STATUS             (4060)
+#define DATA_CMD_SL1_PROFILE_BEGIN              (4061)
+#define DATA_CMD_SL1_PROFILE_WRITE              (4062)
+#define DATA_CMD_SL1_PROFILE_SAVE               (4063)
+#define DATA_CMD_SL1_PROFILE_CANCEL             (4064)
+#define DATA_CMD_SL1_PROFILE_CLEAR              (4065)
+#define DATA_CMD_SL1_PROFILE_SET_ENABLED        (4066)
 //
 // ******************************************************************
 
@@ -217,6 +236,10 @@
 #define DATA_CMD_JABLOTRON_GET_EMU_ID           (5011)
 #define DATA_CMD_IDTECK_SET_EMU_ID              (5012)
 #define DATA_CMD_IDTECK_GET_EMU_ID              (5013)
+#define DATA_CMD_PARADOX_SET_EMU_ID             (5014)
+#define DATA_CMD_PARADOX_GET_EMU_ID             (5015)
+#define DATA_CMD_INDALA_SET_EMU_ID              (5016)
+#define DATA_CMD_INDALA_GET_EMU_ID              (5017)
 
 #define DATA_CMD_EM4X05_SCAN                    (3030)
 #define DATA_CMD_EM4X05_READSNIFF               (3032)

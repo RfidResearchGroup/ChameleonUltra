@@ -58,13 +58,13 @@ Command numbers below are proposed by this implementation. Clients discover them
 
 | Number | Name | Payload after version/slot |
 | --- | --- | --- |
-| 4045 | `SL1_PROFILE_STATUS` | Empty |
-| 4046 | `SL1_PROFILE_BEGIN` | tag type u16, UID length u8, UID padded to 7 bytes, ATQA[2], SAK u8, ATS length u8, scenario u8, enabled u8, key number u16, AES key[16], ATS bytes |
-| 4047 | `SL1_PROFILE_WRITE` | first block u16, 1–8 complete blocks (16 bytes each) |
-| 4048 | `SL1_PROFILE_SAVE` | Empty |
-| 4049 | `SL1_PROFILE_CANCEL` | Empty |
-| 4050 | `SL1_PROFILE_CLEAR` | Empty |
-| 4051 | `SL1_PROFILE_SET_ENABLED` | enabled u8 |
+| 4060 | `SL1_PROFILE_STATUS` | Empty |
+| 4061 | `SL1_PROFILE_BEGIN` | tag type u16, UID length u8, UID padded to 7 bytes, ATQA[2], SAK u8, ATS length u8, scenario u8, enabled u8, key number u16, AES key[16], ATS bytes |
+| 4062 | `SL1_PROFILE_WRITE` | first block u16, 1–8 complete blocks (16 bytes each) |
+| 4063 | `SL1_PROFILE_SAVE` | Empty |
+| 4064 | `SL1_PROFILE_CANCEL` | Empty |
+| 4065 | `SL1_PROFILE_CLEAR` | Empty |
+| 4066 | `SL1_PROFILE_SET_ENABLED` | enabled u8 |
 
 BEGIN has a fixed 36-byte prefix including version/slot, followed by the ATS. UID padding is zero. Scenario 1 means CardAuth 9004; key number must be 0x9004. Scenario 0 means Classic only and requires enabled/key number/key to be zero. Type is the existing MF1 type ID 1000–1003. No key is built into the firmware. The stage buffer is separate from the live slot. BEGIN replaces a previous staged transaction, WRITE tracks block coverage, and SAVE requires every block. CANCEL erases only the stage buffer. SAVE/CLEAR/SET_ENABLED are rejected while an RF field is present or while in reader mode. A transport disconnect never implicitly commits. The stage is volatile and is lost on reset/sleep; the last successful save is persistent.
 
