@@ -7,7 +7,7 @@ import sys
 import unittest
 from pathlib import Path
 from typing import Optional
-from unittest import main, mock
+from unittest import main
 
 
 SCRIPT_ROOT = Path(__file__).resolve().parents[1]
@@ -59,13 +59,15 @@ class MockDevice(ChameleonCom):
         cmd: int,
         data: Optional[bytes] = None,
         status: int = 0,
-        timeout: int = 3,
+        timeout: float = 3,
     ) -> Response:
         self.calls.append((cmd, data))
         if cmd == Command.GET_DEVICE_MODE:
             return Response(cmd, Status.SUCCESS, b"\x01")
         if cmd == Command.GET_DEVICE_MODEL:
             return Response(cmd, Status.SUCCESS, b"\x00")
+        if cmd == Command.LF_T55XX_WRITE_FEATURES:
+            return Response(cmd, Status.SUCCESS, b"\x01")
         if cmd == Command.GET_ACTIVE_SLOT:
             return Response(cmd, Status.SUCCESS, b"\x01")
         if cmd == Command.PARADOX_GET_EMU_ID:
@@ -168,24 +170,35 @@ class TestParadoxValidation(unittest.TestCase):
         self.assertIn("valid", text)
         self.assertIn("expected 30", text)
 
-    def test_direct_write_warns_before_one_write_and_one_read(self):
+    def test_direct_write_sets_no_password_by_default(self):
         events: list[str] = []
         device = MockDevice(events=events)
-        warning_output = []
 
-        def record_print(*args, **kwargs):
-            text = " ".join(str(arg) for arg in args)
-            if "password mode" in text:
-                events.append("warning")
-            warning_output.append(text)
+        output = run_write(LFParadoxWriteT55xx, ["--id", VALID_DATA.hex()], device)
 
-        with mock.patch("builtins.print", side_effect=record_print):
-            run_write(LFParadoxWriteT55xx, ["--id", VALID_DATA.hex()], device)
-
-        self.assertEqual(events, ["warning", "write", "scan"])
-        self.assertEqual(len(command_calls(device, Command.PARADOX_WRITE_TO_T55XX)), 1)
+        self.assertEqual(events, ["write", "scan"])
+        self.assertNotIn("WARNING", output)
+        write_calls = command_calls(device, Command.PARADOX_WRITE_TO_T55XX)
+        self.assertEqual(len(write_calls), 1)
         self.assertEqual(len(command_calls(device, Command.PARADOX_SCAN)), 1)
-        self.assertTrue(any("20206666" in line for line in warning_output))
+        payload = write_calls[0][1]
+        assert payload is not None
+        self.assertEqual(payload[6:10], bytes(4))
+        self.assertEqual(payload[-1], 0x01)
+
+    def test_direct_write_with_password_sends_it_and_the_flag(self):
+        device = MockDevice()
+
+        run_write(
+            LFParadoxWriteT55xx,
+            ["--id", VALID_DATA.hex(), "--password", "11223344"],
+            device,
+        )
+
+        payload = command_calls(device, Command.PARADOX_WRITE_TO_T55XX)[0][1]
+        assert payload is not None
+        self.assertEqual(payload[6:10], bytes.fromhex("11223344"))
+        self.assertEqual(payload[-1], 0x02)
 
     def test_padding_difference_still_verifies_the_same_44_bits(self):
         input_data = VALID_DATA[:-1] + bytes([VALID_DATA[-1] | 0x0F])
@@ -247,15 +260,9 @@ class TestParadoxValidation(unittest.TestCase):
                 events: list[str] = []
                 device = MockDevice(events=events)
 
-                def record_print(*args, **kwargs):
-                    text = " ".join(str(arg) for arg in args)
-                    if "password mode" in text:
-                        events.append("warning")
+                run_write(unit_class, argv, device)
 
-                with mock.patch("builtins.print", side_effect=record_print):
-                    run_write(unit_class, argv, device)
-
-                self.assertEqual(events, ["warning", "write", "scan"])
+                self.assertEqual(events, ["write", "scan"])
                 self.assertEqual(
                     len(command_calls(device, Command.PARADOX_WRITE_TO_T55XX)), 1
                 )

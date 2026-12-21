@@ -21,7 +21,8 @@ from chameleon_utils import ArgsParserError  # noqa: E402
 
 
 TEST_ID = bytes.fromhex("123456789AB0")
-EXPECTED_WRITE_PAYLOAD = TEST_ID + bytes.fromhex("20206666 51243648 19920427")
+# No password asked for: a blank block 7 key, the default old keys, then the no-password flag
+EXPECTED_WRITE_PAYLOAD = TEST_ID + bytes.fromhex("00000000 20206666 51243648 19920427 01")
 
 
 class MockDevice(ChameleonCom):
@@ -39,13 +40,15 @@ class MockDevice(ChameleonCom):
         cmd: int,
         data: Optional[bytes] = None,
         status: int = 0,
-        timeout: int = 3,
+        timeout: float = 3,
     ) -> Response:
         self.calls.append((cmd, data))
         if cmd == Command.GET_DEVICE_MODE:
             return Response(cmd, Status.SUCCESS, b"\x01")
         if cmd == Command.GET_DEVICE_MODEL:
             return Response(cmd, Status.SUCCESS, b"\x00")
+        if cmd == Command.LF_T55XX_WRITE_FEATURES:
+            return Response(cmd, Status.SUCCESS, b"\x01")
         if cmd == Command.PARADOX_SCAN:
             return Response(cmd, Status.LF_TAG_OK, TEST_ID)
         return Response(cmd, Status.LF_TAG_OK)
@@ -58,11 +61,11 @@ class TestParadoxT5577Command(unittest.TestCase):
 
         command.paradox_write_to_t55xx(TEST_ID)
 
+        write_calls = [
+            call for call in device.calls if call[0] == Command.PARADOX_WRITE_TO_T55XX
+        ]
         self.assertEqual(
-            device.calls,
-            [
-                (Command.PARADOX_WRITE_TO_T55XX, EXPECTED_WRITE_PAYLOAD),
-            ],
+            write_calls, [(Command.PARADOX_WRITE_TO_T55XX, EXPECTED_WRITE_PAYLOAD)]
         )
 
     def test_api_rejects_wrong_id_length_before_device_call(self):

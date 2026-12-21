@@ -1,31 +1,10 @@
 {
   "errors": [
     {
-      "column": 62,
-      "path": "script/chameleon_cmd.py",
-      "name": "bad-argument-type",
-      "concise_description": "Argument `float` is not assignable to parameter `timeout` with type `int` in function `chameleon_com.ChameleonCom.send_cmd_sync`",
-      "severity": "error"
-    },
-    {
       "column": 17,
       "path": "script/chameleon_com.py",
       "name": "missing-attribute",
       "concise_description": "Object of class `Serial` has no attribute `shutdown`",
-      "severity": "error"
-    },
-    {
-      "column": 65,
-      "path": "script/tests/test_paradox_validation.py",
-      "name": "bad-argument-type",
-      "concise_description": "Argument `bytearray` is not assignable to parameter `raw_bytes` with type `bytes` in function `chameleon_cli_unit.paradox_crc_info`",
-      "severity": "error"
-    },
-    {
-      "column": 51,
-      "path": "script/tests/test_paradox_validation.py",
-      "name": "bad-argument-type",
-      "concise_description": "Argument `bytearray` is not assignable to parameter `raw_bytes` with type `bytes` in function `chameleon_cli_unit.paradox_crc_status`",
       "severity": "error"
     }
   ]
