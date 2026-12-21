@@ -95,7 +95,6 @@ static void pwm_timer_counter_init(void) {
 
     nrfx_timer_config_t timer_cfg = NRFX_TIMER_DEFAULT_CONFIG;
     timer_cfg.mode = NRF_TIMER_MODE_COUNTER;
-    timer_cfg.bit_width = NRF_TIMER_BIT_WIDTH_32;
 
     err_code = nrfx_timer_init(&m_pwm_timer_counter, &timer_cfg, NULL);
     APP_ERROR_CHECK(err_code);
@@ -220,8 +219,8 @@ void lf_125khz_radio_gpiote_capture_enable(void) {
 
 uint32_t lf_125khz_radio_edge_interval(void) {
     uint32_t count = nrfx_timer_capture_get(&m_pwm_timer_counter, NRF_TIMER_CC_CHANNEL0);
-    // Unsigned subtraction handles counter wrap; never clear it in the ISR.
-    uint32_t interval = count - m_last_edge_count;
+    // The counter is 16 bits wide: the cast handles its wrap. Never clear it in the ISR.
+    uint32_t interval = (uint16_t)(count - m_last_edge_count);
     m_last_edge_count = count;
     return interval;
 }
