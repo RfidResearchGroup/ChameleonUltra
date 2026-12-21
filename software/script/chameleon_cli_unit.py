@@ -6552,16 +6552,54 @@ class LFEMRead(ReaderRequiredUnit):
         print(f"{TagSpecificType(data[0])}: {color_string((CG, data[1].hex()))}")
 
 
+def add_em4x05_password_arg(parser: ArgumentParserNoExit, help_text: str):
+    parser.add_argument(
+        "--pwd", type=str, default=None, metavar="<hex>", help=f"{help_text} (8 hex)"
+    )
+
+
+def parse_em4x05_password(value: Union[str, None]) -> Union[bytes, None]:
+    if value is None:
+        return None
+    if not re.fullmatch(r"[0-9a-fA-F]{8}", value):
+        raise ArgsParserError("--pwd must be 8 hex characters")
+    return bytes.fromhex(value)
+
+
 @lf_em_410x.command("write")
 class LFEM410xWriteT55xx(LFEMIdArgsUnit, T55xxPasswordArgsUnit, ReaderRequiredUnit):
     def args_parser(self) -> ArgumentParserNoExit:
         parser = ArgumentParserNoExit()
-        parser.description = "Write em410x id to t55xx"
+        parser.description = "Write em410x id to t55xx (or to em4x05 with --em4x05)"
         self.add_card_arg(parser, required=True)
+        parser.add_argument(
+            "--em4x05",
+            action="store_true",
+            help="Write to an EM4205/EM4305 tag instead of a T55xx (10 hex ID only)",
+        )
+        add_em4x05_password_arg(
+            parser, "LOGIN password of a protected EM4x05 tag, needs --em4x05"
+        )
         return self.add_password_arg(parser)
 
     def on_exec(self, args: argparse.Namespace):
         id_hex = args.id
+        if args.pwd is not None and not args.em4x05:
+            raise ArgsParserError("--pwd is used only with --em4x05.")
+        if args.em4x05:
+            if args.password is not None or args.current_password is not None:
+                raise ArgsParserError(
+                    "--password and --current-password are for T55xx tags, use --pwd with --em4x05."
+                )
+            if len(id_hex) != 10:
+                raise ArgsParserError(
+                    "Writing to EM4x05 supports only 5-byte EM410X (10 hex) IDs."
+                )
+            self.cmd.em410x_write_to_em4x05(
+                bytes.fromhex(id_hex), parse_em4x05_password(args.pwd)
+            )
+            print(f" - EM410x ID written to EM4x05 and verified: {id_hex}")
+            return
         if len(id_hex) not in (10, 26):
             raise ArgsParserError(
                 "Writing to T55xx supports 5-byte EM410X (10 hex) or 13-byte Electra (26 hex) IDs."
@@ -9010,29 +9048,86 @@ class LFEm4x05Read(ReaderRequiredUnit):
         parser.description = (
             "Scan EM4x05 or EM4x69 tag (reader-talk-first) and print config, UID"
         )
+        add_em4x05_password_arg(
+            parser, "LOGIN password, used only if the tag is read protected"
+        )
         return parser
 
     def on_exec(self, args: argparse.Namespace):
-        try:
-            pwd = int(args.pwd, 16) if hasattr(args, "pwd") and args.pwd else 0
-        except ValueError:
-            print(f"{CR}Invalid password, expected hex{C0}")
-            return
-        (config, uid, uid_hi, is_em4x69, uid_block) = self.cmd.em4x05_scan(pwd=pwd)
+        pwd = parse_em4x05_password(args.pwd)
+        (config, uid, uid_hi, is_em4x69, uid_block) = self.cmd.em4x05_scan(
+            pwd=int.from_bytes(pwd, "big") if pwd else 0
+        )
         tag_label = "EM4x69" if is_em4x69 else "EM4x05"
-        rl = bool((config >> 6) & 1)
+        read_login = bool((config >> 18) & 1)
         print(f" Tag type : {CG}{tag_label}{C0}")
         print(f" Config   : {CG}{config:#010x}{C0}")
         print(f" UID block: {CG}{uid_block}{C0}")
-        if rl:
+        if read_login:
             print(
-                f" Auth     : {CG}LOGIN used (pwd={args.pwd.upper() if hasattr(args, 'pwd') and args.pwd else '00000000'}){C0}"
+                f" Auth     : {CG}LOGIN used (pwd={pwd.hex().upper() if pwd else '00000000'}){C0}"
             )
-        if is_em4x69:
-            uid64 = (uid_hi << 32) | uid
-            print(f" UID (64) : {CG}{uid64:016x}{C0}")
-        else:
-            print(f" UID      : {CG}{uid:08x}{C0}")
+        print(f" UID      : {CG}{uid:08x}{C0}")
+
+
+@lf_em_4x05.command("rdbl")
+class LFEm4x05ReadBlock(ReaderRequiredUnit):
+    def args_parser(self) -> ArgumentParserNoExit:
+        parser = ArgumentParserNoExit()
+        parser.description = "Read one word of an EM4205/EM4305 tag"
+        parser.add_argument(
+            "-b",
+            "--blk",
+            type=int,
+            required=True,
+            metavar="<dec>",
+            help="Word address, 0..15",
+        )
+        add_em4x05_password_arg(parser, "Password; LOGIN is sent before the read")
+        return parser
+
+    def on_exec(self, args: argparse.Namespace):
+        if not 0 <= args.blk <= 15:
+            raise ArgsParserError("--blk must be 0..15")
+        if args.blk == 2:
+            raise ArgsParserError("Word 2 holds the password and can never be read")
+        word = self.cmd.em4x05_read_word(args.blk, parse_em4x05_password(args.pwd))
+        print(f" - Word {args.blk}: {CG}{word:08X}{C0}")
+
+
+@lf_em_4x05.command("wrbl")
+class LFEm4x05WriteBlock(ReaderRequiredUnit):
+    def args_parser(self) -> ArgumentParserNoExit:
+        parser = ArgumentParserNoExit()
+        parser.description = "Write one word of an EM4205/EM4305 tag (not read back)"
+        parser.add_argument(
+            "-b",
+            "--blk",
+            type=int,
+            required=True,
+            metavar="<dec>",
+            help="Word address, 0..15",
+        )
+        parser.add_argument(
+            "-d",
+            "--data",
+            type=str,
+            required=True,
+            metavar="<hex>",
+            help="Word value (8 hex)",
+        )
+        add_em4x05_password_arg(parser, "Password; LOGIN is sent before the write")
+        return parser
+
+    def on_exec(self, args: argparse.Namespace):
+        if not 0 <= args.blk <= 15:
+            raise ArgsParserError("--blk must be 0..15")
+        if not re.fullmatch(r"[0-9a-fA-F]{8}", args.data):
+            raise ArgsParserError("--data must be 8 hex characters")
+        self.cmd.em4x05_write_word(
+            args.blk, int(args.data, 16), parse_em4x05_password(args.pwd)
+        )
+        print(f" - Word {args.blk} written: {args.data.upper()}")
 
 
 @lf.command("sniff")

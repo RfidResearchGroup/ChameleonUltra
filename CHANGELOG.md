@@ -3,6 +3,7 @@ All notable changes to this project will be documented in this file.
 This project uses the changelog in accordance with [keepchangelog](http://keepachangelog.com/). Please use this to write notable changes, which is not the same as git commit log...
 
 ## [unreleased][unreleased]
+ - Added EM4205/EM4305 writing: `lf em 410x write --em4x05` clones an EM410x ID, `lf em 4x05 rdbl`/`wrbl` read and write one word. The EM4x05 reader now follows the datasheet frame format, decodes the tag answer with hardware edge timing, and logs in only when the config word is read protected (@dobrozhanskyi)
  - Fix MIFARE Classic emulation refusing Key B authentication on sectors where Key B is readable, a v2.2 change that broke some readers. `hf mf econfig --enable_strict_key_b_auth` turns the strict check back on (@unkernet)
  - Fix LF Viking reads failing when nothing disturbs the field (@mfcarroll)
  - Fix LF Viking reads sometimes reporting a wrong card number (@mfcarroll)

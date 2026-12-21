@@ -201,6 +201,9 @@ class Command(enum.IntEnum):
     INDALA_WRITE_TO_T55XX = 3027
     EM4X05_SCAN = 3030
     EM4X05_READSNIFF = 3032
+    EM410X_WRITE_TO_EM4X05 = 3037
+    EM4X05_WRITE_WORD = 3035
+    EM4X05_READ_WORD = 3036
     LF_SNIFF = 3031
 
 
@@ -220,6 +223,8 @@ class Status(enum.IntEnum):
     LF_TAG_OK = 0x40
     # Unable to search for a valid EM410X tag
     LF_TAG_NO_FOUND = 0x41
+    # The tag wants a LOGIN with a password we did not give or that it refused
+    LF_TAG_LOGIN_REQUIRED = 0x42
 
     # The parameters passed by the BLE instruction are wrong, or the parameters passed
     # by calling some functions are wrong
@@ -232,6 +237,8 @@ class Status(enum.IntEnum):
     FLASH_WRITE_FAIL = 0x70
     FLASH_READ_FAIL = 0x71
     INVALID_SLOT_TYPE = 0x72
+    # The command ran but failed (for example a write that did not verify)
+    CMD_ERR = 0x75
 
     def __str__(self):
         if self == Status.HF_TAG_OK:
@@ -256,6 +263,8 @@ class Status(enum.IntEnum):
             return "LF tag operation succeeded"
         elif self == Status.LF_TAG_NO_FOUND:
             return "LF tag not found"
+        elif self == Status.LF_TAG_LOGIN_REQUIRED:
+            return "LF tag requires a password"
         elif self == Status.PAR_ERR:
             return "API request fail, param error"
         elif self == Status.DEVICE_MODE_ERROR:
@@ -272,6 +281,8 @@ class Status(enum.IntEnum):
             return "Flash read failed"
         elif self == Status.INVALID_SLOT_TYPE:
             return "Invalid card type in slot"
+        elif self == Status.CMD_ERR:
+            return "Command failed"
         return "Invalid status"
 
 
