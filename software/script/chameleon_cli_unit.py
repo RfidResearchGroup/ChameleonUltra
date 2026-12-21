@@ -6866,7 +6866,7 @@ def jablotron_card_id(raw_bytes: bytes) -> int:
     return card_id
 
 
-def paradox_fields(raw_bytes: bytes) -> tuple[int, int, int]:
+def paradox_fields(raw_bytes: Union[bytes, bytearray]) -> tuple[int, int, int]:
     """Extract Paradox facility, card number, and CRC fields."""
     if len(raw_bytes) != 6:
         raise ValueError("Paradox data must be exactly 6 bytes")
@@ -6905,7 +6905,7 @@ def _paradox_crc_for_fields(facility_code: int, card_number: int) -> int:
     return crc ^ 0x06
 
 
-def paradox_crc_info(raw_bytes: bytes) -> tuple[int, int, bool, bool]:
+def paradox_crc_info(raw_bytes: Union[bytes, bytearray]) -> tuple[int, int, bool, bool]:
     """Return stored CRC, expected CRC, field match, and canonical-layout status."""
     if len(raw_bytes) != 6:
         raise ValueError("Paradox data must be exactly 6 bytes")
@@ -6916,7 +6916,7 @@ def paradox_crc_info(raw_bytes: bytes) -> tuple[int, int, bool, bool]:
     return stored_crc, expected_crc, stored_crc == expected_crc, canonical_layout
 
 
-def paradox_crc_status(raw_bytes: bytes) -> str:
+def paradox_crc_status(raw_bytes: Union[bytes, bytearray]) -> str:
     """Describe CRC result without calling noncanonical frame data valid."""
     stored_crc, expected_crc, matches, canonical_layout = paradox_crc_info(raw_bytes)
     if canonical_layout and matches:
