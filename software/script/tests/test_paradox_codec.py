@@ -68,7 +68,7 @@ static const uint8_t expected_stream[BUFFER_BYTES] = {
 };
 
 static const uint32_t expected_t55xx_blocks[PARADOX_T55XX_BLOCK_COUNT] = {
-    0x00107070,
+    0x00107060,  /* FSK2a RF/50, three blocks, no password: as Proxmark3 writes it */
     0x0F555555,
     0x6595A656,
     0x66956A9A,
