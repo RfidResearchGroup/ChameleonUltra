@@ -893,19 +893,23 @@ class ChameleonCMD:
         return resp
 
     @expect_response(Status.LF_TAG_OK)
-    def hidprox_raw_write_to_t55xx(self, raw: int):
+    def hidprox_raw_write_to_t55xx(
+        self,
+        raw: int,
+        password: Union[bytes, None] = None,
+        current_password: Union[bytes, None] = None,
+    ):
         """
         Write a HID Prox raw payload into T55XX.
 
         :param raw: the 44-bit payload
+        :param password: 4-byte T55xx password to set; None (default) sets no password
+        :param current_password: 4-byte password the tag is protected with now, if known
         :return:
         """
-        data = struct.pack(
-            f"!B6s4s{4 * len(old_keys)}s",
-            HIDPROX_RAW_BITS,
-            raw.to_bytes(6, "big"),
-            new_key,
-            b"".join(old_keys),
+        data = (
+            struct.pack("!B6s", HIDPROX_RAW_BITS, raw.to_bytes(6, "big"))
+            + self._t55xx_key_tail(password, current_password)
         )
         return self.device.send_cmd_sync(Command.HIDPROX_RAW_WRITE_TO_T55XX, data)
 
