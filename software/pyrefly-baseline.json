@@ -13,20 +13,6 @@
       "name": "missing-attribute",
       "concise_description": "Object of class `Serial` has no attribute `shutdown`",
       "severity": "error"
-    },
-    {
-      "column": 65,
-      "path": "script/tests/test_paradox_validation.py",
-      "name": "bad-argument-type",
-      "concise_description": "Argument `bytearray` is not assignable to parameter `raw_bytes` with type `bytes` in function `chameleon_cli_unit.paradox_crc_info`",
-      "severity": "error"
-    },
-    {
-      "column": 51,
-      "path": "script/tests/test_paradox_validation.py",
-      "name": "bad-argument-type",
-      "concise_description": "Argument `bytearray` is not assignable to parameter `raw_bytes` with type `bytes` in function `chameleon_cli_unit.paradox_crc_status`",
-      "severity": "error"
     }
   ]
 }
