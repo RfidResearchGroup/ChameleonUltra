@@ -1,13 +1,6 @@
 {
   "errors": [
     {
-      "column": 62,
-      "path": "script/chameleon_cmd.py",
-      "name": "bad-argument-type",
-      "concise_description": "Argument `float` is not assignable to parameter `timeout` with type `int` in function `chameleon_com.ChameleonCom.send_cmd_sync`",
-      "severity": "error"
-    },
-    {
       "column": 17,
       "path": "script/chameleon_com.py",
       "name": "missing-attribute",

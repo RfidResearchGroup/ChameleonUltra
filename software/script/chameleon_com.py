@@ -439,7 +439,7 @@ class ChameleonCom:
         data: Union[bytes, None] = None,
         status: int = 0,
         callback=None,
-        timeout: int = 3,
+        timeout: float = 3,
         close: bool = False,
     ):
         """
@@ -485,7 +485,7 @@ class ChameleonCom:
         cmd: int,
         data: Union[bytes, None] = None,
         status: int = 0,
-        timeout: int = 3,
+        timeout: float = 3,
     ) -> Response:
         """
             Send cmd to device, and block receive data.
