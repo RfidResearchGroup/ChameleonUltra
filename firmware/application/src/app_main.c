@@ -93,6 +93,9 @@ static uint32_t m_gpregret_val;
 // Bit 1 not 0, because the bootloader clears bit 0 as part of BOOTLOADER_SKIP_CRC
 #define RESET_ON_LF_FIELD_EXISTS_Msk (2UL)
 
+// Set by a bootloader that starts the app only after button A is released. A real press of A then reads low at boot.
+#define BOOTLOADER_HELD_BUTTON_A_Msk (4UL)
+
 // SDK BOOTLOADER_DFU_SKIP_CRC: skip CRC on the next boot
 // Without this set it only skips CRC for a wake caused by a button press
 #define BOOTLOADER_SKIP_CRC          (0xA9UL)
@@ -1235,12 +1238,14 @@ static void ble_passkey_init(void) {
 
 /**@brief True if the wake-up source appears to be button A alone (A's latch is set and B's isn't), but A reads low
  * now. A real press is still being held when the app starts, and a static spike is over by then. Button B can't be
- * judged this way, because the bootloader waits for B to be released. Call this before anything clears GPIO LATCH.
- * Reading A this way stops presses on A from being detected, so call it before button_init(), which turns that
- * back on.
+ * judged this way, because the bootloader waits for B to be released. If a bootloader waits for A as well, it sets
+ * BOOTLOADER_HELD_BUTTON_A_Msk in GPREGRET2, and the wake counts as a press. Call this before anything clears
+ * GPIO LATCH. Reading A this way stops presses on A from being detected, so call it before button_init(), which
+ * turns that back on.
  */
 static bool is_static_button_wake(void) {
     if (!(NRF_POWER->RESETREAS & POWER_RESETREAS_OFF_Msk)) return false;
+    if (NRF_POWER->GPREGRET2 & BOOTLOADER_HELD_BUTTON_A_Msk) return false;
     bool a = nrf_gpio_pin_latch_get(BUTTON_2);
     bool b = nrf_gpio_pin_latch_get(BUTTON_1);
     nrf_gpio_cfg_input(BUTTON_2, NRF_GPIO_PIN_PULLDOWN);
