@@ -3,6 +3,7 @@ All notable changes to this project will be documented in this file.
 This project uses the changelog in accordance with [keepchangelog](http://keepachangelog.com/). Please use this to write notable changes, which is not the same as git commit log...
 
 ## [unreleased][unreleased]
+ - Fix `MF1_ENC_NESTED_ACQUIRE`: `sector_count` is honoured as a count instead of an end sector, and the reply contains exactly the requested sectors in acquisition order instead of uninitialized stack data when `starting_sector > 0`; `hf mf senested` indexes the reply accordingly (@Arteiimis)
  - Fix MIFARE Classic emulation refusing Key B authentication on sectors where Key B is readable, a v2.2 change that broke some readers. `hf mf econfig --enable_strict_key_b_auth` turns the strict check back on (@unkernet)
  - Fix LF Viking reads failing when nothing disturbs the field (@mfcarroll)
  - Fix LF Viking reads sometimes reporting a wrong card number (@mfcarroll)
