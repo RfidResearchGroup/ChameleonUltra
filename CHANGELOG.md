@@ -3,6 +3,7 @@ All notable changes to this project will be documented in this file.
 This project uses the changelog in accordance with [keepchangelog](http://keepachangelog.com/). Please use this to write notable changes, which is not the same as git commit log...
 
 ## [unreleased][unreleased]
+ - Fixed 14A tag emulation being rejected as a clone by IronLogic CP-Z-2 (mod MF-I) firmware 7.28 readers: after their anti-clone probe (a 7-bit HALT with ZERO on, a REQA right after the SAK with ZERO off) the SELECT that comes with no anticollision now gets no reply, as with an original chip (@mishamyte)
  - Fix MIFARE Classic emulation refusing Key B authentication on sectors where Key B is readable, a v2.2 change that broke some readers. `hf mf econfig --enable_strict_key_b_auth` turns the strict check back on (@unkernet)
  - Fix LF Viking reads failing when nothing disturbs the field (@mfcarroll)
  - Fix LF Viking reads sometimes reporting a wrong card number (@mfcarroll)
@@ -20,7 +21,6 @@ This project uses the changelog in accordance with [keepchangelog](http://keepac
  - Fixed hf 14a APDU (6004) and EMV scan (6005) returning only the first block of a chained card response (@whitewhidow)
  - Fix hf 14a sniff showing a wrong key from two failed MIFARE Classic authentications (@unkernet)
  - Changed LF T55xx write commands to leave the tag without a password unless one is requested. Write commands take an optional trailing flags byte (0x01 no password, 0x02 set the given key as password); without it no password is set. Tags protected by earlier firmware can still be rewritten. New command 3028 reports T55xx write features. CLI write and clone commands gain `--password`, and `--current-password` to rewrite or unlock a tag protected with a password of your own (#436) (@mfcarroll, @naaraxi)
- - Fixed 14A tag emulation being rejected as a clone by protected readers that probe with a 7-bit HALT, e.g. IronLogic CP-Z-2 (mod MF-I) firmware 7.28: the SELECT that follows the probe now gets no reply, as with an original chip (@mishamyte)
 
 ## [v2.3.0][2026-10-24]
  - Added Farpointe/Pyramid LF protocol support: read and emulate (FSK2a, RF/50)

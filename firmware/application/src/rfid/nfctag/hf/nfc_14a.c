@@ -39,6 +39,11 @@ NRF_LOG_MODULE_REGISTER();
 
 //14443A protocol status machine
 nfc_tag_14a_state_t m_tag_state_14a = NFC_TAG_STATE_14A_IDLE;
+// True from our SAK until nfc_tag_14a_data_process() takes the next frame (frames its length check drops don't count).
+// Not reset on field loss: read only while the state is ACTIVE.
+static bool m_first_after_select = false;
+// Set on every entry to READY: whether it follows a REQA probe, so a SELECT with no anticollision gets no answer
+static bool m_skip_bare_select = false;
 
 // 14443A protocol processor
 nfc_tag_14a_handler_t m_tag_handler = {
@@ -370,6 +375,8 @@ void nfc_tag_14a_data_process(uint8_t *p_data) {
     if (m_sniff_cb != NULL) {
         m_sniff_cb(p_data, szDataBits);
     }
+    bool firstAfterSelect = m_first_after_select;
+    m_first_after_select = false;
     // Manually draw frame, separate data and strange school inspection
 #if !NFC_TAG_14A_RX_PARITY_AUTO_DEL_ENABLE
     if (szDataBits >= 9) {
@@ -394,10 +401,14 @@ void nfc_tag_14a_data_process(uint8_t *p_data) {
         // The trigger conditions are: REQA response in non -Halt mode
         // Temporary through: Wupa response in non -choice state, no matter what state is in the state, you can use the Wupa instruction to wake up
         if ((szDataBits == 7) && ((isREQA && m_tag_state_14a != NFC_TAG_STATE_14A_HALTED) || isWUPA)) {
-            bool afterProbe = (m_tag_state_14a == NFC_TAG_STATE_14A_HALT_PROBE);
+            bool afterHaltProbe = (m_tag_state_14a == NFC_TAG_STATE_14A_HALT_PROBE);
+            bool afterReqaProbe = (m_tag_state_14a == NFC_TAG_STATE_14A_REQA_PROBE);
             // Received 7-bit command (REQA or WUPA) while the tag is active — reset state machine
-            if (m_tag_state_14a != NFC_TAG_STATE_14A_IDLE && m_tag_state_14a != NFC_TAG_STATE_14A_HALTED && !afterProbe) {
-                m_tag_state_14a = NFC_TAG_STATE_14A_IDLE;
+            if (m_tag_state_14a != NFC_TAG_STATE_14A_IDLE && m_tag_state_14a != NFC_TAG_STATE_14A_HALTED && !afterHaltProbe && !afterReqaProbe) {
+                // With ZERO off, IronLogic readers send a REQA as the first frame after the SAK instead of 50(7) 40(7):
+                // probe as well, but then drop only the bare SELECT (where OTP 1 pauses) and answer an anticollision
+                m_tag_state_14a = (isREQA && firstAfterSelect && m_tag_state_14a == NFC_TAG_STATE_14A_ACTIVE)
+                                  ? NFC_TAG_STATE_14A_REQA_PROBE : NFC_TAG_STATE_14A_IDLE;
                 return;
             }
             // The receiver of the 14A communication is notified, the internal state machine is reset
@@ -408,12 +419,13 @@ void nfc_tag_14a_data_process(uint8_t *p_data) {
             if (auto_coll_res != NULL) {
                 // The status machine is set to the preparation state, and the next operation is to enter the card selection link.
                 // After a HALT probe stay idle instead, as an original chip does after the reader's RF pause.
-                m_tag_state_14a = afterProbe ? NFC_TAG_STATE_14A_IDLE : NFC_TAG_STATE_14A_READY;
+                m_tag_state_14a = afterHaltProbe ? NFC_TAG_STATE_14A_IDLE : NFC_TAG_STATE_14A_READY;
                 if (!m_sniff_passive) {
                     // After receiving the WUPA or REQA instruction, we need to reply to ATQA
                     nfc_tag_14a_tx_bytes(auto_coll_res->atqa, 2, false);
                     // NRF_LOG_INFO("ATQA reply: %02x%02x", auto_coll_res->atqa[0], auto_coll_res->atqa[1]);
                 }
+                m_skip_bare_select = afterReqaProbe;
             } else {
                 m_tag_state_14a = NFC_TAG_STATE_14A_IDLE;
                 NRF_LOG_INFO("Auto anti-collision resource no exists.");
@@ -439,8 +451,9 @@ void nfc_tag_14a_data_process(uint8_t *p_data) {
         case NFC_TAG_STATE_14A_HALTED: {
             break;
         }
-        // A byte frame instead of REQA/WUPA ends the HALT probe, without a reply
-        case NFC_TAG_STATE_14A_HALT_PROBE: {
+        // A byte frame instead of REQA/WUPA ends either probe, without a reply
+        case NFC_TAG_STATE_14A_HALT_PROBE:
+        case NFC_TAG_STATE_14A_REQA_PROBE: {
             m_tag_state_14a = NFC_TAG_STATE_14A_IDLE;
             break;
         }
@@ -534,6 +547,7 @@ void nfc_tag_14a_data_process(uint8_t *p_data) {
             }
             // Incoming SELECT ALL for any cascade level
             if (szDataBits == 16 && p_data[1] == 0x20) {
+                m_skip_bare_select = false;
                 if (!m_sniff_passive) {
                     nfc_tag_14a_tx_bytes(uid, 5, false);
                 }
@@ -542,6 +556,11 @@ void nfc_tag_14a_data_process(uint8_t *p_data) {
             }
             // Incoming SELECT CLx for any cascade level
             if (szDataBits == 72 && p_data[1] == 0x70) {
+                // Bare SELECT after a REQA probe
+                if (m_skip_bare_select) {
+                    m_tag_state_14a = NFC_TAG_STATE_14A_IDLE;
+                    break;
+                }
                 if (memcmp(&p_data[2], uid, 4) == 0) {
                     bool cl_finished = (*auto_coll_res->size == NFC_TAG_14A_UID_SINGLE_SIZE && level == NFC_TAG_14A_CASCADE_LEVEL_1) ||
                                        (*auto_coll_res->size == NFC_TAG_14A_UID_DOUBLE_SIZE && level == NFC_TAG_14A_CASCADE_LEVEL_2) ||
@@ -550,6 +569,7 @@ void nfc_tag_14a_data_process(uint8_t *p_data) {
                     if (cl_finished) {
                         // NRF_LOG_INFO("[MFEMUL_SELECT] m_tag_state_14a = MFEMUL_WORK");
                         m_tag_state_14a = NFC_TAG_STATE_14A_ACTIVE;
+                        m_first_after_select = true;
                         if (!m_sniff_passive) {
                             nfc_tag_14a_tx_bytes(auto_coll_res->sak, 1, true);
                         }
