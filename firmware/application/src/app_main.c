@@ -13,7 +13,10 @@
 #include "nrf_drv_gpiote.h"
 #include "nrf_drv_rng.h"
 #include "nfc_mf1.h"         // for nfc_tag_mf1_prng_seed
+#include "nrf_clock.h"
 #include "nrf_power.h"
+#include "nrf_rng.h"
+#include "nrf_sdh.h"
 #include "nrf_pwr_mgmt.h"
 #include "nrfx_nfct.h"
 #include "nrfx_power.h"
@@ -81,7 +84,13 @@ static uint32_t m_reset_source;
 static uint32_t m_gpregret_val;
 
 #define GPREGRET_CLEAR_VALUE_DEFAULT (0xFFFFFFFFUL)
-#define RESET_ON_LF_FIELD_EXISTS_Msk (1UL)
+
+// Bit 1 not 0, because the bootloader clears bit 0 as part of BOOTLOADER_SKIP_CRC
+#define RESET_ON_LF_FIELD_EXISTS_Msk (2UL)
+
+// SDK BOOTLOADER_DFU_SKIP_CRC: skip CRC on the next boot
+// Without this set it only skips CRC for a wake caused by a button press
+#define BOOTLOADER_SKIP_CRC          (0xA9UL)
 
 extern bool g_is_low_battery_shutdown;
 
@@ -422,11 +431,15 @@ static void system_off_enter(void) {
         nrf_drv_lpcomp_disable();
         // Set the reason for Reset. After restarting, you need to get this reason to avoid misjudgment from the source of wake up.
         sd_power_gpregret_clr(1, GPREGRET_CLEAR_VALUE_DEFAULT);
-        sd_power_gpregret_set(1, RESET_ON_LF_FIELD_EXISTS_Msk);
+        sd_power_gpregret_set(1, RESET_ON_LF_FIELD_EXISTS_Msk | BOOTLOADER_SKIP_CRC);
         // Trigger the RESET awakening system, restart the emulation process
         nrf_pwr_mgmt_shutdown(NRF_PWR_MGMT_SHUTDOWN_RESET);
         return;
     };
+
+    // Set the bootloader to skip the CRC because the flash cannot change while in system-off mode
+    sd_power_gpregret_clr(1, GPREGRET_CLEAR_VALUE_DEFAULT);
+    sd_power_gpregret_set(1, BOOTLOADER_SKIP_CRC);
 
     // Last call, gate is closing
     NRF_LOG_FLUSH();
@@ -447,6 +460,49 @@ static void system_off_enter(void) {
     // jlink connection, power consumption will rise, and hibernation will also be stuck in this step.
     while (1)
         NRF_LOG_PROCESS();
+}
+
+/**
+ * @brief Start the LFXO early. The SoftDevice waits for the LFXO when it is enabled.
+ */
+static void lfclk_start(void) {
+    nrf_clock_lf_src_set((nrf_clock_lfclk_t)NRF_SDH_CLOCK_LF_SRC);
+    nrf_clock_task_trigger(NRF_CLOCK_TASK_LFCLKSTART);
+}
+
+/**
+ * @brief Wait until the LFXO drives LFCLK, instead of the RC oscillator it runs from while the LFXO starts,
+ * so that enabling the SoftDevice doesn't block the emulation interrupt handlers while it waits. Max 1 second.
+ */
+static void lfclk_wait(void) {
+    for (uint32_t i = 0; i < 10000; i++) {
+        uint32_t stat = NRF_CLOCK->LFCLKSTAT;
+        if ((stat & CLOCK_LFCLKSTAT_STATE_Msk) &&
+            ((stat & CLOCK_LFCLKSTAT_SRC_Msk) >> CLOCK_LFCLKSTAT_SRC_Pos) == NRF_SDH_CLOCK_LF_SRC) {
+            return;
+        }
+        nrf_delay_us(100);
+    }
+}
+
+/**
+ * @brief Seed rand() and the MIFARE Classic nonces before emulating, so an early reader doesn't get the same nonces
+ * every wake. This reads the RNG directly, which is only allowed before the SoftDevice is enabled.
+ * rng_drv_and_srand_init() re-seeds later.
+ */
+static void rng_seed_early(void) {
+    uint32_t seed = 0;
+    nrf_rng_event_clear(NRF_RNG_EVENT_VALRDY);
+    nrf_rng_task_trigger(NRF_RNG_TASK_START);
+    for (int i = 0; i < 4; i++) {
+        while (!nrf_rng_event_get(NRF_RNG_EVENT_VALRDY)) {
+        }
+        nrf_rng_event_clear(NRF_RNG_EVENT_VALRDY);
+        seed = (seed << 8) | nrf_rng_random_value_get();
+    }
+    nrf_rng_task_trigger(NRF_RNG_TASK_STOP);
+    srand(seed);
+    nfc_tag_mf1_prng_seed(seed);
 }
 
 /**
@@ -515,8 +571,7 @@ static void check_wakeup_src(void) {
             }
         }
 
-        // It is currently the wake-up system of the emulation card event, we can make the strong lights on the field first
-        TAG_FIELD_LED_ON();
+        // The LF and HF field handlers turn on the field LED if they detect a field
 
         uint8_t animation_config = settings_get_animation_config();
         if (animation_config == SettingsAnimationModeFull) {
@@ -805,6 +860,11 @@ static void btn_fn_copy_lf(uint8_t slot, tag_specific_type_t type) {
         case TAG_TYPE_IOPROX:
             status = scan_ioprox(id_buffer, 0);
             size = LF_IOPROX_TAG_ID_SIZE;
+            data = id_buffer;
+            break;
+        case TAG_TYPE_PARADOX:
+            status = scan_paradox(id_buffer);
+            size = LF_PARADOX_TAG_ID_SIZE;
             data = id_buffer;
             break;
         case TAG_TYPE_EM410X:
@@ -1143,9 +1203,9 @@ int main(void) {
     app_timers_init();        // Initialize soft timer
     power_management_init();  // Power management initialization
     usb_cdc_init();           // USB cdc emulation initialization
-    ble_slave_init();         // Bluetooth protocol stack initialization
+    lfclk_start();            // Start the LFXO; the SoftDevice waits for it
 
-    rng_drv_and_srand_init(); // Random number generator initialization
+    rng_seed_early();         // Seed rand() and the MIFARE Classic nonces before emulating
     bsp_timer_init();         // Initialize timeout timer
     bsp_timer_start();        // Start BSP TIMER and prepare it for processing business logic
     button_init();            // Button initialization for handling business logic
@@ -1153,13 +1213,17 @@ int main(void) {
     tag_emulation_init();     // Analog card initialization
     rgb_marquee_init();       // Light effect initialization
 
+    tag_mode_enter();         // Enter card emulation mode by default, before Bluetooth starts as a reader may be waiting
+    lfclk_wait();             // Must come before ble_slave_init(), see lfclk_wait()
+
+    ble_slave_init();         // Bluetooth protocol stack initialization
+    rng_drv_and_srand_init(); // Random number generator initialization
     ble_passkey_init();       // init ble connect key.
 
     // cmd callback register
     on_data_frame_complete(on_data_frame_received);
 
     check_wakeup_src();       // Detect wake-up source and decide BLE broadcast and subsequent hibernation action according to the wake-up source
-    tag_mode_enter();         // Enter card emulation mode by default
 
     // usbd event listener
     APP_ERROR_CHECK(app_usbd_power_events_enable());
