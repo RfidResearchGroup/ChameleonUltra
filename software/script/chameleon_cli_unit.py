@@ -1,5 +1,6 @@
 import binascii
 import glob
+import itertools
 import math
 import os
 import tempfile
@@ -16,7 +17,7 @@ import struct
 import queue
 from enum import Enum
 from multiprocessing import Pool, cpu_count
-from typing import Union
+from typing import ClassVar, Union
 from platform import uname
 from datetime import datetime
 import hardnested_utils
@@ -480,6 +481,56 @@ class MFUAuthArgsUnit(ReaderRequiredUnit):
 
     def on_exec(self, args: argparse.Namespace):
         raise NotImplementedError("Please implement this")
+
+
+class T55xxPasswordArgsUnit(DeviceRequiredUnit):
+    @staticmethod
+    def add_password_arg(parser: ArgumentParserNoExit):
+        parser.add_argument(
+            "--password",
+            type=str,
+            required=False,
+            metavar="<hex>",
+            help="Protect the T55xx with this 8-hex-digit password (any value, 00000000 included). "
+            "Default: no password",
+        )
+        parser.add_argument(
+            "--current-password",
+            type=str,
+            required=False,
+            metavar="<hex>",
+            help="Password the T55xx is protected with now, if it isn't one of the defaults "
+            "tried automatically. Needed to rewrite or unlock a tag with your own password",
+        )
+        return parser
+
+    @staticmethod
+    def _parse_t55xx_key(value: Union[str, None], option: str) -> Union[bytes, None]:
+        if value is None:
+            return None
+        if not re.match(r"^[a-fA-F0-9]{8}$", value):
+            raise ArgsParserError(f"{option} must be exactly 8 hex characters")
+        return bytes.fromhex(value)
+
+    def t55xx_keys(self, args: argparse.Namespace) -> dict:
+        """
+        Keyword arguments for the cmd *_write_to_t55xx methods: the password the user asked for
+        (or None) and the tag's current password (or None). Warns when the firmware cannot write
+        without a password.
+        """
+        password = self._parse_t55xx_key(args.password, "--password")
+        current_password = self._parse_t55xx_key(
+            args.current_password, "--current-password"
+        )
+        # Skip the warning on devices without T55xx writers (Lite): the write itself will say so
+        commands = self.device_com.commands
+        has_writers = not len(commands) or Command.EM410X_WRITE_TO_T55XX in commands
+        if password is None and has_writers and not self.cmd.t55xx_password_opt_in():
+            print(
+                f"{color_string((CY, 'WARNING'))}: this firmware protects every T55xx write with "
+                f"password 20206666. Update the firmware to write without a password."
+            )
+        return {"password": password, "current_password": current_password}
 
 
 class LFEMIdArgsUnit(DeviceRequiredUnit):
@@ -998,6 +1049,58 @@ class LFPyramidFrameArgsUnit(DeviceRequiredUnit):
             raise ArgsParserError(str(e)) from None
 
 
+class LFIndalaIdArgsUnit(DeviceRequiredUnit):
+    @staticmethod
+    def add_card_arg(parser: ArgumentParserNoExit, required=False):
+        group = parser.add_mutually_exclusive_group(required=required)
+        group.add_argument(
+            "-r",
+            "--raw",
+            type=str,
+            help="Raw 64-bit frame (16 hex chars)",
+            metavar="<hex>",
+        )
+        group.add_argument(
+            "--fc",
+            type=int,
+            dest="_indala_fc",
+            help="Facility code (26-bit format, use with --cn). Parity and checksum are"
+            " encoded the same way as Proxmark. Use --raw to make an exact copy",
+            metavar="<dec>",
+        )
+        parser.add_argument(
+            "--cn",
+            type=int,
+            dest="_indala_cn",
+            help="Card number (26-bit format, use with --fc)",
+            metavar="<dec>",
+        )
+        return parser
+
+    def before_exec(self, args: argparse.Namespace):
+        if not super().before_exec(args):
+            return False
+        fc = getattr(args, "_indala_fc", None)
+        cn = getattr(args, "_indala_cn", None)
+        if fc is not None or cn is not None:
+            if fc is None or cn is None:
+                raise ArgsParserError("--fc and --cn must be used together")
+            if not (0 <= fc <= 255):
+                raise ArgsParserError("FC must be 0-255")
+            if not (0 <= cn <= 65535):
+                raise ArgsParserError("CN must be 0-65535")
+            args.raw = indala_encode_raw(fc, cn).hex()
+        if args.raw is not None and not re.match(r"^[a-fA-F0-9]{16}$", args.raw):
+            raise ArgsParserError("Raw must be exactly 16 hex characters")
+        return True
+
+    def args_parser(self) -> ArgumentParserNoExit:
+        raise NotImplementedError("Please implement this")
+
+    def on_exec(self, args: argparse.Namespace):
+        raise NotImplementedError("Please implement this")
+
+
 class TagTypeArgsUnit(DeviceRequiredUnit):
     @staticmethod
     def add_type_args(parser: ArgumentParserNoExit):
@@ -1048,6 +1151,7 @@ lf_paradox = lf.subgroup("paradox", "Paradox commands")
 lf_pac = lf.subgroup("pac", "PAC/Stanley commands")
 lf_viking = lf.subgroup("viking", "Viking commands")
 lf_jablotron = lf.subgroup("jablotron", "Jablotron commands")
+lf_indala = lf.subgroup("indala", "Indala commands")
 lf_generic = lf.subgroup("generic", "Generic commands")
 lf_idteck = lf.subgroup("idteck", "IDTECK commands")
 lf_pyramid = lf.subgroup("pyramid", "Farpointe/Pyramid commands")
@@ -3722,11 +3826,7 @@ def _run_mfkey64(uid, nt, nr, ar, at):
     _TOOL_MISSING / _TOOL_BLOCKED / _TOOL_NO_KEY.
 
     mfkey64 requires 5 args: uid nt {nr} {ar} {at}
-    When cracking a sniff pair (both at==\'\'):
-        at = nonce[1].nt  (the CU sent this as {at} after nonce[0]; the reader
-                           treated it as a fresh nt for the next auth round)
-    When cracking a single complete auth:
-        at = the directly captured {at} frame
+    {at} must be the card's answer captured in the same, completed auth.
     """
     path = _sniff_tool_path("mfkey64")
     if path is None:
@@ -4193,6 +4293,19 @@ class HFMFEConfig(SlotIndexArgsAndGoUnit, HF14AAntiCollArgsUnit, DeviceRequiredU
             action="store_true",
             help="Disable FIELD_OFF_DO_RESET",
         )
+        strict_key_b_auth_group = parser.add_mutually_exclusive_group()
+        strict_key_b_auth_group.add_argument(
+            "--enable_strict_key_b_auth",
+            action="store_true",
+            help="Enable strict key B auth. "
+            "When enabled, Key B authentication is rejected on sectors whose access "
+            "bits make Key B readable via Key A (NXP spec).",
+        )
+        strict_key_b_auth_group.add_argument(
+            "--disable_strict_key_b_auth",
+            action="store_true",
+            help="Disable strict key B auth",
+        )
         return parser
 
     def on_exec(self, args: argparse.Namespace):
@@ -4226,6 +4339,11 @@ class HFMFEConfig(SlotIndexArgsAndGoUnit, HF14AAntiCollArgsUnit, DeviceRequiredU
         block_anti_coll_mode = mfc_config["block_anti_coll_mode"]
         write_mode = MifareClassicWriteMode(mfc_config["write_mode"])
         detection = mfc_config["detection"]
+        try:
+            strict_key_b_auth = self.cmd.mf1_get_strict_key_b_auth()
+        except Exception:
+            # Firmware without MF1_GET_STRICT_KEY_B_AUTH
+            strict_key_b_auth = None
         change_requested, change_done, uid, atqa, sak, ats = self.update_hf14a_anticoll(
             args, uid, atqa, sak, ats
         )
@@ -4332,6 +4450,32 @@ class HFMFEConfig(SlotIndexArgsAndGoUnit, HF14AAntiCollArgsUnit, DeviceRequiredU
                 print(
                     f"{color_string((CY, 'Requested FIELD_OFF_DO_RESET already disabled'))}"
                 )
+        if (
+            args.enable_strict_key_b_auth or args.disable_strict_key_b_auth
+        ) and strict_key_b_auth is None:
+            print(
+                f"{color_string((CR, 'This firmware has no strict key B auth setting'))}"
+            )
+        elif args.enable_strict_key_b_auth:
+            change_requested = True
+            if not strict_key_b_auth:
+                strict_key_b_auth = True
+                self.cmd.mf1_set_strict_key_b_auth(strict_key_b_auth)
+                change_done = True
+            else:
+                print(
+                    f"{color_string((CY, 'Requested strict key B auth already enabled'))}"
+                )
+        elif args.disable_strict_key_b_auth:
+            change_requested = True
+            if strict_key_b_auth:
+                strict_key_b_auth = False
+                self.cmd.mf1_set_strict_key_b_auth(strict_key_b_auth)
+                change_done = True
+            else:
+                print(
+                    f"{color_string((CY, 'Requested strict key B auth already disabled'))}"
+                )
 
         if change_done:
             print(" - MF1 Emulator settings updated")
@@ -4364,6 +4508,10 @@ class HFMFEConfig(SlotIndexArgsAndGoUnit, HF14AAntiCollArgsUnit, DeviceRequiredU
             print(
                 f"- {'Log (mfkey32) mode:':40}{f'{enabled_str}' if detection else f'{disabled_str}'}"
             )
+            if strict_key_b_auth is not None:
+                print(
+                    f"- {'Strict key B auth:':40}{f'{enabled_str}' if strict_key_b_auth else f'{disabled_str}'}"
+                )
             print(
                 f"- {'FIELD_OFF_DO_RESET:':40}{f'{enabled_str}' if field_off_do_reset else f'{disabled_str}'}"
             )
@@ -5750,6 +5898,403 @@ class HFMFUULCG(ReaderRequiredUnit):
                 print("[+] Key restored on the card")
 
 
+@hf_mfu.command("nfcimport")
+class HFMFUNfcImport(SlotIndexArgsUnit):
+    # Mapping from Flipper Zero device type strings to CU TagSpecificType
+    FLIPPER_TYPE_MAP: ClassVar[dict[str, TagSpecificType]] = {
+        "NTAG203": TagSpecificType.NTAG_215,  # best-effort: no native NTAG203 support
+        "NTAG210": TagSpecificType.NTAG_210,
+        "NTAG212": TagSpecificType.NTAG_212,
+        "NTAG213": TagSpecificType.NTAG_213,
+        "NTAG215": TagSpecificType.NTAG_215,
+        "NTAG216": TagSpecificType.NTAG_216,
+        "NTAGI2C1K": TagSpecificType.NTAG_216,  # best-effort
+        "NTAGI2C2K": TagSpecificType.NTAG_216,  # best-effort
+        "NTAGI2CPlus1K": TagSpecificType.NTAG_216,  # best-effort
+        "NTAGI2CPlus2K": TagSpecificType.NTAG_216,  # best-effort
+        "Mifare Ultralight": TagSpecificType.MF0ICU1,
+        "Mifare Ultralight C": TagSpecificType.MF0ICU2,
+        "Mifare Ultralight 11": TagSpecificType.MF0UL11,
+        "Mifare Ultralight 21": TagSpecificType.MF0UL21,
+    }
+
+    # Page capacities from nfc_mf0_ntag.h. I2C emulation is best-effort only.
+    PAGE_LIMITS: ClassVar[dict[TagSpecificType, int]] = {
+        TagSpecificType.MF0ICU1: 16,
+        TagSpecificType.MF0ICU2: 48,
+        TagSpecificType.MF0UL11: 20,
+        TagSpecificType.MF0UL21: 41,
+        TagSpecificType.NTAG_210: 20,
+        TagSpecificType.NTAG_212: 41,
+        TagSpecificType.NTAG_213: 45,
+        TagSpecificType.NTAG_215: 135,
+        TagSpecificType.NTAG_216: 231,
+    }
+
+    def args_parser(self) -> ArgumentParserNoExit:
+        parser = ArgumentParserNoExit()
+        parser.description = (
+            "Import a Flipper Zero .nfc file into a MIFARE Ultralight / NTAG "
+            "emulator slot"
+        )
+        self.add_slot_args(parser)
+        parser.add_argument(
+            "-f",
+            "--file",
+            required=True,
+            type=str,
+            help="Path to Flipper Zero .nfc file",
+        )
+        parser.add_argument(
+            "--amiibo",
+            action="store_true",
+            default=False,
+            help="Derive and write correct PWD/PACK for amiibo (NTAG215)",
+        )
+        return parser
+
+    prev_slot_num: Union[SlotNumber, None] = None
+    slot_num: SlotNumber
+    switched: bool
+
+    def before_exec(self, args: argparse.Namespace):
+        # SlotIndexArgsAndGoUnit would switch slots before validating the file.
+        if not super().before_exec(args):
+            return False
+        self.prev_slot_num = SlotNumber.from_fw(self.cmd.get_active_slot())
+        self.slot_num = (
+            SlotNumber(args.slot) if args.slot is not None else self.prev_slot_num
+        )
+        self.switched = False
+        return True
+
+    def after_exec(self, args: argparse.Namespace):
+        if self.switched and self.prev_slot_num is not None:
+            self.cmd.set_active_slot(self.prev_slot_num)
+        return super().after_exec(args)
+
+    @staticmethod
+    def _hex_field(name: str, value: str, *sizes: int) -> bytes:
+        try:
+            data = bytes.fromhex(value)
+        except ValueError as exc:
+            raise ValueError(f"Invalid hex in {name}.") from exc
+        if len(data) not in sizes:
+            expected = "/".join(map(str, sizes))
+            raise ValueError(f"Invalid {name} length (expected {expected} bytes).")
+        return data
+
+    @staticmethod
+    def _number(name: str, value: str) -> int:
+        if not value.isdecimal():
+            raise ValueError(f"Invalid number in {name}.")
+        return int(value)
+
+    @staticmethod
+    def _read_fields(file_path: str) -> dict[str, str]:
+        fields = {}
+        with open(file_path, encoding="utf-8-sig") as f:
+            for line_num, line in enumerate(f, 1):
+                line = line.strip()
+                if not line or line.startswith("#"):
+                    continue
+                key, sep, value = line.partition(":")
+                key = key.strip()
+                if not sep or not key:
+                    raise ValueError(f"Invalid line {line_num}.")
+                if key in fields:
+                    raise ValueError(f"Duplicate field: {key}.")
+                fields[key] = value.strip()
+
+        for key in ("Device type", "UID", "ATQA", "SAK", "Version"):
+            if not fields.get(key):
+                raise ValueError(f"No '{key}' found in .nfc file.")
+        if fields.get("Filetype") != "Flipper NFC device":
+            raise ValueError("Expected a Flipper NFC device file.")
+        return fields
+
+    def on_exec(self, args: argparse.Namespace) -> None:
+        file_path = args.file
+        file_name = os.path.basename(file_path)
+        # Parse and validate the complete file before any slot changes.
+        try:
+            fields = self._read_fields(file_path)
+            file_version = self._number("Version", fields["Version"])
+            if file_version == 0:
+                raise ValueError("Invalid Flipper file version.")
+            if "Data format version" in fields:
+                self._number("Data format version", fields["Data format version"])
+            device_type = fields["Device type"]
+            if device_type == "NTAG/Ultralight":
+                device_type = fields.get("NTAG/Ultralight type", "")
+                if not device_type:
+                    raise ValueError("Missing NTAG/Ultralight type.")
+            elif fields.get("NTAG/Ultralight type", device_type) != device_type:
+                raise ValueError("Conflicting device type and NTAG/Ultralight type.")
+
+            uid = self._hex_field("UID", fields["UID"], 4, 7, 10)
+            atqa = self._hex_field("ATQA", fields["ATQA"], 2)
+            # Flipper switched to MSB-first ATQA in file version 3.
+            if file_version >= 3:
+                atqa = atqa[::-1]
+            sak = self._hex_field("SAK", fields["SAK"], 1)
+            signature = version = None
+            if "Signature" in fields:
+                signature = self._hex_field("Signature", fields["Signature"], 32)
+            if "Mifare version" in fields:
+                version = self._hex_field("Mifare version", fields["Mifare version"], 8)
+
+            pages = {}
+            counters = {}
+            tearing = {}
+            for key, value in fields.items():
+                if not key.startswith(("Page ", "Counter ", "Tearing ")):
+                    continue
+                kind, index = key.split(maxsplit=1)
+                i = self._number(key, index)
+                if kind == "Page":
+                    if i in pages:
+                        raise ValueError(f"Duplicate page {i}.")
+                    pages[i] = self._hex_field(key, value, 4)
+                elif i > 2:
+                    raise ValueError(f"Invalid index for {key}.")
+                elif kind == "Counter":
+                    if i in counters:
+                        raise ValueError(f"Duplicate counter {i}.")
+                    counters[i] = self._number(key, value)
+                    if counters[i] > 0xFFFFFF:
+                        raise ValueError(f"{key} exceeds 24 bits.")
+                else:
+                    if i in tearing:
+                        raise ValueError(f"Duplicate tearing flag {i}.")
+                    tearing[i] = self._hex_field(key, value, 1)[0]
+
+            nr_pages = self._number(
+                "Pages total", fields.get("Pages total", str(len(pages)))
+            )
+            if not pages or len(pages) != nr_pages or max(pages) >= nr_pages:
+                raise ValueError(
+                    "Expected consecutive pages from 0 matching Pages total."
+                )
+            if "Pages read" in fields:
+                pages_read = self._number("Pages read", fields["Pages read"])
+                if not 0 < pages_read <= nr_pages:
+                    raise ValueError("Pages read must be between 1 and Pages total.")
+                if pages_read < nr_pages:
+                    print(
+                        color_string(
+                            (
+                                CY,
+                                f"Warning: Flipper read only {pages_read}/{nr_pages} pages.",
+                            )
+                        )
+                    )
+        except FileNotFoundError:
+            print(color_string((CR, f"File not found: {file_path}")))
+            return
+        except OSError as e:
+            print(color_string((CR, f"Error reading file: {e}")))
+            return
+        except ValueError as e:
+            print(color_string((CR, f"Invalid .nfc file: {e}")))
+            return
+
+        # Accept both Flipper's spaced I2C names and the old compact spelling.
+        lookup = (
+            device_type.replace(" ", "")
+            if device_type.startswith("NTAG I2C ")
+            else device_type
+        )
+        tag_type = self.FLIPPER_TYPE_MAP.get(lookup)
+        if tag_type is None and device_type.startswith("Mifare Ultralight EV1"):
+            # Disambiguate EV1 by page count.
+            tag_type = (
+                TagSpecificType.MF0UL11 if nr_pages <= 20 else TagSpecificType.MF0UL21
+            )
+
+        if tag_type is None:
+            print(
+                color_string((CR, f"Unsupported Flipper device type: '{device_type}'"))
+            )
+            print(
+                "  Supported types: "
+                f"{', '.join(sorted(self.FLIPPER_TYPE_MAP.keys()))}, "
+                "Mifare Ultralight EV1"
+            )
+            return
+
+        capacity = self.PAGE_LIMITS[tag_type]
+        if nr_pages > capacity:
+            print(
+                color_string(
+                    (
+                        CR,
+                        f"Cannot import {nr_pages} pages into {tag_type} ({capacity} pages).",
+                    )
+                )
+            )
+            return
+
+        print(f"Importing Flipper NFC file: {file_name}")
+        print(f"  Device type: {device_type} -> {tag_type}")
+        print(f"  UID: {uid.hex(' ').upper()}")
+        print(f"  ATQA: {atqa.hex(' ').upper()}  SAK: {sak.hex().upper()}")
+        if version:
+            print(f"  Version: {version.hex(' ').upper()}")
+        if signature:
+            print(f"  Signature: {signature.hex(' ').upper()}")
+        if counters:
+            counter_values = ", ".join(
+                str(counters.get(i, 0)) for i in range(max(counters.keys()) + 1)
+            )
+            print(f"  Counters: {counter_values}")
+        print(f"  Pages: {nr_pages}")
+        print()
+
+        # Changing a tag type loads its data into the shared HF buffer.
+        # Save the current slot by switching first, but only after validating the file.
+        if self.prev_slot_num is not None and self.slot_num != self.prev_slot_num:
+            self.switched = True
+            self.cmd.set_active_slot(self.slot_num)
+
+        print(f"Setting slot {self.slot_num} tag type to {tag_type}...")
+        self.cmd.set_slot_tag_type(self.slot_num, tag_type)
+        self.cmd.set_slot_data_default(self.slot_num, tag_type)
+        # Must re-activate slot after changing type so subsequent commands target the new type.
+        # Enable HF first: the firmware starts listening when it activates the slot.
+        self.cmd.set_slot_enable(self.slot_num, TagSenseType.HF, True)
+        self.cmd.set_active_slot(self.slot_num)
+
+        try:
+            slot_pages = self.cmd.mfu_get_emu_pages_count()
+        except (
+            IndexError,
+            UnexpectedResponseError,
+            TimeoutError,
+            chameleon_com.CMDInvalidException,
+        ):
+            # The page-count command can receive an empty payload on error.
+            print(color_string((CR, "Could not read slot capacity. Import stopped.")))
+            return
+
+        required_pages = nr_pages
+        if args.amiibo and device_type == "NTAG215" and len(uid) == 7:
+            # The optional final writes also need to fit on shorter input dumps.
+            required_pages = capacity
+        if required_pages > slot_pages:
+            print(
+                color_string(
+                    (CR, f"Device reports only {slot_pages} pages. Import stopped.")
+                )
+            )
+            return
+
+        print("Setting anti-collision data...")
+        self.cmd.hf14a_set_anti_coll_data(uid, atqa, sak)
+
+        # Original Ultralight and Ultralight C have no version, signature or counter storage.
+        has_metadata = tag_type not in (
+            TagSpecificType.MF0ICU1,
+            TagSpecificType.MF0ICU2,
+        )
+        if has_metadata and version:
+            print("Setting version data...")
+            try:
+                self.cmd.mf0_ntag_set_version_data(version)
+            except (ValueError, chameleon_com.CMDInvalidException, TimeoutError):
+                print(
+                    color_string(
+                        (CY, "  Warning: tag type does not support GET_VERSION.")
+                    )
+                )
+
+        if has_metadata and signature:
+            print("Setting signature data...")
+            try:
+                self.cmd.mf0_ntag_set_signature_data(signature)
+            except (ValueError, chameleon_com.CMDInvalidException, TimeoutError):
+                print(
+                    color_string((CY, "  Warning: tag type does not support READ_SIG."))
+                )
+
+        if has_metadata and counters:
+            print("Setting counter data...")
+            # NTAG types have a single counter accessed via NFC at index 2,
+            # but stored at firmware internal index 0.
+            ntag_types = {
+                TagSpecificType.NTAG_210,
+                TagSpecificType.NTAG_212,
+                TagSpecificType.NTAG_213,
+                TagSpecificType.NTAG_215,
+                TagSpecificType.NTAG_216,
+            }
+            for i in sorted(counters.keys()):
+                value = counters[i]
+                if tag_type in ntag_types:
+                    if i != 2:
+                        continue
+                    fw_index = 0
+                else:
+                    fw_index = i
+                tearing_val = tearing.get(i, 0x00)
+                reset_tearing = tearing_val == 0xBD or tearing_val == 0x00
+                try:
+                    self.cmd.mfu_write_emu_counter_data(fw_index, value, reset_tearing)
+                except (
+                    ValueError,
+                    chameleon_com.CMDInvalidException,
+                    UnexpectedResponseError,
+                    TimeoutError,
+                ):
+                    print(color_string((CY, f"  Warning: could not set counter {i}.")))
+
+        print(f"Writing {nr_pages} pages...", end=" ", flush=True)
+        for page in range(0, nr_pages, 16):
+            batch = b"".join(pages[p] for p in range(page, min(page + 16, nr_pages)))
+            self.cmd.mfu_write_emu_page_data(page, batch)
+        print("done")
+
+        if args.amiibo:
+            # NTAG203 also maps to an NTAG215 slot, but is not an amiibo dump.
+            if device_type != "NTAG215":
+                print(
+                    color_string(
+                        (
+                            CY,
+                            f"  Warning: --amiibo flag ignored (tag type is {device_type}, expected NTAG215).",
+                        )
+                    )
+                )
+            elif len(uid) != 7:
+                print(
+                    color_string(
+                        (CY, "  Warning: --amiibo flag ignored (UID is not 7 bytes).")
+                    )
+                )
+            else:
+                pwd = bytes(
+                    [
+                        0xAA ^ uid[1] ^ uid[3],
+                        0x55 ^ uid[2] ^ uid[4],
+                        0xAA ^ uid[3] ^ uid[5],
+                        0x55 ^ uid[4] ^ uid[6],
+                    ]
+                )
+                pack = bytes([0x80, 0x80, 0x00, 0x00])
+                print(
+                    f"Setting amiibo PWD: {pwd.hex(' ').upper()}, "
+                    f"PACK: {pack[:2].hex(' ').upper()}..."
+                )
+                self.cmd.mfu_write_emu_page_data(133, pwd)
+                self.cmd.mfu_write_emu_page_data(134, pack)
+
+        print()
+        print(
+            f" - Import complete. Slot {self.slot_num} configured for "
+            f"{device_type} ({file_name})"
+        )
+
+
 @hf_mfu.command("econfig")
 class HFMFUEConfig(SlotIndexArgsAndGoUnit, HF14AAntiCollArgsUnit, DeviceRequiredUnit):
     def args_parser(self) -> ArgumentParserNoExit:
@@ -6082,11 +6627,12 @@ class LFEMRead(ReaderRequiredUnit):
 
 
 @lf_em_410x.command("write")
-class LFEM410xWriteT55xx(LFEMIdArgsUnit, ReaderRequiredUnit):
+class LFEM410xWriteT55xx(LFEMIdArgsUnit, T55xxPasswordArgsUnit, ReaderRequiredUnit):
     def args_parser(self) -> ArgumentParserNoExit:
         parser = ArgumentParserNoExit()
         parser.description = "Write em410x id to t55xx"
-        return self.add_card_arg(parser, required=True)
+        self.add_card_arg(parser, required=True)
+        return self.add_password_arg(parser)
 
     def on_exec(self, args: argparse.Namespace):
         id_hex = args.id
@@ -6095,7 +6641,7 @@ class LFEM410xWriteT55xx(LFEMIdArgsUnit, ReaderRequiredUnit):
                 "Writing to T55xx supports 5-byte EM410X (10 hex) or 13-byte Electra (26 hex) IDs."
             )
         id_bytes = bytes.fromhex(id_hex)
-        self.cmd.em410x_write_to_t55xx(id_bytes)
+        self.cmd.em410x_write_to_t55xx(id_bytes, **self.t55xx_keys(args))
         print(f" - EM410x ID write done: {id_hex}")
 
 
@@ -6123,11 +6669,12 @@ class LFHIDProxRead(LFHIDIdReadArgsUnit, ReaderRequiredUnit):
 
 
 @lf_hid_prox.command("write")
-class LFHIDProxWriteT55xx(LFHIDIdArgsUnit, ReaderRequiredUnit):
+class LFHIDProxWriteT55xx(LFHIDIdArgsUnit, T55xxPasswordArgsUnit, ReaderRequiredUnit):
     def args_parser(self) -> ArgumentParserNoExit:
         parser = ArgumentParserNoExit()
         parser.description = "Write hidprox card data to t55xx"
-        return self.add_card_arg(parser, required=True)
+        self.add_card_arg(parser, required=True)
+        return self.add_password_arg(parser)
 
     def on_exec(self, args: argparse.Namespace):
         if args.fc is None:
@@ -6146,7 +6693,7 @@ class LFHIDProxWriteT55xx(LFHIDIdArgsUnit, ReaderRequiredUnit):
             args.il,
             args.oem,
         )
-        self.cmd.hidprox_write_to_t55xx(id)
+        self.cmd.hidprox_write_to_t55xx(id, **self.t55xx_keys(args))
         print(f"HIDProx/{format}")
         if args.fc > 0:
             print(f" FC: {args.fc}")
@@ -6227,11 +6774,12 @@ class LFIOProxRead(LFIOProxReadArgsUnit, ReaderRequiredUnit):
 
 
 @lf_ioprox.command("write")
-class LFIOProxWriteT55xx(LFIOProxIdArgsUnit, ReaderRequiredUnit):
+class LFIOProxWriteT55xx(LFIOProxIdArgsUnit, T55xxPasswordArgsUnit, ReaderRequiredUnit):
     def args_parser(self) -> ArgumentParserNoExit:
         parser = ArgumentParserNoExit()
         parser.description = "Write ioProx card data to t55xx"
-        return self.add_card_arg(parser, required=False)
+        self.add_card_arg(parser, required=False)
+        return self.add_password_arg(parser)
 
     def on_exec(self, args: argparse.Namespace):
         # defaults
@@ -6248,7 +6796,7 @@ class LFIOProxWriteT55xx(LFIOProxIdArgsUnit, ReaderRequiredUnit):
             raw8 = res[3]
 
         payload16 = struct.pack(">BBH8s4x", ver & 0xFF, fc & 0xFF, cn & 0xFFFF, raw8)
-        self.cmd.ioprox_write_to_t55xx(payload16)
+        self.cmd.ioprox_write_to_t55xx(payload16, **self.t55xx_keys(args))
 
         print("ioProx XSF format")
         print(f"   Version: {color_string((CG, ver))}")
@@ -6338,15 +6886,16 @@ class LFParadoxRead(ReaderRequiredUnit):
 
 
 @lf_paradox.command("write")
-class LFParadoxWriteT55xx(LFParadoxIdArgsUnit, ReaderRequiredUnit):
+class LFParadoxWriteT55xx(LFParadoxIdArgsUnit, T55xxPasswordArgsUnit, ReaderRequiredUnit):
     def args_parser(self) -> ArgumentParserNoExit:
         parser = ArgumentParserNoExit()
         parser.description = "Write Paradox card data to t55xx"
-        return self.add_card_arg(parser, required=True)
+        self.add_card_arg(parser, required=True)
+        return self.add_password_arg(parser)
 
     def on_exec(self, args: argparse.Namespace):
         id_hex = args.id
-        write_and_verify_paradox(self.cmd, bytes.fromhex(id_hex))
+        write_and_verify_paradox(self.cmd, bytes.fromhex(id_hex), **self.t55xx_keys(args))
 
 
 @lf_paradox.command("econfig")
@@ -6457,13 +7006,14 @@ def paradox_wire_payload(raw_bytes: bytes) -> bytes:
     return bytes(raw_bytes[:5]) + bytes((raw_bytes[5] & 0xF0,))
 
 
-def write_and_verify_paradox(cmd: chameleon_cmd.ChameleonCMD, id_bytes: bytes) -> bool:
+def write_and_verify_paradox(
+    cmd: chameleon_cmd.ChameleonCMD,
+    id_bytes: bytes,
+    password: Union[bytes, None] = None,
+    current_password: Union[bytes, None] = None,
+) -> bool:
     """Write once, then read the T55xx once and compare its transmitted bits."""
-    print(
-        " WARNING: T55xx write enables password mode with password "
-        f"{chameleon_cmd.new_key.hex().upper()}."
-    )
-    cmd.paradox_write_to_t55xx(id_bytes)
+    cmd.paradox_write_to_t55xx(id_bytes, password, current_password)
     print(f" - Paradox ID write command sent: {id_bytes.hex().upper()}")
     response = cmd.paradox_scan_response()
     if response.status == Status.LF_TAG_NO_FOUND:
@@ -6678,15 +7228,16 @@ class LFPacIdArgsUnit(DeviceRequiredUnit):
 
 
 @lf_pac.command("write")
-class LFPacWriteT55xx(LFPacIdArgsUnit, ReaderRequiredUnit):
+class LFPacWriteT55xx(LFPacIdArgsUnit, T55xxPasswordArgsUnit, ReaderRequiredUnit):
     def args_parser(self) -> ArgumentParserNoExit:
         parser = ArgumentParserNoExit()
         parser.description = "Write PAC/Stanley id to T55xx"
-        return self.add_card_arg(parser, required=True)
+        self.add_card_arg(parser, required=True)
+        return self.add_password_arg(parser)
 
     def on_exec(self, args: argparse.Namespace):
         id_bytes = bytes.fromhex(args.id)
-        self.cmd.pac_write_to_t55xx(id_bytes)
+        self.cmd.pac_write_to_t55xx(id_bytes, **self.t55xx_keys(args))
         id_ascii = "".join(chr(b) if 0x20 <= b < 0x7F else "." for b in id_bytes)
         raw = pac_encode_raw(id_bytes)
         print(f" - PAC/Stanley write done - CN: {id_ascii} | Raw: {raw.hex().upper()}")
@@ -6733,30 +7284,32 @@ class LFVikingRead(ReaderRequiredUnit):
 
 
 @lf_viking.command("write")
-class LFVikingWriteT55xx(LFVikingIdArgsUnit, ReaderRequiredUnit):
+class LFVikingWriteT55xx(LFVikingIdArgsUnit, T55xxPasswordArgsUnit, ReaderRequiredUnit):
     def args_parser(self) -> ArgumentParserNoExit:
         parser = ArgumentParserNoExit()
         parser.description = "Write Viking id to t55xx"
-        return self.add_card_arg(parser, required=True)
+        self.add_card_arg(parser, required=True)
+        return self.add_password_arg(parser)
 
     def on_exec(self, args: argparse.Namespace):
         id_hex = args.id
         id_bytes = bytes.fromhex(id_hex)
-        self.cmd.viking_write_to_t55xx(id_bytes)
+        self.cmd.viking_write_to_t55xx(id_bytes, **self.t55xx_keys(args))
         print(f" - Viking ID(8H): {id_hex} write done.")
 
 
 @lf_idteck.command("write")
-class LFIdteckWriteT55xx(LFIdteckIdArgsUnit, ReaderRequiredUnit):
+class LFIdteckWriteT55xx(LFIdteckIdArgsUnit, T55xxPasswordArgsUnit, ReaderRequiredUnit):
     def args_parser(self) -> ArgumentParserNoExit:
         parser = ArgumentParserNoExit()
         parser.description = "Clone an IDTECK PSK1 frame onto a T55xx tag."
-        return self.add_card_arg(parser, required=True)
+        self.add_card_arg(parser, required=True)
+        return self.add_password_arg(parser)
 
     def on_exec(self, args: argparse.Namespace):
         id_hex = args.id
         id_bytes = bytes.fromhex(id_hex)
-        self.cmd.idteck_write_to_t55xx(id_bytes)
+        self.cmd.idteck_write_to_t55xx(id_bytes, **self.t55xx_keys(args))
         print(f" - IDTECK frame {id_hex} written to T55xx.")
 
 
@@ -6809,7 +7362,7 @@ class LFIdteckEconfig(SlotIndexArgsAndGoUnit, LFIdteckIdArgsUnit):
 
 
 @lf.command("clone")
-class LFT55xxClone(ReaderRequiredUnit):
+class LFT55xxClone(T55xxPasswordArgsUnit, ReaderRequiredUnit):
     """
     Clone a scanned or manually-specified LF card ID onto a blank T55xx tag.
 
@@ -6846,6 +7399,7 @@ class LFT55xxClone(ReaderRequiredUnit):
         parser.description = (
             "Clone a LF card ID onto a blank T55xx tag.\n"
             "Supported types: em410x, electra, hid, ioprox, paradox, pac, viking, idteck, pyramid.\n"
+            "The tag is written without a password unless --password is given.\n"
             "Only supported on Chameleon Ultra (Lite has no LF writer)."
         )
         parser.add_argument(
@@ -6921,7 +7475,7 @@ class LFT55xxClone(ReaderRequiredUnit):
         # Pyramid
         LFPyramidFrameArgsUnit.add_raw_arg(parser)
         LFPyramidFrameArgsUnit.add_fmt_arg(parser)
-        return parser
+        return self.add_password_arg(parser)
 
     def on_exec(self, args: argparse.Namespace):
         # Clone requires LF writer — only available on Chameleon Ultra (not Lite)
@@ -6929,6 +7483,7 @@ class LFT55xxClone(ReaderRequiredUnit):
             print(" - Error: LF clone requires Chameleon Ultra. Lite has no LF writer.")
             return
         t = args.type
+        keys = self.t55xx_keys(args)
 
         if t in ("em410x", "electra"):
             if args.id is None:
@@ -6939,7 +7494,7 @@ class LFT55xxClone(ReaderRequiredUnit):
                     f"--id must be exactly {expected} hex characters for {t}"
                 )
             id_bytes = bytes.fromhex(args.id)
-            self.cmd.em410x_write_to_t55xx(id_bytes)
+            self.cmd.em410x_write_to_t55xx(id_bytes, **keys)
             label = "EM410x Electra" if t == "electra" else "EM410x"
             print(f" - {label} ID cloned to T55xx: {args.id.upper()}")
 
@@ -6963,7 +7518,7 @@ class LFT55xxClone(ReaderRequiredUnit):
                 il,
                 oem,
             )
-            self.cmd.hidprox_write_to_t55xx(id_bytes)
+            self.cmd.hidprox_write_to_t55xx(id_bytes, **keys)
             print(" - HID Prox cloned to T55xx")
             print(f"   Format : {fmt.name}")
             if fc:
@@ -6987,7 +7542,7 @@ class LFT55xxClone(ReaderRequiredUnit):
             payload16 = struct.pack(
                 ">BBH8s4x", ver & 0xFF, fc & 0xFF, cn & 0xFFFF, raw8
             )
-            self.cmd.ioprox_write_to_t55xx(payload16)
+            self.cmd.ioprox_write_to_t55xx(payload16, **keys)
             print(" - ioProx cloned to T55xx")
             print(f"   Ver    : {ver}")
             print(f"   FC     : {fc} [0x{fc:02X}]")
@@ -7002,7 +7557,7 @@ class LFT55xxClone(ReaderRequiredUnit):
                     "--id must be exactly 12 hex characters for paradox"
                 )
             id_bytes = bytes.fromhex(args.id)
-            write_and_verify_paradox(self.cmd, id_bytes)
+            write_and_verify_paradox(self.cmd, id_bytes, **keys)
 
         elif t == "pyramid":
             frame = LFPyramidFrameArgsUnit.frame_from_args(args)
@@ -7017,7 +7572,7 @@ class LFT55xxClone(ReaderRequiredUnit):
             if len(args.id) != 8:
                 raise ArgsParserError("--id must be exactly 8 ASCII characters for pac")
             id_bytes = args.id.encode("ascii")
-            self.cmd.pac_write_to_t55xx(id_bytes)
+            self.cmd.pac_write_to_t55xx(id_bytes, **keys)
             print(f" - PAC/Stanley ID cloned to T55xx: {args.id}")
 
         elif t == "viking":
@@ -7028,7 +7583,7 @@ class LFT55xxClone(ReaderRequiredUnit):
                     "--id must be exactly 8 hex characters for viking"
                 )
             id_bytes = bytes.fromhex(args.id)
-            self.cmd.viking_write_to_t55xx(id_bytes)
+            self.cmd.viking_write_to_t55xx(id_bytes, **keys)
             print(f" - Viking ID cloned to T55xx: {args.id.upper()}")
 
         elif t == "idteck":
@@ -7041,7 +7596,7 @@ class LFT55xxClone(ReaderRequiredUnit):
             else:
                 raise ArgsParserError("--id must be 8 or 16 hex characters for idteck")
             id_bytes = bytes.fromhex(id_hex)
-            self.cmd.idteck_write_to_t55xx(id_bytes)
+            self.cmd.idteck_write_to_t55xx(id_bytes, **keys)
             print(f" - IDTECK frame cloned to T55xx: {id_hex.upper()}")
 
 
@@ -7220,6 +7775,14 @@ class HWSlotList(DeviceRequiredUnit):
                         f"{enabled_str if config['detection'] else disabled_str}"
                     )
                     try:
+                        strict_key_b_auth = self.cmd.mf1_get_strict_key_b_auth()
+                        print(
+                            f"      {'Strict key B auth:':40}"
+                            f"{enabled_str if strict_key_b_auth else disabled_str}"
+                        )
+                    except Exception:
+                        pass
+                    try:
                         prng_resp = self.cmd.mf1_get_prng_type()
                         prng_type = MifareClassicPrngType(prng_resp.parsed)
                         print(
@@ -7309,6 +7872,12 @@ class HWSlotList(DeviceRequiredUnit):
                         f"      {'Frame:':40}{color_string((CY, frame.hex().upper()))}"
                     )
                     print(f"      {'Card ID:':40}{color_string((CG, card_id_str))}")
+                if lf_tag_type == TagSpecificType.Indala:
+                    raw = self.cmd.indala_get_emu_id()
+                    fc, cn = indala_decode_raw(raw)
+                    print(f"      {'Raw:':40}{color_string((CY, raw.hex().upper()))}")
+                    print(f"      {'FC:':40}{color_string((CG, fc))}")
+                    print(f"      {'Card:':40}{color_string((CG, cn))}")
         if current != selected:
             self.cmd.set_active_slot(selected)
 
@@ -7514,6 +8083,209 @@ class LFVikingEconfig(SlotIndexArgsAndGoUnit, LFVikingIdArgsUnit):
             print(f"ID: {response.hex().upper()}")
 
 
+def indala_decode_raw(raw: bytes):
+    """Decode Indala 26-bit FC/CN from 8-byte raw frame (PM3-compatible bit mapping)."""
+    bits = []
+    for b in raw:
+        for i in range(7, -1, -1):
+            bits.append((b >> i) & 1)
+
+    fc = 0
+    fc |= bits[57] << 7
+    fc |= bits[49] << 6
+    fc |= bits[44] << 5
+    fc |= bits[47] << 4
+    fc |= bits[48] << 3
+    fc |= bits[53] << 2
+    fc |= bits[39] << 1
+    fc |= bits[58] << 0
+
+    cn = 0
+    cn |= bits[42] << 15
+    cn |= bits[45] << 14
+    cn |= bits[43] << 13
+    cn |= bits[40] << 12
+    cn |= bits[52] << 11
+    cn |= bits[36] << 10
+    cn |= bits[35] << 9
+    cn |= bits[51] << 8
+    cn |= bits[46] << 7
+    cn |= bits[33] << 6
+    cn |= bits[37] << 5
+    cn |= bits[54] << 4
+    cn |= bits[56] << 3
+    cn |= bits[59] << 2
+    cn |= bits[50] << 1
+    cn |= bits[41] << 0
+
+    return fc, cn
+
+
+def indala_encode_raw(fc: int, cn: int) -> bytes:
+    """Encode FC/CN into 8-byte Indala 26-bit raw frame (PM3-compatible bit mapping)."""
+    bits = [0] * 64
+
+    # preamble
+    bits[0] = 1
+    bits[2] = 1
+    bits[32] = 1
+
+    # fc
+    bits[57] = (fc >> 7) & 1
+    bits[49] = (fc >> 6) & 1
+    bits[44] = (fc >> 5) & 1
+    bits[47] = (fc >> 4) & 1
+    bits[48] = (fc >> 3) & 1
+    bits[53] = (fc >> 2) & 1
+    bits[39] = (fc >> 1) & 1
+    bits[58] = fc & 1
+
+    # cn
+    bits[42] = (cn >> 15) & 1
+    bits[45] = (cn >> 14) & 1
+    bits[43] = (cn >> 13) & 1
+    bits[40] = (cn >> 12) & 1
+    bits[52] = (cn >> 11) & 1
+    bits[36] = (cn >> 10) & 1
+    bits[35] = (cn >> 9) & 1
+    bits[51] = (cn >> 8) & 1
+    bits[46] = (cn >> 7) & 1
+    bits[33] = (cn >> 6) & 1
+    bits[37] = (cn >> 5) & 1
+    bits[54] = (cn >> 4) & 1
+    bits[56] = (cn >> 3) & 1
+    bits[59] = (cn >> 2) & 1
+    bits[50] = (cn >> 1) & 1
+    bits[41] = cn & 1
+
+    # checksum (sum of specific cn bits)
+    chk = sum(
+        [
+            (cn >> 14) & 1,
+            (cn >> 12) & 1,
+            (cn >> 9) & 1,
+            (cn >> 8) & 1,
+            (cn >> 6) & 1,
+            (cn >> 5) & 1,
+            (cn >> 2) & 1,
+            cn & 1,
+        ]
+    )
+    if chk % 2 == 0:
+        bits[62], bits[63] = 1, 0
+    else:
+        bits[62], bits[63] = 0, 1
+
+    # parity
+    p1, p2 = 1, 1
+    for i in range(33, 64):
+        if i % 2:
+            p1 ^= bits[i]
+        else:
+            p2 ^= bits[i]
+    bits[34] = p1
+    bits[38] = p2
+
+    raw = bytearray(8)
+    for i in range(64):
+        if bits[i]:
+            raw[i // 8] |= 1 << (7 - (i % 8))
+    return bytes(raw)
+
+
+def _indala_bit(raw: bytes, i: int) -> int:
+    return (raw[i // 8] >> (7 - i % 8)) & 1
+
+
+def indala_has_26bit_preamble(raw: bytes) -> bool:
+    """True if bits 0-32 hold the 26-bit preamble: bits 0, 2 and 32 set, the rest clear."""
+    return all(_indala_bit(raw, i) == (i in (0, 2, 32)) for i in range(33))
+
+
+def indala_check_bits_match(raw: bytes) -> bool:
+    """True if the parity (34, 38) and checksum (62, 63) bits equal those indala_encode_raw() writes."""
+    expected = indala_encode_raw(*indala_decode_raw(raw))
+    return all(
+        _indala_bit(raw, i) == _indala_bit(expected, i) for i in (34, 38, 62, 63)
+    )
+
+
+def indala_format_output(raw: bytes) -> str:
+    """Format Indala raw bytes as PM3-style output string."""
+    lines = [f"Indala (len 64)  Raw: {raw.hex().upper()}"]
+    # Decode FC and card whenever the preamble matches, like Proxmark.
+    # A real card's parity and checksum bits can differ from those produced
+    # by the encoder.
+    if indala_has_26bit_preamble(raw):
+        fc, cn = indala_decode_raw(raw)
+        parity = f"{_indala_bit(raw, 34)}{_indala_bit(raw, 38)}"
+        checksum = f"{_indala_bit(raw, 62)}{_indala_bit(raw, 63)}"
+        lines.append(
+            f"   Fmt 26  FC: {fc}  Card: {cn}  Parity: {parity}  Checksum: {checksum}"
+        )
+        if not indala_check_bits_match(raw):
+            lines.append(
+                "   The parity or checksum bits are different from those produced by --fc/--cn."
+                " To make an exact copy of this card, clone it with -r."
+            )
+    return "\n".join(lines)
+
+
+@lf_indala.command("read")
+class LFIndalaRead(ReaderRequiredUnit):
+    def args_parser(self) -> ArgumentParserNoExit:
+        parser = ArgumentParserNoExit()
+        parser.description = "Scan for an Indala tag"
+        return parser
+
+    def on_exec(self, args: argparse.Namespace):
+        resp = self.cmd.indala_scan()
+        if resp.status != Status.LF_TAG_OK or resp.parsed is None:
+            print(f" Indala scan failed: {resp.status}")
+            return
+        print(f" {indala_format_output(resp.parsed)}")
+
+
+@lf_indala.command("write")
+class LFIndalaWriteT55xx(LFIndalaIdArgsUnit, T55xxPasswordArgsUnit, ReaderRequiredUnit):
+    def args_parser(self) -> ArgumentParserNoExit:
+        parser = ArgumentParserNoExit()
+        parser.description = (
+            "Clone Indala tag to T55XX (use -r <hex>, or --fc <n> --cn <n>)"
+        )
+        self.add_card_arg(parser, required=True)
+        return self.add_password_arg(parser)
+
+    def on_exec(self, args: argparse.Namespace):
+        id_bytes = bytes.fromhex(args.raw)
+        self.cmd.indala_write_to_t55xx(id_bytes, **self.t55xx_keys(args))
+        print(f" {indala_format_output(id_bytes)}")
+        print(" Write done. Verify with 'lf indala read'.")
+
+
+@lf_indala.command("econfig")
+class LFIndalaEconfig(SlotIndexArgsAndGoUnit, LFIndalaIdArgsUnit):
+    def args_parser(self) -> ArgumentParserNoExit:
+        parser = ArgumentParserNoExit()
+        parser.description = (
+            "Set or get emulated Indala card (use -r/--fc+--cn to set, omit to get)"
+        )
+        self.add_slot_args(parser)
+        self.add_card_arg(parser)
+        return parser
+
+    def on_exec(self, args: argparse.Namespace):
+        if args.raw is not None:
+            id_bytes = bytes.fromhex(args.raw)
+            self.cmd.indala_set_emu_id(id_bytes)
+            print(" - Set emulated Indala:")
+            print(f"   {indala_format_output(id_bytes)}")
+        else:
+            response = self.cmd.indala_get_emu_id()
+            print(" - Get emulated Indala:")
+            print(f"   {indala_format_output(response)}")
+
+
 @lf_jablotron.command("read")
 class LFJablotronRead(ReaderRequiredUnit):
     def args_parser(self) -> ArgumentParserNoExit:
@@ -7713,16 +8485,19 @@ class LFPyramidEconfig(SlotIndexArgsAndGoUnit, LFPyramidFrameArgsUnit):
 
 
 @lf_jablotron.command("write")
-class LFJablotronWriteT55xx(LFJablotronIdArgsUnit, ReaderRequiredUnit):
+class LFJablotronWriteT55xx(
+    LFJablotronIdArgsUnit, T55xxPasswordArgsUnit, ReaderRequiredUnit
+):
     def args_parser(self) -> ArgumentParserNoExit:
         parser = ArgumentParserNoExit()
         parser.description = "Write Jablotron id to t55xx"
-        return self.add_card_arg(parser, required=True)
+        self.add_card_arg(parser, required=True)
+        return self.add_password_arg(parser)
 
     def on_exec(self, args: argparse.Namespace):
         id_hex = args.id
         id_bytes = bytes.fromhex(id_hex)
-        self.cmd.jablotron_write_to_t55xx(id_bytes)
+        self.cmd.jablotron_write_to_t55xx(id_bytes, **self.t55xx_keys(args))
         print(f" - Jablotron ID: {id_hex.upper()} write done.")
 
 
@@ -9405,6 +10180,13 @@ def _extract_sniff_nonces(frames):
             nr_hex = "".join(f"{b:02X}" for b in d2[:4])
             ar_hex = "".join(f"{b:02X}" for b in d2[4:])
 
+            # frame i+3: card→reader, exactly 4 bytes = {at} (tag answer), optional
+            at_hex = None
+            if i + 3 < len(frames):
+                _, d3, tx3 = frames[i + 3]
+                if tx3 and len(d3) == 4:
+                    at_hex = "".join(f"{b:02X}" for b in d3)
+
             nonces.append(
                 {
                     "uid": uid_hex or "00000000",
@@ -9413,6 +10195,7 @@ def _extract_sniff_nonces(frames):
                     "nt": nt_hex,
                     "nr": nr_hex,
                     "ar": ar_hex,
+                    "at": at_hex,
                 }
             )
 
@@ -9572,80 +10355,67 @@ def _print_14a_sniff_summary(frames):
         for (uid, block, kt), ns in groups.items():
             print(f"   Block {block} Key {kt}  uid={uid}")
             for idx, n in enumerate(ns):
-                print(f"     [{idx}] nt={n['nt']}  nr={n['nr']}  ar={n['ar']}")
-
-            if len(ns) >= 2:
-                # Case A: two paired incomplete auths.
-                # ns[1].nt is the {at} the CU sent after exchange 0's {nr}/{ar};
-                # the reader treated it as the fresh nt for the next auth round.
-                # mfkey64 is deterministic; mfkey32v2 is a probabilistic fallback.
-                n0, n1 = ns[0], ns[1]
-                cmd64 = f"mfkey64 {uid} {n0['nt']} {n0['nr']} {n0['ar']} {n1['nt']}"
-                cmd32 = (
-                    f"mfkey32v2 {uid} {n0['nt']} {n0['nr']} {n0['ar']}"
-                    f" {n1['nt']} {n1['nr']} {n1['ar']}"
+                print(
+                    f"     [{idx}] nt={n['nt']}  nr={n['nr']}  ar={n['ar']} at={n['at']}"
                 )
 
-                # Always print both command strings so the user can run them
-                # manually even when the binaries are unavailable/blocked.
-                print(f"   {CC}mfkey64 :{C0} {cmd64}")
-                print(f"   {CC}mfkey32v2:{C0} {cmd32}")
-
-                key = _run_mfkey64(uid, n0["nt"], n0["nr"], n0["ar"], n1["nt"])
-
-                if key not in (_TOOL_MISSING, _TOOL_BLOCKED, _TOOL_NO_KEY):
-                    print(f"   {CG}Key: [{key.upper()}]{C0}")
-
-                elif key == _TOOL_MISSING:
-                    print(
-                        f"   {CY}mfkey64 binary not found in bin/ — "
-                        f"copy the command above and run it manually{C0}"
-                    )
-
-                elif key == _TOOL_BLOCKED:
-                    print(
-                        f"   {CY}mfkey64 could not be executed "
-                        f"(antivirus / permissions) — "
-                        f"run the command above manually{C0}"
-                    )
-
-                else:
-                    # _TOOL_NO_KEY — mfkey64 ran but found nothing (rare);
-                    # try mfkey32v2 as probabilistic fallback.
-                    result32 = _run_mfkey32v2_sniff(n0, n1)
-
-                    if result32 not in (_TOOL_MISSING, _TOOL_BLOCKED, _TOOL_NO_KEY):
-                        print(f"   {CG}Key: [{result32.upper()}]{C0} (via mfkey32v2)")
-
-                    elif result32 == _TOOL_MISSING:
+            found_at = False
+            for n in ns:
+                if n.get("at"):
+                    # Case A: completed auth
+                    found_at = True
+                    cmd64 = f"mfkey64 {uid} {n['nt']} {n['nr']} {n['ar']} {n['at']}"
+                    print(f"     {CC}mfkey64:{C0} {cmd64}")
+                    key = _run_mfkey64(uid, n["nt"], n["nr"], n["ar"], n["at"])
+                    if key not in (_TOOL_MISSING, _TOOL_BLOCKED, _TOOL_NO_KEY):
+                        print(f"     {CG}Key: [{key.upper()}]{C0}")
+                    elif key == _TOOL_MISSING:
                         print(
-                            f"   {CY}mfkey64 found no key and mfkey32v2 is not in bin/ — "
-                            f"run the commands above manually{C0}"
+                            f"     {CY}mfkey64 binary not found in bin/ — "
+                            f"copy the command above and run it manually{C0}"
                         )
-
-                    elif result32 == _TOOL_BLOCKED:
+                    elif key == _TOOL_BLOCKED:
                         print(
-                            f"   {CY}mfkey64 found no key and mfkey32v2 could not be "
-                            f"executed (antivirus / permissions) — "
-                            f"run the commands above manually{C0}"
+                            f"     {CY}mfkey64 could not be executed "
+                            f"(antivirus / permissions) — "
+                            f"run the command above manually{C0}"
                         )
-
                     else:
-                        print(
-                            f"   {CR}Key not found by either tool — "
-                            f"capture more nonce exchanges and retry{C0}"
-                        )
+                        print(f"     {CR}mfkey64 found no key{C0}")
+                    break
 
-            elif len(ns) == 1:
-                # Single capture — can't crack without a paired exchange
-                n = ns[0]
+            failed = [n for n in ns if not n.get("at")]
+            if len(failed) >= 2:
+                # Case B: two paired incomplete auths
+                possible_keys = set()
+                for n0, n1 in itertools.combinations(failed, 2):
+                    cmd32 = f"mfkey32v2 {uid} {n0['nt']} {n0['nr']} {n0['ar']} {n1['nt']} {n1['nr']} {n1['ar']}"
+                    print(f"     {CC}mfkey32v2:{C0} {cmd32}")
+                    key = _run_mfkey32v2_sniff(n0, n1)
+                    if key not in (_TOOL_MISSING, _TOOL_BLOCKED, _TOOL_NO_KEY):
+                        possible_keys.add(key.upper())
+                    elif key == _TOOL_MISSING:
+                        print(
+                            f"     {CY}mfkey32v2 binary not found in bin/ — "
+                            f"run the commands above manually{C0}"
+                        )
+                    elif key == _TOOL_BLOCKED:
+                        print(
+                            f"     {CY}mfkey32v2 could not be executed "
+                            f"(antivirus / permissions) — "
+                            f"run the commands above manually{C0}"
+                        )
+                if len(possible_keys) == 0:
+                    print(f"     {CR}mfkey32v2 found no key{C0}")
+                elif len(possible_keys) == 1:
+                    print(f"     {CG}Key: [{next(iter(possible_keys))}]{C0}")
+                else:
+                    print(f"     {CG}Key candidates: [{', '.join(possible_keys)}]{C0}")
+            elif not found_at:
                 print(
-                    f"   {CY}Only one exchange captured — "
-                    f"need a second auth to crack{C0}"
-                )
-                print(
-                    f"   {CC}When paired, run:{C0} "
-                    f"mfkey64 {uid} {n['nt']} {n['nr']} {n['ar']} <nt2>"
+                    f"     {CY}Only one exchange captured — "
+                    f"need a second failed auth of this block and key type "
+                    f"to crack with mfkey32v2{C0}"
                 )
 
 

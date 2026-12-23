@@ -113,7 +113,8 @@ class Command(enum.IntEnum):
     PYRAMID_SCAN = 3021
     PARADOX_SCAN = 3022
     PARADOX_WRITE_TO_T55XX = 3023
-    PYRAMID_WRITE_TO_T55XX = 3028
+    LF_T55XX_WRITE_FEATURES = 3028  # provisional ID
+    PYRAMID_WRITE_TO_T55XX = 3037
 
     MF1_WRITE_EMU_BLOCK_DATA = 4000
     HF14A_SET_ANTI_COLL_DATA = 4001
@@ -168,6 +169,9 @@ class Command(enum.IntEnum):
     SEOS_WRITE_EMU_DATA = 4043
     SEOS_WRITE_EMU_KEYS = 4044
 
+    MF1_GET_STRICT_KEY_B_AUTH = 4045
+    MF1_SET_STRICT_KEY_B_AUTH = 4046
+
     # ISO14443-4 T=CL emulation
     HF14A_4_APDU_RECV = 6000
     HF14A_4_APDU_SEND = 6001
@@ -194,6 +198,10 @@ class Command(enum.IntEnum):
     PARADOX_GET_EMU_ID = 5015
     PYRAMID_SET_EMU_ID = 5018
     PYRAMID_GET_EMU_ID = 5019
+    INDALA_SET_EMU_ID = 5016
+    INDALA_GET_EMU_ID = 5017
+    INDALA_SCAN = 3026
+    INDALA_WRITE_TO_T55XX = 3027
     EM4X05_SCAN = 3030
     EM4X05_READSNIFF = 3032
     LF_SNIFF = 3031
@@ -345,7 +353,7 @@ class TagSpecificType(enum.IntEnum):
     Paradox = 203
 
     # PSK Tag-Talk-First      300
-    # Indala
+    Indala = 300
     # Keri
     # NexWatch
     IDTECK = 310
@@ -440,6 +448,8 @@ class TagSpecificType(enum.IntEnum):
             return "Jablotron"
         elif self == TagSpecificType.IDTECK:
             return "IDTECK"
+        elif self == TagSpecificType.Indala:
+            return "Indala"
         elif self == TagSpecificType.MIFARE_Mini:
             return "Mifare Mini"
         elif self == TagSpecificType.MIFARE_1024:

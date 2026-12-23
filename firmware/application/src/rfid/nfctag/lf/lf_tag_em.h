@@ -15,6 +15,7 @@
 #define LF_JABLOTRON_TAG_ID_SIZE 5
 #define LF_IDTECK_TAG_ID_SIZE 8
 #define LF_PYRAMID_TAG_ID_SIZE 16
+#define LF_INDALA_TAG_ID_SIZE 8
 
 /** @brief Store slot data of the given LF tag type in flash, as-is. */
 bool lf_tag_data_factory(uint8_t slot, tag_specific_type_t tag_type, uint8_t *tag_id, uint16_t length);
@@ -39,4 +40,6 @@ int lf_tag_idteck_data_savecb(tag_specific_type_t type, tag_data_buffer_t *buffe
 bool lf_tag_idteck_data_factory(uint8_t slot, tag_specific_type_t tag_type);
 int lf_tag_pyramid_data_savecb(tag_specific_type_t type, tag_data_buffer_t *buffer);
 bool lf_tag_pyramid_data_factory(uint8_t slot, tag_specific_type_t tag_type);
+int lf_tag_indala_data_savecb(tag_specific_type_t type, tag_data_buffer_t *buffer);
+bool lf_tag_indala_data_factory(uint8_t slot, tag_specific_type_t tag_type);
 bool is_lf_field_exists(void);
