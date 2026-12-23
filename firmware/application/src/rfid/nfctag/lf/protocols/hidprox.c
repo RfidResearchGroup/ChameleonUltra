@@ -12,6 +12,7 @@
 #include "wiegand.h"
 
 #define HIDPROX_SOF (0x1d)
+#define HIDPROX_LONG_HEADER (0x9e)  // the first 8 payload bits of HID's longer frame, for cards of 38 bits and up
 #define HIDPROX_T55XX_BLOCK_COUNT (4)
 #define DEMOD_BUFFER_SIZE (32)
 #define HIDPROX_RAW_SIZE (96)
@@ -156,6 +157,12 @@ bool hidprox_decode_feed(hidprox_codec *d, bool bit) {
 
         if (d->raw_length < HIDPROX_RAW_BITS) {
             d->state = STATE_DATA_LO;
+            return false;
+        }
+
+        // The payload holds only the first 44 bits of a longer frame. A copy of it would be a different card.
+        if ((d->raw >> (HIDPROX_RAW_BITS - 8)) == HIDPROX_LONG_HEADER) {
+            decoder_reset(d);
             return false;
         }
 
