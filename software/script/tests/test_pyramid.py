@@ -116,6 +116,7 @@ class FakeChameleon:
             None  # what the tag sends after a write; None: the written frame
         )
         self.sent = []
+        self.commands = []  # unknown command list: the client asks about the password flag
 
     def isOpen(self):
         return True
@@ -132,6 +133,8 @@ class FakeChameleon:
             payload = struct.pack(">HH", 0, self.lf_type) * 8
         elif cmd == Command.GET_ACTIVE_SLOT:
             payload = b"\x00"
+        elif cmd == Command.LF_T55XX_WRITE_FEATURES:
+            payload = b"\x01"  # password mode is opt-in, the flags byte is understood
         elif cmd == Command.PYRAMID_SCAN:
             status, payload = self.scan_status, self.frame
         elif cmd == Command.PYRAMID_SET_EMU_ID:
@@ -318,7 +321,7 @@ class TestPyramidRawEmuFrame(unittest.TestCase):
         # 5014 and 5015 are the Paradox commands; the Pyramid ones were free on main.
         self.assertEqual(Command.PYRAMID_SET_EMU_ID, 5018)
         self.assertEqual(Command.PYRAMID_GET_EMU_ID, 5019)
-        self.assertEqual(Command.PYRAMID_WRITE_TO_T55XX, 3028)
+        self.assertEqual(Command.PYRAMID_WRITE_TO_T55XX, 3037)
 
 
 class TestPyramidCli(unittest.TestCase):
@@ -409,11 +412,35 @@ class TestPyramidCli(unittest.TestCase):
             device = FakeChameleon(FIRMWARE_DEFAULT_FRAME)
             argv = ["--raw", frame.hex().upper()]
             out = run_cli(LFPyramidWriteT55xx, argv, device)
-            # The frame, then the new password, then the legacy passwords to try.
-            expected = frame + chameleon_cmd.new_key + b"".join(chameleon_cmd.old_keys)
+            # The frame, then the no-password key, the legacy passwords to try, and the
+            # flag that asks for no password.
+            expected = (
+                frame
+                + chameleon_cmd.no_password_key
+                + b"".join(chameleon_cmd.old_keys)
+                + bytes([chameleon_cmd.T55XX_WRITE_FLAG_NO_PASSWORD])
+            )
             self.assertEqual(writes_of(device), [expected])
             self.assertIn("read-back matches the frame", out)
-            self.assertIn("enables password mode", out)
+            self.assertNotIn("WARNING", out)
+
+    def test_write_sets_no_password_unless_one_is_given(self):
+        device = FakeChameleon(FIRMWARE_DEFAULT_FRAME)
+        run_cli(LFPyramidWriteT55xx, ["--raw", PROXMARK_EXAMPLE.hex().upper()], device)
+        payload = writes_of(device)[0]
+        self.assertEqual(payload[16:20], bytes(4))
+        self.assertEqual(payload[-1], chameleon_cmd.T55XX_WRITE_FLAG_NO_PASSWORD)
+
+    def test_write_with_a_password_sends_it_and_the_flag(self):
+        device = FakeChameleon(FIRMWARE_DEFAULT_FRAME)
+        run_cli(
+            LFPyramidWriteT55xx,
+            ["--raw", PROXMARK_EXAMPLE.hex().upper(), "--password", "11223344"],
+            device,
+        )
+        payload = writes_of(device)[0]
+        self.assertEqual(payload[16:20], bytes.fromhex("11223344"))
+        self.assertEqual(payload[-1], chameleon_cmd.T55XX_WRITE_FLAG_SET_PASSWORD)
 
     def test_write_can_build_the_frame_from_fc_and_cn(self):
         device = FakeChameleon(FIRMWARE_DEFAULT_FRAME)

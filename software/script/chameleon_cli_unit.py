@@ -7042,13 +7042,14 @@ def write_and_verify_paradox(
     return True
 
 
-def write_and_verify_pyramid(cmd: chameleon_cmd.ChameleonCMD, frame: bytes) -> bool:
+def write_and_verify_pyramid(
+    cmd: chameleon_cmd.ChameleonCMD,
+    frame: bytes,
+    password: Union[bytes, None] = None,
+    current_password: Union[bytes, None] = None,
+) -> bool:
     """Write once, then read the T55xx once and compare the frame it sends."""
-    print(
-        " WARNING: T55xx write enables password mode with password "
-        f"{chameleon_cmd.new_key.hex().upper()}."
-    )
-    cmd.pyramid_write_to_t55xx(frame)
+    cmd.pyramid_write_to_t55xx(frame, password, current_password)
     print(f" - Pyramid frame write command sent: {frame.hex().upper()}")
     response = cmd.pyramid_scan_response()
     if response.status == Status.LF_TAG_NO_FOUND:
@@ -7565,7 +7566,7 @@ class LFT55xxClone(T55xxPasswordArgsUnit, ReaderRequiredUnit):
                 raise ArgsParserError(
                     "--raw, or --fc and --cn, is required for pyramid"
                 )
-            write_and_verify_pyramid(self.cmd, frame)
+            write_and_verify_pyramid(self.cmd, frame, **keys)
         elif t == "pac":
             if args.id is None:
                 raise ArgsParserError("--id is required for pac (8 ASCII characters)")
@@ -8434,7 +8435,9 @@ class LFPyramidRead(ReaderRequiredUnit):
 
 
 @lf_pyramid.command("write")
-class LFPyramidWriteT55xx(LFPyramidFrameArgsUnit, ReaderRequiredUnit):
+class LFPyramidWriteT55xx(
+    LFPyramidFrameArgsUnit, T55xxPasswordArgsUnit, ReaderRequiredUnit
+):
     def args_parser(self) -> ArgumentParserNoExit:
         parser = ArgumentParserNoExit()
         parser.description = (
@@ -8442,13 +8445,13 @@ class LFPyramidWriteT55xx(LFPyramidFrameArgsUnit, ReaderRequiredUnit):
             "or built from --fc and --cn"
         )
         self.add_frame_args(parser)
-        return parser
+        return self.add_password_arg(parser)
 
     def on_exec(self, args: argparse.Namespace):
         frame = self.frame_from_args(args)
         if frame is None:
             raise ArgsParserError("Provide --raw, or --fc and --cn")
-        write_and_verify_pyramid(self.cmd, frame)
+        write_and_verify_pyramid(self.cmd, frame, **self.t55xx_keys(args))
 
 
 @lf_pyramid.command("econfig")

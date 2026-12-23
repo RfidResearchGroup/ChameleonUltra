@@ -1173,18 +1173,22 @@ class ChameleonCMD:
         return resp
 
     @expect_response(Status.LF_TAG_OK)
-    def pyramid_write_to_t55xx(self, id_bytes: bytes):
-        """Write a 16-byte Farpointe/Pyramid frame to t55xx, using the password sequence of the project.
+    def pyramid_write_to_t55xx(
+        self,
+        id_bytes: bytes,
+        password: Union[bytes, None] = None,
+        current_password: Union[bytes, None] = None,
+    ):
+        """Write a 16-byte Farpointe/Pyramid frame to t55xx.
 
-        Firmware tries the legacy passwords, sets the new password in block 7, then
-        sends the configuration and data writes. T5577 has no write acknowledgement;
-        read the tag back to verify its contents.
+        T5577 has no write acknowledgement; read the tag back to verify its contents.
+
+        :param password: 4-byte T55xx password to set; None (default) sets no password
+        :param current_password: 4-byte password the tag is protected with now, if known
         """
         if len(id_bytes) != 16:
             raise ValueError("The Pyramid frame length must equal 16")
-        data = struct.pack(
-            f"!16s4s{4 * len(old_keys)}s", id_bytes, new_key, b"".join(old_keys)
-        )
+        data = id_bytes + self._t55xx_key_tail(password, current_password)
         return self.device.send_cmd_sync(Command.PYRAMID_WRITE_TO_T55XX, data)
 
     @expect_response(Status.LF_TAG_OK)
