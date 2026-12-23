@@ -293,8 +293,8 @@ static int get_block_max_by_tag_type(tag_specific_type_t tag_type, bool read) {
     else return max_pages;
 }
 
-static bool is_ntag() {
-    switch (m_tag_type) {
+static bool is_ntag_type(tag_specific_type_t tag_type) {
+    switch (tag_type) {
         case TAG_TYPE_NTAG_210:
         case TAG_TYPE_NTAG_212:
         case TAG_TYPE_NTAG_213:
@@ -304,6 +304,10 @@ static bool is_ntag() {
         default:
             return false;
     }
+}
+
+static bool is_ntag() {
+    return is_ntag_type(m_tag_type);
 }
 
 int get_version_page_by_tag_type(tag_specific_type_t tag_type) {
@@ -1318,7 +1322,7 @@ bool nfc_tag_mf0_ntag_data_factory(uint8_t slot, tag_specific_type_t tag_type) {
     uint8_t default_p1[] = { 0xFA, 0x5C, 0x64, 0x80 };
     uint8_t default_p2[] = { 0x42, 0x48, 0x0F, 0xE0 };
 
-    if (!is_ntag()) {
+    if (!is_ntag_type(tag_type)) {
         default_p2[2] = 0;
         default_p2[3] = 0;
     }
@@ -1383,7 +1387,7 @@ bool nfc_tag_mf0_ntag_data_factory(uint8_t slot, tag_specific_type_t tag_type) {
     if (version_page > 0) {
         uint8_t *version_data = &p_ntag_information->memory[version_page][0];
 
-        switch (m_tag_type) {
+        switch (tag_type) {
             case TAG_TYPE_MF0UL11:
                 version_data[6] = MF0UL11_VERSION_STORAGE_SIZE;
                 version_data[2] = MF0ULx1_VERSION_PRODUCT_TYPE;
