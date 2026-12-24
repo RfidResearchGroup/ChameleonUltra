@@ -1,0 +1,31 @@
+# The field labels are parsed by .github/scripts/command-ids.js, keep them in sync.
+name: Reserve command IDs
+description: Claim firmware command IDs for a PR or fork, so nobody else picks the same ones
+title: "[command id] "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        A bot processes this form right away, there is no need to wait for anyone unless you need more than 5 IDs.
+
+        Check [data_cmd.h](https://github.com/RfidResearchGroup/ChameleonUltra/blob/main/firmware/application/src/data_cmd.h) for the range that fits your command and [the current reservations](https://github.com/RfidResearchGroup/ChameleonUltra/blob/main/docs/command_ids.md) for what is already claimed. If an ID is taken, the bot suggests a free one.
+  - type: input
+    attributes:
+      label: Command IDs
+      description: Separate IDs with commas, ranges are fine too.
+      placeholder: 3040, 3042-3044
+    validations:
+      required: true
+  - type: input
+    attributes:
+      label: Purpose
+      description: A few words, 100 characters at most.
+      placeholder: PCF7931 read and write
+    validations:
+      required: true
+  - type: textarea
+    attributes:
+      label: Description
+      description: What the commands do, 1000 characters at most. Link the fork or branch if there is one.
+    validations:
+      required: true
