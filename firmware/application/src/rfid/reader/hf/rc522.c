@@ -266,241 +266,6 @@ uint16_t pcd_14a_reader_timeout_get() {
 *          Inlenbyte: The byte length of sending the data
 *          POUT: The receiving card returns the data
 *          POUTLENBIT: Bit the length of the data
-* @retval : Status value mi_ok, successful
-*/
-uint8_t pcd_14a_reader_bytes_transfer(uint8_t Command, uint8_t *pIn, uint8_t InLenByte, uint8_t *pOut, uint16_t *pOutLenBit, uint16_t maxOutLenBit) {
-    uint8_t status      = STATUS_HF_ERR_STAT;
-    uint8_t waitFor     = 0x00;
-    uint8_t lastBits    = 0;
-    uint8_t n           = 0;
-    uint8_t pcd_err_val = 0;
-    uint8_t not_timeout = 0;
-
-    switch (Command) {
-        case PCD_AUTHENT:                       //  MiFare certification
-            waitFor = 0x10;                     //  Query the free interrupt logo when the certification card is waiting
-            break;
-
-        case PCD_TRANSCEIVE:
-            waitFor = 0x30;                     //  Inquiry the receiving interrupt logo position and Leisure interrupt logo
-            break;
-    }
-
-    write_register_single(CommandReg,       PCD_IDLE);      //  Flushbuffer clearing the internal FIFO read and writing pointer and ErRreg's Bufferovfl logo position is cleared
-    clear_register_mask(ComIrqReg,      0x80);          //  When Set1 is cleared, the shielding position of commonricqreg is clear zero
-    set_register_mask(FIFOLevelReg,     0x80);          //  Write an empty order
-
-    write_register_buffer(FIFODataReg, pIn, InLenByte); // Write data into FIFODATA
-    write_register_single(CommandReg, Command);             // Write command
-
-    if (Command == PCD_TRANSCEIVE) {
-        set_register_mask(BitFramingReg, 0x80);     // StartSend places to start the data to send this bit and send and receive commands when it is valid
-    }
-
-    if (pOut == NULL) {
-        // If the developer does not need to receive data, then return directly after the sending!
-        while ((read_register_single(Status2Reg) & 0x07) == 0x03);
-        return STATUS_HF_TAG_OK;
-    }
-    // Reset the length of the received data
-    *pOutLenBit         = 0;
-
-    bsp_set_timer(g_timeout_auto_timer, 0);         // Before starting the operation, return to zero over time counting
-
-    do {
-        n = read_register_single(ComIrqReg);                // Read the communication interrupt register to determine whether the current IO task is completed!
-        not_timeout = NO_TIMEOUT_1MS(g_timeout_auto_timer, g_com_timeout_ms);
-    } while (not_timeout && (!(n & waitFor)));  // Exit conditions: timeout interruption, interrupt with empty command commands
-    // NRF_LOG_INFO("N = %02x\n", n);
-
-    if (Command == PCD_TRANSCEIVE) {
-        clear_register_mask(BitFramingReg, 0x80);       // Clean up allows the startsend bit and the bit length position
-    }
-
-    // Whether to receive timeout
-    if (not_timeout) {
-        // First determine whether there is a place where there is an error register
-        if (n & 0x02) {
-            // Error occur
-            // Read an error logo register BufferOfI CollErr ParityErr ProtocolErr
-            pcd_err_val = read_register_single(ErrorReg);
-            // Detect whether there are abnormalities
-            if (pcd_err_val & 0x01) {               // ProtocolErr Error only appears in the following two cases:
-                if (Command == PCD_AUTHENT) {       // During the execution of the MFAUTHENT command, if the number of bytes received by a data stream, the position of the place
-                    // Therefore, we need to deal with it well, assuming that there are problems during the verification process, then we need to think that this is normal
-                    status = STATUS_MF_ERR_AUTH;
-                } else {                            // If the SOF is wrong, the position is set up and the receiver is automatically cleared during the start -up stage, which is effective at the rate of 106kbd
-                    NRF_LOG_INFO("Protocol error\n");
-                    status = STATUS_HF_ERR_STAT;
-                }
-            } else if (pcd_err_val & 0x02) {
-                // Detecting whether there are even strange errors
-                NRF_LOG_INFO("Parity error\n");
-                status = STATUS_HF_ERR_PARITY;
-            } else if (pcd_err_val & 0x04) {        // Detect whether there are CRC errors
-                NRF_LOG_INFO("CRC error\n");
-                status = STATUS_HF_ERR_CRC;
-            } else if (pcd_err_val & 0x08) {        // There is a conflict to detect the label
-                NRF_LOG_INFO("Collision tag\n");
-                status = STATUS_HF_COLLISION;
-            } else {                                // There are other unrepaired abnormalities
-                NRF_LOG_INFO("HF error: 0x%0x2\n", pcd_err_val);
-                status = STATUS_HF_ERR_STAT;
-            }
-        } else {
-            // Occasionally occur
-            // NRF_LOG_INFO("COM OK\n");
-            if (Command == PCD_TRANSCEIVE) {
-                n = read_register_single(FIFOLevelReg);                             // Read the number of bytes saved in FIFO
-                if (n == 0) { n = 1; }
-
-                lastBits = read_register_single(Control522Reg) & 0x07;          // Finally receive the validity of the byte
-
-                if (lastBits) { *pOutLenBit = (n - 1) * 8 + lastBits; } // N -byte number minus 1 (last byte)+ the number of bits of the last bit The total number of data readings read
-                else { *pOutLenBit = n * 8; }                           // Finally received the entire bytes received by the byte valid
-
-                if (*pOutLenBit <= maxOutLenBit) {
-                    // Read all the data in FIFO
-                    read_register_buffer(FIFODataReg, pOut, n);
-                    // Transmission instructions can be considered success when reading normal data!
-                    status = STATUS_HF_TAG_OK;
-                } else {
-                    NRF_LOG_INFO("pcd_14a_reader_bytes_transfer receive response overflow: %d, max = %d\n", *pOutLenBit, maxOutLenBit);
-                    // We can't pass the problem with problems, which is meaningless for the time being
-                    *pOutLenBit = 0;
-                    // Since there is a problem with the data, let's notify the upper layer and inform me
-                    status = STATUS_HF_ERR_STAT;
-                }
-            } else {
-                // Non -transmitted instructions, the execution is completed without errors and considered success!
-                status = STATUS_HF_TAG_OK;
-            }
-        }
-    } else {
-        status = STATUS_HF_TAG_NO;
-        // NRF_LOG_INFO("Tag lost(timeout).\n");
-    }
-
-    if (status != STATUS_HF_TAG_OK) {
-        // If there are certain operations,
-        // We may need to remove MFCrypto1On This register logo,
-        // Because it may be because of the error encryption communication caused by verification
-        clear_register_mask(Status2Reg, 0x08);
-    }
-
-    // NRF_LOG_INFO("Com status: %d\n", status);
-    return status;
-}
-
-/**
-* @brief  : Through RC522 and ISO14443 cartoon communication
-* @param
-*          pTx      : Data sent to the card through RC522
-*          szTxBits : Bit length of sending data
-*          pTxPar   : The puppet school test of the sending data
-*          pRx      : Caps of the data responding to the card response after storing the packaging
-*          pRxPar   : The buffer of the strange coupling verification data responding to the card
-* @retval : Bit the data of the data responding to the card response when successful,
-              Back the corresponding error code when failed.
-*/
-uint8_t pcd_14a_reader_bits_transfer(uint8_t *pTx, uint16_t  szTxBits, uint8_t *pTxPar, uint8_t *pRx, uint8_t *pRxPar, uint16_t *pRxLenBit, uint16_t szRxLenBitMax) {
-
-    static uint8_t buffer[DEF_FIFO_LENGTH];
-    uint8_t status      = 0,
-            modulus     = 0,
-            i           = 0,
-            dataLen     = 0;
-
-    buffer[0] = pTx[0];
-    if (szTxBits > 8) {
-        // Determine that you need to be merged and you can check the data stream
-        if (pTxPar != NULL) {
-            // Several bytes need a few bites, so it will
-            // Data of BIT with more bytes of the number of bytes
-            modulus = dataLen = szTxBits / 8;
-            buffer[1] = (pTxPar[0] | (pTx[1] << 1));
-            for (i = 2; i < dataLen; i++) {
-                // add the remaining prev byte and parity
-                buffer[i] = ((pTxPar[i - 1] << (i - 1)) | (pTx[ i - 1] >> (9 - i)));
-                // add next byte and push i bits
-                buffer[i] |= (pTx[i] << i);
-            }
-            // add remainder of last byte + end parity
-            buffer[dataLen] = ((pTxPar[dataLen - 1] << (i - 1)) | (pTx[dataLen - 1] >> (9 - i)));
-            dataLen += 1;
-        } else {
-            modulus = szTxBits % 8;
-            dataLen = modulus > 0 ? (szTxBits / 8 + 1) : (szTxBits / 8);
-            // No need to merge the coupling school inspection, it is treated as the outside that has been done here.
-            for (i = 1; i < dataLen; i++) {
-                buffer[i] = pTx[i];
-            }
-        }
-    } else {
-        dataLen = 1;
-        modulus = szTxBits;
-    }
-
-    set_register_mask(BitFramingReg, modulus);  // Set the last byte transmission n bit
-    set_register_mask(MfRxReg, 0x10);  // Need to close the puppet school test to enable
-
-    status = pcd_14a_reader_bytes_transfer(
-                 PCD_TRANSCEIVE,
-                 buffer,
-                 dataLen,                // Data byte count
-                 buffer,                 // Receiving buffer
-                 pRxLenBit,              // The length of the received data, note that it is the length of the special stream
-                 U8ARR_BIT_LEN(buffer)   // The upper limit of the data that can be collected
-             );
-
-    clear_register_mask(BitFramingReg, modulus);
-    clear_register_mask(MfRxReg, 0x10);  // Enable Qiqi school inspection
-
-    // Simply judge the length of data transmission
-    if (status != STATUS_HF_TAG_OK) {
-        // NRF_LOG_INFO("pcd_14a_reader_bytes_transfer error status: %d\n", status);
-        return status;
-    }
-
-    pRx[0] = buffer[0];
-    modulus = 0;
-    if (*pRxLenBit > 8) {
-        // Take the remaining, wait for the statistical number of bytes
-        modulus  = *pRxLenBit % 8;
-        // Take the number of bytes, wait for the packaging
-        dataLen  = *pRxLenBit / 8 + (modulus > 0);
-        // Take the Special Number, this is the length of the final data
-        *pRxLenBit = *pRxLenBit - modulus;
-
-        // Determine whether the data decoding will overflow
-        if (*pRxLenBit > szRxLenBitMax) {
-            NRF_LOG_INFO("pcd_14a_reader_bits_transfer decode parity data overflow: %d, max = %d\n", *pRxLenBit, szRxLenBitMax);
-            // There must be an overflow here, and the length of the data that is valid is reset to avoid misjudgment from external calls.
-            *pRxLenBit = 0;
-            return STATUS_HF_ERR_STAT;
-        }
-
-        // The process of the separation and dissection process of the unprecedented verification and the data
-        for (i = 1; i < dataLen - 1; i++) {
-            if (pRxPar != NULL) {
-                pRxPar[i - 1] = (buffer[i] & (1 << (i - 1))) >> (i - 1);
-            }
-            pRx[i] = (buffer[i] >> i) | (buffer[i + 1] << (8 - i));
-        }
-        if (pRxPar != NULL) {
-            pRxPar[i - 1] = (buffer[i] & (1 << (i - 1))) >> (i - 1);
-        }
-    }
-    return STATUS_HF_TAG_OK;
-}
-
-/**
-* @brief  : Through RC522 and ISO14443 cartoon communication
-* @param  : Command: RC522 command word
-*          PIN: Data sent to the card through RC522
-*          Inlenbyte: The byte length of sending the data
-*          POUT: The receiving card returns the data
-*          POUTLENBIT: Bit the length of the data
 *          FLAGS:
 *            - PCD_TRANSMIT_FLAG_NO_RESET_MF_CRYPTO1_ON: Do not reset MFCrypto1On
 * @retval : Status value mi_ok, successful
@@ -627,6 +392,115 @@ uint8_t pcd_14a_reader_bytes_transfer_flags(uint8_t Command, uint8_t *pIn, uint8
 
     // NRF_LOG_INFO("Com status: %d\n", status);
     return status;
+}
+
+/**
+* @brief  : pcd_14a_reader_bytes_transfer_flags without flags
+*/
+uint8_t pcd_14a_reader_bytes_transfer(uint8_t Command, uint8_t *pIn, uint8_t InLenByte, uint8_t *pOut, uint16_t *pOutLenBit, uint16_t maxOutLenBit) {
+    return pcd_14a_reader_bytes_transfer_flags(Command, pIn, InLenByte, pOut, pOutLenBit, maxOutLenBit, 0);
+}
+
+/**
+* @brief  : Through RC522 and ISO14443 cartoon communication
+* @param
+*          pTx      : Data sent to the card through RC522
+*          szTxBits : Bit length of sending data
+*          pTxPar   : The puppet school test of the sending data
+*          pRx      : Caps of the data responding to the card response after storing the packaging
+*          pRxPar   : The buffer of the strange coupling verification data responding to the card
+* @retval : Bit the data of the data responding to the card response when successful,
+              Back the corresponding error code when failed.
+*/
+uint8_t pcd_14a_reader_bits_transfer(uint8_t *pTx, uint16_t  szTxBits, uint8_t *pTxPar, uint8_t *pRx, uint8_t *pRxPar, uint16_t *pRxLenBit, uint16_t szRxLenBitMax) {
+
+    static uint8_t buffer[DEF_FIFO_LENGTH];
+    uint8_t status      = 0,
+            modulus     = 0,
+            i           = 0,
+            dataLen     = 0;
+
+    buffer[0] = pTx[0];
+    if (szTxBits > 8) {
+        // Determine that you need to be merged and you can check the data stream
+        if (pTxPar != NULL) {
+            // Several bytes need a few bites, so it will
+            // Data of BIT with more bytes of the number of bytes
+            modulus = dataLen = szTxBits / 8;
+            buffer[1] = (pTxPar[0] | (pTx[1] << 1));
+            for (i = 2; i < dataLen; i++) {
+                // add the remaining prev byte and parity
+                buffer[i] = ((pTxPar[i - 1] << (i - 1)) | (pTx[ i - 1] >> (9 - i)));
+                // add next byte and push i bits
+                buffer[i] |= (pTx[i] << i);
+            }
+            // add remainder of last byte + end parity
+            buffer[dataLen] = ((pTxPar[dataLen - 1] << (i - 1)) | (pTx[dataLen - 1] >> (9 - i)));
+            dataLen += 1;
+        } else {
+            modulus = szTxBits % 8;
+            dataLen = modulus > 0 ? (szTxBits / 8 + 1) : (szTxBits / 8);
+            // No need to merge the coupling school inspection, it is treated as the outside that has been done here.
+            for (i = 1; i < dataLen; i++) {
+                buffer[i] = pTx[i];
+            }
+        }
+    } else {
+        dataLen = 1;
+        modulus = szTxBits;
+    }
+
+    set_register_mask(BitFramingReg, modulus);  // Set the last byte transmission n bit
+    set_register_mask(MfRxReg, 0x10);  // Need to close the puppet school test to enable
+
+    status = pcd_14a_reader_bytes_transfer(
+                 PCD_TRANSCEIVE,
+                 buffer,
+                 dataLen,                // Data byte count
+                 buffer,                 // Receiving buffer
+                 pRxLenBit,              // The length of the received data, note that it is the length of the special stream
+                 U8ARR_BIT_LEN(buffer)   // The upper limit of the data that can be collected
+             );
+
+    clear_register_mask(BitFramingReg, modulus);
+    clear_register_mask(MfRxReg, 0x10);  // Enable Qiqi school inspection
+
+    // Simply judge the length of data transmission
+    if (status != STATUS_HF_TAG_OK) {
+        // NRF_LOG_INFO("pcd_14a_reader_bytes_transfer error status: %d\n", status);
+        return status;
+    }
+
+    pRx[0] = buffer[0];
+    modulus = 0;
+    if (*pRxLenBit > 8) {
+        // Take the remaining, wait for the statistical number of bytes
+        modulus  = *pRxLenBit % 8;
+        // Take the number of bytes, wait for the packaging
+        dataLen  = *pRxLenBit / 8 + (modulus > 0);
+        // Take the Special Number, this is the length of the final data
+        *pRxLenBit = *pRxLenBit - modulus;
+
+        // Determine whether the data decoding will overflow
+        if (*pRxLenBit > szRxLenBitMax) {
+            NRF_LOG_INFO("pcd_14a_reader_bits_transfer decode parity data overflow: %d, max = %d\n", *pRxLenBit, szRxLenBitMax);
+            // There must be an overflow here, and the length of the data that is valid is reset to avoid misjudgment from external calls.
+            *pRxLenBit = 0;
+            return STATUS_HF_ERR_STAT;
+        }
+
+        // The process of the separation and dissection process of the unprecedented verification and the data
+        for (i = 1; i < dataLen - 1; i++) {
+            if (pRxPar != NULL) {
+                pRxPar[i - 1] = (buffer[i] & (1 << (i - 1))) >> (i - 1);
+            }
+            pRx[i] = (buffer[i] >> i) | (buffer[i + 1] << (8 - i));
+        }
+        if (pRxPar != NULL) {
+            pRxPar[i - 1] = (buffer[i] & (1 << (i - 1))) >> (i - 1);
+        }
+    }
+    return STATUS_HF_TAG_OK;
 }
 
 /**
