@@ -5,6 +5,7 @@ This project uses the changelog in accordance with [keepchangelog](http://keepac
 ## [unreleased][unreleased]
  - Update the CLI with this firmware: `hf mf autopwn` in the 2.3.0 CLI fails on FM11RF08S cards (@mfcarroll)
  - Fix `hf mf autopwn` losing the keys already found on a card without the backdoor key (@mfcarroll)
+ - Fix `hf mf senested` and `hf mf autopwn` failing on a sector whose key A equals key B (@nieldk, @mfcarroll)
  - Fix `hf mf senested` and `hf mf autopwn` losing the keys already found when a sector fails, and failing on a card whose UID starts with 0 (@nieldk, @mfcarroll)
  - Added a bot to reserve command IDs through issues and to check new PRs for conflicts (@GameTec-live)
  - Fix `MF1_ENC_NESTED_ACQUIRE` returning the wrong sectors if the starting sector isn't 0 (@Arteiimis)

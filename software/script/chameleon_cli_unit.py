@@ -2440,36 +2440,41 @@ class HFMFStaticEncryptedNested(ReaderRequiredUnit):
         check_speed = 1.95  # sec per 64 keys
 
         sector_name = str(sector).zfill(2)
+
+        def write_dictionary(rec):
+            execute_tool(
+                "staticnested_1nt",
+                [
+                    uid,
+                    sector_name,
+                    format(rec["nt"], "x").zfill(8),
+                    format(rec["nt_enc"], "x").zfill(8),
+                    str(rec["parity"]).zfill(4),
+                ],
+            )
+
         print("Recovering", sector, "sector...")
-        execute_tool(
-            "staticnested_1nt",
-            [
-                uid,
-                sector_name,
-                format(rec_a["nt"], "x").zfill(8),
-                format(rec_a["nt_enc"], "x").zfill(8),
-                str(rec_a["parity"]).zfill(4),
-            ],
-        )
-        execute_tool(
-            "staticnested_1nt",
-            [
-                uid,
-                sector_name,
-                format(rec_b["nt"], "x").zfill(8),
-                format(rec_b["nt_enc"], "x").zfill(8),
-                str(rec_b["parity"]).zfill(4),
-            ],
-        )
+        write_dictionary(rec_a)
+        write_dictionary(rec_b)
         a_key_dic = f"keys_{uid}_{sector_name}_{format(rec_a['nt'], 'x').zfill(8)}.dic"
         b_key_dic = f"keys_{uid}_{sector_name}_{format(rec_b['nt'], 'x').zfill(8)}.dic"
-        execute_tool("staticnested_2x1nt_rf08s", [a_key_dic, b_key_dic])
-
-        keys = open(
-            os.path.join(
-                tempfile.gettempdir(), b_key_dic.replace(".dic", "_filtered.dic")
+        # Equal nonces usually mean key A equals key B. Two different keys can
+        # also share a nonce. staticnested_2x1nt_rf08s refuses equal nonces.
+        # Check the whole key B dictionary instead, then check the key found as
+        # key A. The helper names each dictionary by its nonce. Key B's
+        # dictionary therefore overwrites key A's.
+        same_key = a_key_dic == b_key_dic
+        if same_key:
+            print(
+                f"Sector {sector}: key A and key B have the same nonce. "
+                "Checking one dictionary for both."
             )
-        ).readlines()
+            b_candidates = b_key_dic
+        else:
+            execute_tool("staticnested_2x1nt_rf08s", [a_key_dic, b_key_dic])
+            b_candidates = b_key_dic.replace(".dic", "_filtered.dic")
+
+        keys = open(os.path.join(tempfile.gettempdir(), b_candidates)).readlines()
         keys_bytes = []
         for key in keys:
             keys_bytes.append(bytes.fromhex(key.strip()))
@@ -2492,6 +2497,29 @@ class HFMFStaticEncryptedNested(ReaderRequiredUnit):
                 key_map["B"][sector] = key
                 print("Found B key", key)
                 break
+
+        if key and same_key:
+            if not self.cmd.mf1_check_keys_on_block(
+                sector * 4 + 3, 0x60, [bytes.fromhex(key)]
+            ):
+                print("Key A differs from key B, checking key A's dictionary")
+                write_dictionary(rec_a)
+                keys = open(os.path.join(tempfile.gettempdir(), a_key_dic)).readlines()
+                keys_bytes = [bytes.fromhex(k.strip()) for k in keys]
+                key = None
+                for i in tqdm_if_exists(range(0, len(keys_bytes), 64)):
+                    data = self.cmd.mf1_check_keys_on_block(
+                        sector * 4 + 3, 0x60, keys_bytes[i : i + 64]
+                    )
+                    if data:
+                        key = data.hex().zfill(12)
+                        break
+            if key:
+                key_map["A"][sector] = key
+                print("Found A key", key)
+            else:
+                print("Failed to find A key")
+            return
 
         if key:
             a_key = execute_tool(
