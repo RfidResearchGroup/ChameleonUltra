@@ -630,7 +630,7 @@ class ChameleonCMD:
             resp.parsed = resp.data  # we can return the raw nonces bytes
         return resp
 
-    @expect_response([Status.HF_TAG_OK, Status.HF_TAG_NO])
+    @expect_response([Status.HF_TAG_OK, Status.HF_TAG_NO, Status.MF_ERR_AUTH])
     def mf1_static_encrypted_nested_acquire(
         self, backdoor_key, sector_count, starting_sector
     ):
