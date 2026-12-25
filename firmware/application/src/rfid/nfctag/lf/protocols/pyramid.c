@@ -130,14 +130,16 @@ static void pyramid_reset_bits(pyramid_codec_t *d) {
     d->bit_len = 0;
 }
 
+// The buffer holds exactly one frame. pyramid_decoder_feed() scans after every
+// bit, so each frame position is checked once, when its last bit arrives.
 static inline void pyramid_push_bit(pyramid_codec_t *d, uint8_t bit) {
-    if (d->bit_len < PYRAMID_MAX_BITS) {
+    if (d->bit_len < PYRAMID_RAW_BITS) {
         d->bits[d->bit_len++] = bit;
         return;
     }
     // Buffer full: drop the oldest bit and append the new one
-    memmove(d->bits, d->bits + 1, PYRAMID_MAX_BITS - 1);
-    d->bits[PYRAMID_MAX_BITS - 1] = bit;
+    memmove(d->bits, d->bits + 1, PYRAMID_RAW_BITS - 1);
+    d->bits[PYRAMID_RAW_BITS - 1] = bit;
 }
 
 // Validates and unpacks the 128-bit frame whose preamble starts at idx.

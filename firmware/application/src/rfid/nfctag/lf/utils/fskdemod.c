@@ -2,7 +2,6 @@
 
 #include <stdlib.h>
 #include <math.h>
-#include <string.h>
 
 #define PI 3.14159265358979f
 #define GOERTZEL(FREQ, SAMPLE_RATE) (2.0 * cos((2.0 * PI * FREQ) / (SAMPLE_RATE)))
@@ -62,9 +61,8 @@ bool fsk_feed(fsk_t *m, uint16_t sample, bool *bit) {
     float bit1 = goertzel_power(m->goertzel_fc_10, m->samples, m->bitrate, dc);
     *bit = (bit1 > bit0);
 
-    // Reset counter and clear sample buffer for the next bit
+    // The next bit overwrites every sample, so only the counter needs a reset
     m->c = 0;
-    memset(m->samples, 0, sizeof(uint16_t) * m->bitrate);
     return true;
 }
 

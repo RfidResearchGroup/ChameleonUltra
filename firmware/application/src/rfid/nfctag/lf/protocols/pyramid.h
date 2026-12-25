@@ -18,11 +18,10 @@
 
 #define PYRAMID_DATA_SIZE 16   // 128-bit frame, MSB-first
 #define PYRAMID_RAW_BITS 128
-#define PYRAMID_MAX_BITS 256   // bit ring buffer for the reader (~2 frames)
 
 typedef struct {
     fsk_t *modem;                   // FSK demodulator (reader path only)
-    uint8_t bits[PYRAMID_MAX_BITS]; // recovered raw bitstream
+    uint8_t bits[PYRAMID_RAW_BITS]; // newest raw bits, oldest first
     uint16_t bit_len;
     uint8_t data[PYRAMID_DATA_SIZE];
 } pyramid_codec_t;
