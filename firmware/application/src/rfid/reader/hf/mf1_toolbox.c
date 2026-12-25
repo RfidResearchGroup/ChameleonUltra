@@ -1098,6 +1098,39 @@ uint16_t mf1_toolbox_check_keys_of_sectors(
 }
 
 /**
+* @brief : Read all blocks of a sector with one key, authenticating again only after a block failed
+* @param :sector : Sector number, 0-39
+* @param :type : Key type, 0x60 (A key) or 0x61 (B key)
+* @param :key : 6 bytes key
+* @param :out : Status and data of each block
+* @param :blocks_count : Number of blocks in the sector
+* @retval : STATUS_HF_TAG_OK if the key is valid, even if some or all blocks could not be read.
+*           Otherwise the reason the first authentication failed, and out is not filled.
+*/
+uint16_t mf1_toolbox_read_sector(uint8_t sector, uint8_t type, uint8_t *key, mf1_toolbox_block_t out[MF1_SECTOR_BLOCKS_MAX], uint8_t *blocks_count) {
+    uint8_t first_block = sector < 32 ? sector * 4 : sector * 16 - 384;
+    *blocks_count = sector < 32 ? 4 : MF1_SECTOR_BLOCKS_MAX;
+
+    uint16_t status = auth_key_use_522_hw(first_block, type, key);
+    if (status != STATUS_HF_TAG_OK) return status;
+
+    memset(out, 0, *blocks_count * sizeof(mf1_toolbox_block_t));
+    for (uint8_t i = 0; i < *blocks_count; i++) {
+        mf1_toolbox_report_healthy();
+        out[i].status = status;
+        if (status != STATUS_HF_TAG_OK) continue; // could not authenticate again, the tag is probably gone
+
+        out[i].status = pcd_14a_reader_mf1_read(first_block + i, out[i].data);
+        if (out[i].status != STATUS_HF_TAG_OK) {
+            // the tag drops the authentication after a failed read
+            mf1_toolbox_antenna_restart();
+            status = auth_key_use_522_hw(first_block, type, key);
+        }
+    }
+    return STATUS_HF_TAG_OK;
+}
+
+/**
 * @brief : HardNested random number acquisition implementation
 * @param :slow : Is it a low-speed acquisition mode? Low-speed acquisition is suitable for some non-standard cards
 * @param :keyKnown : The known secret key of the card

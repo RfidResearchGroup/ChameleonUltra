@@ -571,6 +571,26 @@ static data_frame_tx_t *cmd_processor_mf1_read_one_block(uint16_t cmd, uint16_t 
     return data_frame_make(cmd, status, sizeof(block), block);
 }
 
+static data_frame_tx_t *cmd_processor_mf1_read_sector(uint16_t cmd, uint16_t status, uint16_t length, uint8_t *data) {
+    typedef struct {
+        uint8_t type;
+        uint8_t sector;
+        uint8_t key[6];
+    } PACKED payload_t;
+    payload_t *payload = (payload_t *)data;
+    if (length != sizeof(payload_t) || payload->sector >= 40) {
+        return data_frame_make(cmd, STATUS_PAR_ERR, 0, NULL);
+    }
+
+    mf1_toolbox_block_t blocks[MF1_SECTOR_BLOCKS_MAX];
+    uint8_t blocks_count;
+    status = mf1_toolbox_read_sector(payload->sector, payload->type, payload->key, blocks, &blocks_count);
+    if (status != STATUS_HF_TAG_OK) {
+        return data_frame_make(cmd, status, 0, NULL);
+    }
+    return data_frame_make(cmd, status, blocks_count * sizeof(mf1_toolbox_block_t), (uint8_t *)blocks);
+}
+
 static data_frame_tx_t *cmd_processor_mf1_write_one_block(uint16_t cmd, uint16_t status, uint16_t length, uint8_t *data) {
     typedef struct {
         uint8_t type;
@@ -3488,6 +3508,7 @@ static cmd_data_map_t m_data_cmd_map[] = {
     {    DATA_CMD_MF1_CHECK_KEYS_OF_SECTORS,    before_hf_reader_run,        cmd_processor_mf1_check_keys_of_sectors,     after_hf_reader_run    },
     {    DATA_CMD_MF1_HARDNESTED_ACQUIRE,       before_hf_reader_run,        cmd_processor_mf1_hardnested_nonces_acquire, after_hf_reader_run    },
     {    DATA_CMD_MF1_CHECK_KEYS_ON_BLOCK,      before_hf_reader_run,        cmd_processor_mf1_check_keys_on_block,       after_hf_reader_run    },
+    {    DATA_CMD_MF1_READ_SECTOR,              before_hf_reader_run,        cmd_processor_mf1_read_sector,               after_hf_reader_run    },
 
     {    DATA_CMD_EM410X_SCAN,                  before_reader_run,           cmd_processor_em410x_scan,                   NULL                   },
     {    DATA_CMD_EM410X_WRITE_TO_T55XX,        before_reader_run,           cmd_processor_em410x_write_to_t55xx,         NULL                   },

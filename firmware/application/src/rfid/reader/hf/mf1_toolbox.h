@@ -88,6 +88,14 @@ typedef struct {
     mf1_key_t key;
 } PACKED mf1_toolbox_check_keys_on_block_out_t;
 
+#define MF1_SECTOR_BLOCKS_MAX   16  // sectors 32-39 of a 4K card, the others have 4 blocks
+
+// this struct is also used in the fw/cli protocol, therefore PACKED
+typedef struct {
+    uint8_t status;     // data is only valid if this is STATUS_HF_TAG_OK
+    uint8_t data[16];
+} PACKED mf1_toolbox_block_t;
+
 typedef struct {
     uint8_t nt_first_half[2];
     uint8_t nt_par_err;
@@ -144,6 +152,14 @@ mf1_toolbox_check_keys_of_sectors_out_t *out
 uint16_t mf1_toolbox_check_keys_on_block(
 mf1_toolbox_check_keys_on_block_in_t *in,
 mf1_toolbox_check_keys_on_block_out_t *out
+);
+
+uint16_t mf1_toolbox_read_sector(
+uint8_t sector,
+uint8_t type,
+uint8_t *key,
+mf1_toolbox_block_t out[MF1_SECTOR_BLOCKS_MAX],
+uint8_t *blocks_count
 );
 
 uint8_t mf1_hardnested_nonces_acquire(bool slow, uint8_t blkKnown, uint8_t typKnown, uint64_t keyKnown,
