@@ -264,6 +264,37 @@ class ChameleonCMD:
         resp.parsed = resp.data
         return resp
 
+    def mf1_read_sector(
+        self, sector: int, type_value: MfcKeyType, key: bytes
+    ) -> list[Union[bytes, None]]:
+        """
+        Read all blocks of a mf1 sector with one key.
+        Firmware without MF1_READ_SECTOR gets one command per block instead.
+
+        :return: the data of each block, None for a block that could not be read
+        """
+        first_block, count = (
+            (sector * 4, 4) if sector < 32 else (128 + (sector - 32) * 16, 16)
+        )
+        if Command.MF1_READ_SECTOR not in self.device.commands:
+            blocks: list[Union[bytes, None]] = []
+            for block in range(first_block, first_block + count):
+                try:
+                    blocks.append(self.mf1_read_one_block(block, type_value, key))
+                except UnexpectedResponseError:
+                    blocks.append(None)
+            return blocks
+
+        data = struct.pack("!BB6s", type_value, sector, key)
+        resp = self.device.send_cmd_sync(Command.MF1_READ_SECTOR, data)
+        if resp.status != Status.HF_TAG_OK:
+            return [None] * count
+        # each block is a status byte followed by 16 bytes of data
+        return [
+            data if status == Status.HF_TAG_OK else None
+            for status, data in struct.iter_unpack("!B16s", resp.data)
+        ]
+
     @expect_response(Status.HF_TAG_OK)
     def mf1_write_one_block(self, block, type_value: MfcKeyType, key, block_data):
         """

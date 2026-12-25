@@ -2906,23 +2906,13 @@ class HFMFAutopwn(ReaderRequiredUnit):
             num_blocks, first_block = (
                 (4, s * 4) if s < 32 else (16, 128 + (s - 32) * 16)
             )
-            for b in range(num_blocks):
-                block_num = first_block + b
-                block_data = None
-                if key_b is not None:
-                    try:
-                        block_data = self.cmd.mf1_read_one_block(
-                            block_num, MfcKeyType.B, key_b
-                        )
-                    except Exception:
-                        pass
-                if block_data is None and key_a is not None:
-                    try:
-                        block_data = self.cmd.mf1_read_one_block(
-                            block_num, MfcKeyType.A, key_a
-                        )
-                    except Exception:
-                        pass
+            blocks = [None] * num_blocks
+            if key_b is not None:
+                blocks = self.cmd.mf1_read_sector(s, MfcKeyType.B, key_b)
+            if None in blocks and key_a is not None:
+                blocks_a = self.cmd.mf1_read_sector(s, MfcKeyType.A, key_a)
+                blocks = [a if b is None else b for a, b in zip(blocks_a, blocks)]
+            for block_num, block_data in enumerate(blocks, first_block):
                 if block_data is None:
                     print(
                         f" {CR}[!]{C0}  Block {block_num} unreadable, filling with zeros"
@@ -3328,52 +3318,45 @@ class HFMFDump(MF1AuthArgsUnit):
         # data to write from dump file
         buffer = bytearray()
 
+        # find working keys, indexed by sector * 2 for key A and sector * 2 + 1 for key B
+        mask = bytearray(4) + b"\xff" * 6  # skip sectors 16-39
+        sector_keys: dict[int, bytes] = {}
+        for i in range(0, len(keys), 20):
+            resp = self.cmd.mf1_check_keys_of_sectors(mask, keys[i : i + 20])
+            sector_keys.update(resp.get("sectorKeys", {}))
+            for j, found in enumerate(resp.get("found", b"")):
+                mask[j] |= found
+
         # iterate over sectors
         for s in range(16):
-            # find working keys for this sector (both A and B)
-            type_a = type_b = None
-            key_a = key_b = None
-            for key in keys:
-                if type_b is None:
-                    try:
-                        self.cmd.mf1_read_one_block(4 * s, MfcKeyType.B, key)
-                        type_b = MfcKeyType.B
-                        key_b = key
-                    except UnexpectedResponseError:
-                        pass
-                if type_a is None:
-                    try:
-                        self.cmd.mf1_read_one_block(4 * s, MfcKeyType.A, key)
-                        type_a = MfcKeyType.A
-                        key_a = key
-                    except UnexpectedResponseError:
-                        pass
-                if type_a is not None and type_b is not None:
-                    break
-            if type_a is None and type_b is None:
+            key_a = sector_keys.get(s * 2)
+            key_b = sector_keys.get(s * 2 + 1)
+            blocks = [None]
+            if key_a is not None:
+                blocks = self.cmd.mf1_read_sector(s, MfcKeyType.A, key_a)
+            if blocks[0] is None:
+                # access bits can leave the data blocks to key B, treat key A as unknown
+                key_a = None
+                if key_b is not None:
+                    blocks = self.cmd.mf1_read_sector(s, MfcKeyType.B, key_b)
+            if blocks[0] is None:
                 raise Exception(f"No key found for sector {s}")
 
-            typ = type_a if type_a is not None else type_b
-            key = key_a if type_a is not None else key_b
-            # iterate over blocks
-            for b in range(3):
-                block_data = self.cmd.mf1_read_one_block(4 * s + b, typ, key)
+            for b, block_data in enumerate(blocks):
+                if block_data is None:
+                    raise Exception(f"Block {4 * s + b} could not be read")
+                if b == 3:
+                    # sector trailer: fill key bytes from known keys
+                    trailer = bytearray(block_data)
+                    if key_a is not None:
+                        trailer[0:6] = key_a
+                    if key_b is not None:
+                        trailer[10:16] = key_b
+                    block_data = bytes(trailer)
                 if content_type == "bin":
                     buffer.extend(block_data)
                 elif content_type == "hex":
                     buffer.extend(block_data.hex().encode("utf-8"))
-
-            # sector trailer: fill key bytes from known keys
-            trailer = bytearray(self.cmd.mf1_read_one_block(4 * s + 3, typ, key))
-            if key_a is not None:
-                trailer[0:6] = key_a
-            if key_b is not None:
-                trailer[10:16] = key_b
-            trailer = bytes(trailer)
-            if content_type == "bin":
-                buffer.extend(trailer)
-            elif content_type == "hex":
-                buffer.extend(trailer.hex().encode("utf-8"))
         # write buffer to file
         args.dump_file.write(buffer)
 
