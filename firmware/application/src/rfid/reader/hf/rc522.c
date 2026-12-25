@@ -9,8 +9,8 @@
 
 #include "rfid_main.h"
 #include "rc522.h"
+#include "app_timer.h"
 #include "bsp_delay.h"
-#include "bsp_time.h"
 #include "app_status.h"
 #include "hex_utils.h"
 #include "crc_utils.h"
@@ -36,7 +36,6 @@ static bool m_reader_is_init = false;
 
 // Communication timeout
 static uint16_t g_com_timeout_ms = DEF_COM_TIMEOUT;
-static autotimer *g_timeout_auto_timer;
 
 // RC522 SPI
 #define SPI_INSTANCE  0 /**< SPI instance index. */
@@ -191,10 +190,6 @@ void pcd_14a_reader_init(void) {
         // Configure to block operation
         errCode = nrf_drv_spi_init(&s_spiHandle, &spiConfig, NULL, NULL);
         APP_ERROR_CHECK(errCode);
-
-        // Initialized timer
-        // This timer is not released after the initialization of the timer, and it always needs to take up
-        g_timeout_auto_timer = bsp_obtain_timer(0);
     }
 }
 
@@ -235,7 +230,6 @@ void pcd_14a_reader_uninit(void) {
     // Make sure that the device has been initialized, and then the anti -initialization
     if (m_reader_is_init) {
         m_reader_is_init = false;
-        bsp_return_timer(g_timeout_auto_timer);
         nrf_drv_spi_uninit(&s_spiHandle);
     }
 }
@@ -276,7 +270,7 @@ uint8_t pcd_14a_reader_bytes_transfer_flags(uint8_t Command, uint8_t *pIn, uint8
     uint8_t lastBits    = 0;
     uint8_t n           = 0;
     uint8_t pcd_err_val = 0;
-    uint8_t not_timeout = 0;
+    bool timed_out      = false;
 
     switch (Command) {
         case PCD_AUTHENT:                       //  MiFare certification
@@ -307,20 +301,25 @@ uint8_t pcd_14a_reader_bytes_transfer_flags(uint8_t Command, uint8_t *pIn, uint8
     // Reset the length of the received data
     *pOutLenBit         = 0;
 
-    bsp_set_timer(g_timeout_auto_timer, 0);         // Before starting the operation, return to zero over time counting
+    // The timeout runs from the start of our frame to the end of the answer, in 61 us ticks of the app_timer
+    // counter. That counter always runs, because the repeating bsp_time timer is never stopped.
+    uint32_t timeout_ticks = APP_TIMER_TICKS(g_com_timeout_ms);
+    uint32_t start_ticks = app_timer_cnt_get();
 
     do {
+        // Look at the clock before the register: if an interrupt holds us up past the deadline,
+        // an answer that arrived in the meantime is still seen.
+        timed_out = app_timer_cnt_diff_compute(app_timer_cnt_get(), start_ticks) > timeout_ticks;
         n = read_register_single(ComIrqReg);                // Read the communication interrupt register to determine whether the current IO task is completed!
-        not_timeout = NO_TIMEOUT_1MS(g_timeout_auto_timer, g_com_timeout_ms);
-    } while (not_timeout && (!(n & waitFor)));  // Exit conditions: timeout interruption, interrupt with empty command commands
+    } while (!timed_out && !(n & waitFor));
     // NRF_LOG_INFO("N = %02x\n", n);
 
     if (Command == PCD_TRANSCEIVE) {
         clear_register_mask(BitFramingReg, 0x80);       // Clean up allows the startsend bit and the bit length position
     }
 
-    // Whether to receive timeout
-    if (not_timeout) {
+    // Whether the command finished, even if only just in time
+    if (n & waitFor) {
         // First determine whether there is a place where there is an error register
         if (n & 0x02) {
             // Error occur
