@@ -465,6 +465,7 @@ static void ble_evt_handler(ble_evt_t const *p_ble_evt, void *p_context) {
             NRF_LOG_INFO("Disconnected");
             // LED indication will be changed when advertising starts.
             m_conn_handle = BLE_CONN_HANDLE_INVALID;
+            m_ble_nus_max_data_len = BLE_GATT_ATT_MTU_DEFAULT - 3; // The next client starts at the default MTU
             g_is_ble_connected = false;
             // The advertising module's observer runs before this one and has already
             // restarted advertising, so stop it again in USB-only mode.
