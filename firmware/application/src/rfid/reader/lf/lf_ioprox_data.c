@@ -43,12 +43,10 @@ static void init_ioprox_hw(void) {
     uint16_t dump   = 0;
     uint32_t my_gen = 0;
 
-    // Stop the radio and disable SAADC before restarting (discharges the card)
+    // Stop the radio and disable SAADC before restarting. No time without a field is needed: the card
+    // repeats its frame for as long as it has power, so a read can start anywhere in it.
     stop_lf_125khz_radio();
     lf_125khz_radio_saadc_disable();
-
-    // Guard time: allow the card chip to fully reset (20-50 ms suits most 125 kHz cards)
-    bsp_delay_ms(50);
 
     // Flush any stale samples from the circular buffer
     while (cb_pop_front(&cb, &dump)) {}
@@ -57,11 +55,11 @@ static void init_ioprox_hw(void) {
     my_gen          = ++g_lf_gen;
     g_lf_active_gen = my_gen;
 
-    // Start the RF field and allow the card power to stabilize
+    // Start the RF field and let the antenna settle (~1.2 ms, see raw_read_to_buffer()). The card may
+    // still be powering up after that. The decoder rejects the bits it reads until then.
     start_lf_125khz_radio();
-    bsp_delay_ms(10);
+    bsp_delay_ms(2);
 
-    // Enable SAADC sampling now that the card has powered up
     lf_125khz_radio_saadc_enable(saadc_cb);
 }
 
