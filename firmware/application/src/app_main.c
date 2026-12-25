@@ -624,6 +624,7 @@ static void check_wakeup_src(void) {
         }
 
         // Show RGB for slot.
+        rgb_marquee_stop(); // Otherwise the last frame of the minimal animation keeps LED 8 on
         set_slot_light_color(color);
         light_up_by_slot();
 

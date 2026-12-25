@@ -3,6 +3,7 @@ All notable changes to this project will be documented in this file.
 This project uses the changelog in accordance with [keepchangelog](http://keepachangelog.com/). Please use this to write notable changes, which is not the same as git commit log...
 
 ## [unreleased][unreleased]
+ - Fix LED 8 staying on after the first power-up with the `MINIMAL` animation mode (@GameTec-live)
  - Changed the wake animation to end as soon as there is a button press or command to handle (@GameTec-live)
  - Changed the slot switch LED fade to run in the background, so slot changes no longer block for 250 ms (@GameTec-live)
  - Fix button presses being lost when made while the previous press is still being handled (@GameTec-live)
