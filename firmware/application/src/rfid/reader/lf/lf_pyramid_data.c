@@ -16,6 +16,10 @@
 NRF_LOG_MODULE_REGISTER();
 
 #define PYRAMID_BUFFER_SIZE (6144)
+// The decoder reads a bit from each group of samples, counting from the read's first sample. If the read starts
+// near the middle of a bit, each group holds parts of two bits. The decoder can then miss every frame. A second
+// decoder starts half a bit later.
+#define PYRAMID_PHASE_OFFSET (FSK_BITRATE_HID / 2)
 
 static circular_buffer cb;
 
@@ -81,12 +85,16 @@ static void uninit_pyramid_hw(void) {
 
 bool pyramid_read(uint8_t *data, uint32_t timeout_ms) {
     void      *codec = NULL;
+    void      *codec_late = NULL;
+    uint32_t   skipped = 0;
     autotimer *p_at  = NULL;
     uint16_t   val   = 0;
     bool       ok    = false;
 
     codec = pyramid.alloc();
     pyramid.decoder.start(codec, 0);
+    codec_late = pyramid.alloc();
+    pyramid.decoder.start(codec_late, 0);
 
     cb_init(&cb, PYRAMID_BUFFER_SIZE, sizeof(uint16_t));
     init_pyramid_hw();
@@ -98,6 +106,11 @@ bool pyramid_read(uint8_t *data, uint32_t timeout_ms) {
             if (pyramid.decoder.feed(codec, val)) {
                 memcpy(data, pyramid.get_data(codec), pyramid.data_size);
                 ok = true;
+            } else if (skipped < PYRAMID_PHASE_OFFSET) {
+                skipped++;
+            } else if (pyramid.decoder.feed(codec_late, val)) {
+                memcpy(data, pyramid.get_data(codec_late), pyramid.data_size);
+                ok = true;
             }
         }
     }
@@ -106,6 +119,7 @@ bool pyramid_read(uint8_t *data, uint32_t timeout_ms) {
     uninit_pyramid_hw();
     cb_free(&cb);
     pyramid.free(codec);
+    pyramid.free(codec_late);
 
     return ok;
 }
