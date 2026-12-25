@@ -1113,20 +1113,21 @@ static void button_press_process(void) {
             return;
         }
         if (m_is_a_btn_release) {
+            // Clear before running the function, so that a press made meanwhile is handled next instead of dropped
+            m_is_a_btn_release = false;
             if (!m_is_btn_long_press) {
                 run_button_function_by_settings(settings_get_button_press_config('a'));
             } else {
                 run_button_function_by_settings(settings_get_long_button_press_config('a'));
             }
-            m_is_a_btn_release = false;
         }
         if (m_is_b_btn_release) {
+            m_is_b_btn_release = false;
             if (!m_is_btn_long_press) {
                 run_button_function_by_settings(settings_get_button_press_config('b'));
             } else {
                 run_button_function_by_settings(settings_get_long_button_press_config('b'));
             }
-            m_is_b_btn_release = false;
         }
         // Disable led marquee for usb at button pressed.
         g_usb_led_marquee_enable = false;
