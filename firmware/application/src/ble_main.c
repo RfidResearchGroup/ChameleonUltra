@@ -65,6 +65,7 @@ NRF_LOG_MODULE_REGISTER();
 #define NEXT_CONN_PARAMS_UPDATE_DELAY   APP_TIMER_TICKS(30000)                      /**< Time between each call to sd_ble_gap_conn_param_update after the first call (30 seconds). */
 #define MAX_CONN_PARAMS_UPDATE_COUNT    3                                           /**< Number of attempts before giving up the connection parameter negotiation. */
 
+#define NUS_TX_QUEUE_SIZE               10                                          /**< Notifications the SoftDevice can hold. Raising this needs more SoftDevice RAM, see application.ld. */
 #define NUS_STALL_TIMEOUT_MS            10000                                       /**< Give up on a response when the notification queue has not accepted anything for this long. */
 #define NUS_NOT_READY_TIMEOUT_MS        500                                         /**< Same, when notifications are refused. Long enough for an ATT MTU exchange to finish. */
 
@@ -548,6 +549,13 @@ static void ble_stack_init(void) {
     // Fetch the start address of the application RAM.
     uint32_t ram_start = 0;
     err_code = nrf_sdh_ble_default_cfg_set(APP_BLE_CONN_CFG_TAG, &ram_start);
+    APP_ERROR_CHECK(err_code);
+
+    // The default queue holds one notification, which limits a response to about one per connection interval.
+    ble_cfg_t ble_cfg = {0};
+    ble_cfg.conn_cfg.conn_cfg_tag = APP_BLE_CONN_CFG_TAG;
+    ble_cfg.conn_cfg.params.gatts_conn_cfg.hvn_tx_queue_size = NUS_TX_QUEUE_SIZE;
+    err_code = sd_ble_cfg_set(BLE_CONN_CFG_GATTS, &ble_cfg, ram_start);
     APP_ERROR_CHECK(err_code);
 
     // Enable BLE stack.

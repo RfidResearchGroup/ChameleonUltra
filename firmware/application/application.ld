@@ -6,7 +6,11 @@ GROUP(-lgcc -lc -lnosys)
 MEMORY
 {
   FLASH (rx) : ORIGIN = 0x27000, LENGTH = 0xCC000
-  RAM (rwx) :  ORIGIN = 0x20002ae8, LENGTH = 0x35518
+  /* RAM below ORIGIN belongs to the SoftDevice. If it needs more, sd_ble_enable() fails and the device
+   * does not boot. 0x20002ae8 is enough for a notification queue of 1. The other 9 entries of
+   * NUS_TX_QUEUE_SIZE get 600 bytes each here, over twice the 247 byte MTU they hold, as Nordic does
+   * not document the exact cost. */
+  RAM (rwx) :  ORIGIN = 0x20004000, LENGTH = 0x34000
 }
 
 SECTIONS
