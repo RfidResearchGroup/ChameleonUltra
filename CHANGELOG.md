@@ -21,6 +21,7 @@ This project uses the changelog in accordance with [keepchangelog](http://keepac
  - Fix hf 14a sniff showing a wrong key from two failed MIFARE Classic authentications (@unkernet)
  - Changed LF T55xx write commands to leave the tag without a password unless one is requested. Write commands take an optional trailing flags byte (0x01 no password, 0x02 set the given key as password); without it no password is set. Tags protected by earlier firmware can still be rewritten. New command 3028 reports T55xx write features. CLI write and clone commands gain `--password`, and `--current-password` to rewrite or unlock a tag protected with a password of your own (#436) (@mfcarroll, @naaraxi)
  - Speed up MIFARE Classic dumps: new command 2023 (`MF1_READ_SECTOR`) reads a sector with one authentication and reports a status per block. `hf mf dump` and `hf mf autopwn` use it, and still read block by block on older firmware. `hf mf dump` now finds its keys with `MF1_CHECK_KEYS_OF_SECTORS` (@GameTec-live)
+ - Speed up `hf mf clone`: new command 2024 (`MF1_WRITE_SECTOR`) writes a sector in one field session, trailer last, and reports a status per block. Older firmware still gets one command per block (@GameTec-live)
 
 ## [v2.3.0][2026-10-24]
  - Added Farpointe/Pyramid LF protocol support: read and emulate (FSK2a, RF/50)

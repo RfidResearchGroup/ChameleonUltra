@@ -311,6 +311,52 @@ class ChameleonCMD:
         resp.parsed = resp.status == Status.HF_TAG_OK
         return resp
 
+    def mf1_write_sector(
+        self,
+        sector: int,
+        type_value: MfcKeyType,
+        key,
+        blocks: list[bytes],
+        start: int = 0,
+    ) -> int:
+        """
+        Write the blocks of a mf1 sector in order with one key, up to the first one that fails.
+        Firmware without MF1_WRITE_SECTOR gets one command per block instead.
+
+        :param blocks: data of all blocks of the sector, the trailer is the last one
+        :param start: index of the first block to write
+        :return: index of the block that could not be written, len(blocks) if there is none
+        """
+        if Command.MF1_WRITE_SECTOR not in self.device.commands:
+            first_block = sector * 4 if sector < 32 else 128 + (sector - 32) * 16
+            for i in range(start, len(blocks)):
+                try:
+                    self.mf1_write_one_block(
+                        first_block + i, type_value, key, blocks[i]
+                    )
+                except UnexpectedResponseError:
+                    return i
+            return len(blocks)
+
+        mask = (1 << len(blocks)) - (1 << start)
+        data = struct.pack(
+            "!BB6sH?" + "16s" * len(blocks),
+            type_value,
+            sector,
+            key,
+            mask,
+            True,  # stop at the first block that fails
+            *blocks,
+        )
+        resp = self.device.send_cmd_sync(Command.MF1_WRITE_SECTOR, data)
+        if resp.status != Status.HF_TAG_OK:
+            return start
+        # one status byte per block
+        for i in range(start, len(blocks)):
+            if resp.data[i] != Status.HF_TAG_OK:
+                return i
+        return len(blocks)
+
     @expect_response(Status.HF_TAG_OK)
     def mf0_ulc_auth(self, key: bytes):
         assert len(key) == 16

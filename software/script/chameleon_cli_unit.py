@@ -3448,26 +3448,23 @@ class HFMFClone(MF1AuthArgsUnit):
             # neither A or B key was found
             if not keyA and not keyB:
                 raise Exception(f"No key found for sector {s}")
-            # iterate over blocks
-            for b in range(4):
-                block_data = buffer[(4 * s + b) * 16 : (4 * s + b + 1) * 16]
-                # special case for last block of each sector
-                if b == 3:
-                    # check ACL option
-                    if not args.clone_access:
-                        # if option is not specified, use generic ACL to be able to write again
-                        block_data = (
-                            block_data[:6] + bytes.fromhex("ff0780") + block_data[9:]
-                        )
-                try:
-                    # try B key first
+            blocks = [
+                bytes(buffer[b * 16 : (b + 1) * 16]) for b in range(4 * s, 4 * s + 4)
+            ]
+            # check ACL option
+            if not args.clone_access:
+                # if option is not specified, use generic ACL to be able to write again
+                blocks[3] = blocks[3][:6] + bytes.fromhex("ff0780") + blocks[3][9:]
+            b = 0
+            while b < 4:
+                # try B key first, this raises a struct.error if it is not known
+                b = self.cmd.mf1_write_sector(s, MfcKeyType.B, keyB, blocks, b)
+                if b < 4:
+                    # fall back to the A key for the block that failed, before any block after it
                     self.cmd.mf1_write_one_block(
-                        4 * s + b, MfcKeyType.B, keyB, block_data
+                        4 * s + b, MfcKeyType.A, keyA, blocks[b]
                     )
-                    continue
-                except UnexpectedResponseError:
-                    pass
-                self.cmd.mf1_write_one_block(4 * s + b, MfcKeyType.A, keyA, block_data)
+                    b += 1
 
 
 @hf_mf.command("value")
