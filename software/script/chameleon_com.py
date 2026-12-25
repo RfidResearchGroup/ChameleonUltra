@@ -74,7 +74,9 @@ class ChameleonCom:
         self.transport: Union[serial.Serial, socket.socket, None] = None
         self.transport_type = TransportType.NONE
         self.send_data_queue = queue.Queue()
+        # commands waiting for a response, shared by the caller and the sub threads
         self.wait_response_map = {}
+        self.wait_response_lock = threading.Lock()
         self.event_closing = threading.Event()
 
     def isOpen(self) -> bool:
@@ -135,7 +137,8 @@ class ChameleonCom:
                 self.transport.settimeout(THREAD_BLOCKING_TIMEOUT)
             # clear variable
             self.send_data_queue.queue.clear()
-            self.wait_response_map.clear()
+            with self.wait_response_lock:
+                self.wait_response_map.clear()
             # Start a sub thread to process data
             self.event_closing.clear()
             threading.Thread(target=self.thread_data_receive).start()
@@ -159,12 +162,7 @@ class ChameleonCom:
         :param array: value array
         :return: u8 result
         """
-        # add and cut byte and return
-        ret = 0x00
-        for b in array:
-            ret += b
-            ret &= 0xFF
-        return (0x100 - ret) & 0xFF
+        return -sum(array) & 0xFF
 
     def close(self):
         """
@@ -182,7 +180,8 @@ class ChameleonCom:
             pass
         finally:
             self.transport = None
-        self.wait_response_map.clear()
+        with self.wait_response_lock:
+            self.wait_response_map.clear()
         self.send_data_queue.queue.clear()
 
     def thread_data_receive(self):
@@ -192,18 +191,15 @@ class ChameleonCom:
         :return:
         """
         data_buffer = bytearray()
-        data_position = 0
-        data_cmd = 0x0000
-        data_status = 0x0000
-        data_length = 0x0000
 
         while self.isOpen():
             # receive
             assert self.transport_type is not TransportType.NONE
             if self.transport_type is TransportType.SERIAL:
                 try:
-                    assert self.transport is not None
-                    data_bytes = bytearray(self.transport.read())
+                    assert isinstance(self.transport, serial.Serial)
+                    # block for the first byte, then take all that is available
+                    data_buffer += self.transport.read(self.transport.in_waiting or 1)
                 except Exception as e:
                     if not self.event_closing.is_set():
                         print(f"Serial Error {e}, thread for receiver exit.")
@@ -211,7 +207,7 @@ class ChameleonCom:
                     break
             else:  # SOCKET
                 try:
-                    data_bytes = bytearray(self.transport.recv(1024))
+                    data_buffer += self.transport.recv(1024)
                 except socket.timeout:
                     continue
                 except OSError:
@@ -219,107 +215,82 @@ class ChameleonCom:
                     self.transport = None
                     break
 
-            while len(data_bytes) > 0:
-                data_byte = data_bytes[0]
-                data_bytes = data_bytes[1:]
-                data_buffer.append(data_byte)
-                if data_position < struct.calcsize("!BB"):  # start of frame + lrc1
-                    if data_position == 0:
-                        if data_buffer[data_position] != self.data_frame_sof:
-                            print("Data frame no sof byte.")
-                            data_position = 0
-                            data_buffer.clear()
-                            continue
-                    if data_position == struct.calcsize("!B"):
-                        if data_buffer[data_position] != self.lrc_calc(
-                            data_buffer[:data_position]
-                        ):
-                            data_position = 0
-                            data_buffer.clear()
-                            print("Data frame sof lrc error.")
-                            continue
-                elif data_position == struct.calcsize("!BBHHH"):  # frame head lrc
-                    if data_buffer[data_position] != self.lrc_calc(
-                        data_buffer[:data_position]
-                    ):
-                        data_position = 0
-                        data_buffer.clear()
-                        print("Data frame head lrc error.")
-                        continue
-                    # frame head complete, cache info
-                    _, _, data_cmd, data_status, data_length = struct.unpack(
-                        "!BBHHH", data_buffer[:data_position]
-                    )
-                    if data_length > self.data_max_length:
-                        data_position = 0
-                        data_buffer.clear()
-                        print("Data frame data length larger than max.")
-                        continue
-                elif data_position > struct.calcsize("!BBHHH"):  # // frame data
-                    if data_position == (struct.calcsize(f"!BBHHHB{data_length}s")):
-                        if data_buffer[data_position] == self.lrc_calc(
-                            data_buffer[:data_position]
-                        ):
-                            # ok, lrc for data is correct.
-                            # and we are receive completed
-                            # print(f"Buffer data = {data_buffer.hex()}")
-                            data_response = bytes(
-                                data_buffer[
-                                    struct.calcsize("!BBHHHB") : struct.calcsize(
-                                        f"!BBHHHB{data_length}s"
-                                    )
-                                ]
-                            )
-                            if DEBUG:
-                                try:
-                                    command = Command(data_cmd)
-                                    command_string = f"{data_cmd} {command.name}"
-                                except ValueError:
-                                    command_string = f"{data_cmd} (unknown)"
-                                try:
-                                    status_string = str(Status(data_status))
-                                    if data_status == Status.SUCCESS:
-                                        status_string = color_string(
-                                            (CG, status_string.ljust(30))
-                                        )
-                                    else:
-                                        status_string = color_string(
-                                            (CR, status_string.ljust(30))
-                                        )
-                                except ValueError:
-                                    status_string = f"{data_status:30x}"
-                                    response = (
-                                        data_response.hex()
-                                        if data_response is not None
-                                        else ""
-                                    )
-                                    print(
-                                        f"<={color_string((CC, command_string.ljust(40)), (CR, status_string), (CY, response))}"
-                                    )
-                            if data_cmd in self.wait_response_map:
-                                # call processor
-                                if "callback" in self.wait_response_map[data_cmd]:
-                                    fn_call = self.wait_response_map[data_cmd][
-                                        "callback"
-                                    ]
-                                else:
-                                    fn_call = None
-                                if callable(fn_call):
-                                    # delete wait task from map
-                                    del self.wait_response_map[data_cmd]
-                                    fn_call(data_cmd, data_status, data_response)
-                                else:
-                                    self.wait_response_map[data_cmd]["response"] = (
-                                        Response(data_cmd, data_status, data_response)
-                                    )
-                            else:
-                                print(f"No task wait process: ${data_cmd}")
-                        else:
-                            print("Data frame global lrc error.")
-                        data_position = 0
-                        data_buffer.clear()
-                        continue
-                data_position += 1
+            self.process_data_buffer(data_buffer)
+
+    def process_data_buffer(self, data_buffer: bytearray):
+        """
+            Remove all complete frames from the buffer and dispatch their responses.
+            An incomplete frame stays in the buffer until more data arrives.
+
+        :param data_buffer: received bytes, modified in place
+        :return:
+        """
+        head_length = struct.calcsize("!BBHHHB")
+        while len(data_buffer) > 0:
+            if data_buffer[0] != self.data_frame_sof:
+                print("Data frame no sof byte.")
+                del data_buffer[0]
+                continue
+            if len(data_buffer) < 2:
+                return
+            if data_buffer[1] != self.lrc_calc(data_buffer[:1]):
+                print("Data frame sof lrc error.")
+                del data_buffer[:2]
+                continue
+            if len(data_buffer) < head_length:
+                return
+            _, _, data_cmd, data_status, data_length, head_lrc = struct.unpack_from(
+                "!BBHHHB", data_buffer
+            )
+            if head_lrc != self.lrc_calc(data_buffer[: head_length - 1]):
+                print("Data frame head lrc error.")
+                del data_buffer[:head_length]
+                continue
+            if data_length > self.data_max_length:
+                print("Data frame data length larger than max.")
+                del data_buffer[:head_length]
+                continue
+            data_end = head_length + data_length
+            if len(data_buffer) <= data_end:
+                return
+            lrc_ok = data_buffer[data_end] == self.lrc_calc(data_buffer[:data_end])
+            data_response = bytes(data_buffer[head_length:data_end])
+            del data_buffer[: data_end + 1]
+            if lrc_ok:
+                self.process_response(data_cmd, data_status, data_response)
+            else:
+                print("Data frame global lrc error.")
+
+    def process_response(self, data_cmd: int, data_status: int, data_response: bytes):
+        """
+            Hand a received response to the command waiting for it.
+
+        :return:
+        """
+        if DEBUG:
+            try:
+                command = Command(data_cmd)
+                command_string = f"{data_cmd} {command.name}"
+            except ValueError:
+                command_string = f"{data_cmd} (unknown)"
+            try:
+                status_string = str(Status(data_status))
+                if data_status == Status.SUCCESS:
+                    status_string = color_string((CG, status_string.ljust(30)))
+                else:
+                    status_string = color_string((CR, status_string.ljust(30)))
+            except ValueError:
+                status_string = f"{data_status:30x}"
+                response = data_response.hex() if data_response is not None else ""
+                print(
+                    f"<={color_string((CC, command_string.ljust(40)), (CR, status_string), (CY, response))}"
+                )
+        with self.wait_response_lock:
+            task = self.wait_response_map.pop(data_cmd, None)
+        if task is None:
+            print(f"No task wait process: ${data_cmd}")
+        elif task["callback"] is not None:
+            task["callback"](data_cmd, data_status, data_response)
 
     def thread_data_transfer(self):
         """
@@ -336,20 +307,13 @@ class ChameleonCom:
             except queue.Empty:
                 continue
             task_cmd = task["cmd"]
-            task_timeout = task["timeout"]
             task_close = task["close"]
-            # register to wait map
-            if "callback" in task and callable(task["callback"]):
+            # register to wait map, the timeout starts now
+            with self.wait_response_lock:
                 self.wait_response_map[task_cmd] = {
-                    "callback": task["callback"]
-                }  # The callback for this task
-            else:
-                self.wait_response_map[task_cmd] = {"response": None}
-            # set start time
-            start_time = time.time()
-            self.wait_response_map[task_cmd]["start_time"] = start_time
-            self.wait_response_map[task_cmd]["end_time"] = start_time + task_timeout
-            self.wait_response_map[task_cmd]["is_timeout"] = False
+                    "callback": task.get("callback"),
+                    "end_time": time.monotonic() + task["timeout"],
+                }
             assert self.transport_type is not TransportType.NONE
             if self.transport_type == TransportType.SERIAL:
                 try:
@@ -357,7 +321,9 @@ class ChameleonCom:
                     # send to device
                     self.transport.write(task["frame"])
                 except Exception as e:
-                    print(f"Serial Error {e}, thread for transfer exit.")
+                    # the response, and then close(), can come before write() returns
+                    if not self.event_closing.is_set():
+                        print(f"Serial Error {e}, thread for transfer exit.")
                     self.close()
                     break
             else:  # SOCKET
@@ -382,16 +348,19 @@ class ChameleonCom:
         :return:
         """
         while self.isOpen():
-            for task_cmd in self.wait_response_map.keys():
-                if time.time() > self.wait_response_map[task_cmd]["end_time"]:
-                    if "callback" in self.wait_response_map[task_cmd]:
-                        # not sync, call function to notify timeout.
-                        self.wait_response_map[task_cmd]["callback"](
-                            task_cmd, None, None
-                        )
-                    else:
-                        # sync mode, set timeout flag
-                        self.wait_response_map[task_cmd]["is_timeout"] = True
+            now = time.monotonic()
+            with self.wait_response_lock:
+                expired = [
+                    (task_cmd, task["callback"])
+                    for task_cmd, task in self.wait_response_map.items()
+                    if now > task["end_time"]
+                ]
+                for task_cmd, _ in expired:
+                    del self.wait_response_map[task_cmd]
+            for task_cmd, callback in expired:
+                if callback is not None:
+                    # no status and no data means timeout
+                    callback(task_cmd, None, None)
             time.sleep(THREAD_BLOCKING_TIMEOUT)
 
     def make_data_frame_bytes(
@@ -444,15 +413,15 @@ class ChameleonCom:
         :param cmd: cmd
         :param data: bytes data (optional)
         :param status: status (optional)
-        :param callback: call on response
+        :param callback: call on response, or with status and data None on timeout
         :param timeout: wait response timeout
         :param close: close connection after executing
         :return:
         """
         self.check_open()
         # delete old task
-        if cmd in self.wait_response_map:
-            del self.wait_response_map[cmd]
+        with self.wait_response_lock:
+            self.wait_response_map.pop(cmd, None)
         # make data frame
         if DEBUG:
             try:
@@ -494,22 +463,24 @@ class ChameleonCom:
                     f"This device doesn't declare that it can support this command: {cmd}.\n"
                     f"Make sure firmware is up to date and matches client"
                 )
-        # first to send cmd, no callback mode(sync)
-        self.send_cmd_auto(cmd, data, status, None, timeout)
-        # wait cmd start process
-        while cmd not in self.wait_response_map:
-            time.sleep(0.01)
-        # wait response data set
-        while self.wait_response_map[cmd]["response"] is None:
-            if (
-                "is_timeout" in self.wait_response_map[cmd]
-                and self.wait_response_map[cmd]["is_timeout"]
-            ):
-                raise TimeoutError(f"CMD {cmd} exec timeout")
-            time.sleep(0.01)
-        # ok, data received.
-        data_response = self.wait_response_map[cmd]["response"]
-        del self.wait_response_map[cmd]
+        # the receive thread or the timeout thread puts the result here
+        responses: queue.SimpleQueue[Response] = queue.SimpleQueue()
+        self.send_cmd_auto(
+            cmd, data, status, lambda *result: responses.put(Response(*result)), timeout
+        )
+        while True:
+            try:
+                # Wait in short steps: Windows only handles Ctrl-C between them,
+                # and nothing is put if the connection closes.
+                data_response = responses.get(timeout=THREAD_BLOCKING_TIMEOUT)
+                break
+            except queue.Empty:
+                if not self.isOpen():
+                    raise NotOpenException(
+                        f"Connection closed while waiting for CMD {cmd}"
+                    ) from None
+        if data_response.status is None:
+            raise TimeoutError(f"CMD {cmd} exec timeout")
         if data_response.status == Status.INVALID_CMD:
             raise CMDInvalidException(f"Device unsupported cmd: {cmd}")
         return data_response
