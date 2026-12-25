@@ -3,6 +3,7 @@ All notable changes to this project will be documented in this file.
 This project uses the changelog in accordance with [keepchangelog](http://keepachangelog.com/). Please use this to write notable changes, which is not the same as git commit log...
 
 ## [unreleased][unreleased]
+ - `hf mfu dump` uses all 4 pages of each READ and sends the password once instead of before every page, so an NTAG216 takes about 60 commands instead of 230 to 460 (@GameTec-live)
  - Fix MIFARE Classic emulation refusing Key B authentication on sectors where Key B is readable, a v2.2 change that broke some readers. `hf mf econfig --enable_strict_key_b_auth` turns the strict check back on (@unkernet)
  - Fix LF Viking reads failing when nothing disturbs the field (@mfcarroll)
  - Fix LF Viking reads sometimes reporting a wrong card number (@mfcarroll)
