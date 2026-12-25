@@ -63,7 +63,7 @@ countKeys *uniqsort(uint64_t *possibleKeys, uint32_t size) {
     }
 
     for (i = 0; i < size; i++) {
-        if (possibleKeys[i + 1] == possibleKeys[i]) {
+        if (i + 1 < size && possibleKeys[i + 1] == possibleKeys[i]) {
             count++;
         } else {
             our_counts[j].key = possibleKeys[i];
