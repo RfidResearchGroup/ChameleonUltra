@@ -16,13 +16,16 @@ const uint32_t write_gap = 9 * 8;      // 9Tc
 const uint32_t gap_sep_zero = 24 * 8;  // 24Tc
 const uint32_t gap_sep_one = 54 * 8;   // 54Tc
 
-static struct {
-    uint8_t opcode;
-    uint8_t lock_bit;
-    uint32_t *data;
-    uint32_t *passwd;
-    uint8_t blk_addr;
-} t55xx_cmd;
+// Field-on time after every command. It is spent inside the timeslot, so BLE activity can't disturb the field while
+// the tag programs a block (up to 6 ms) or restarts after a reset (~3 ms, and a gap would start it over).
+#define T55XX_SETTLE_MS 6
+// Covers what t55xx_cmd_duration_us() leaves out: PWM stop/start (about 12 us at most for each of up to 71 gaps),
+// callback entry and clock tolerance.
+#define T55XX_SLOT_MARGIN_US 2000
+
+// The command to send, one bit per entry. The longest is a password write: 2 opcode, 32 password, 1 lock, 32 data, 3 address
+static uint8_t m_cmd_bits[70];
+static uint8_t m_cmd_bit_count;
 
 void t55xx_send_gap(uint32_t nus) {
     stop_lf_125khz_radio();  // turn off 125khz field
@@ -39,45 +42,29 @@ void t55xx_tx_bit(uint8_t data) {
     t55xx_send_gap(write_gap);
 }
 
-void t55xx_tx_uint32_t(uint32_t data) {
-    for (uint8_t i = 0; i < 32; i++) {
-        t55xx_tx_bit((data >> (31 - i)) & 1);
+// Append the low `count` bits of `value` to the command, most significant first
+static void t55xx_add_bits(uint32_t value, uint8_t count) {
+    while (count-- > 0) {
+        m_cmd_bits[m_cmd_bit_count++] = (value >> count) & 1;
     }
+}
+
+// Nominal time to send the command and let the tag settle
+static uint32_t t55xx_cmd_duration_us(void) {
+    uint32_t us = start_gap + T55XX_SETTLE_MS * 1000;
+    for (uint8_t i = 0; i < m_cmd_bit_count; i++) {
+        us += (m_cmd_bits[i] ? gap_sep_one : gap_sep_zero) + write_gap;
+    }
+    return us;
 }
 
 // t55xx high-precision timing control function
 void t55xx_timeslot_callback() {
     t55xx_send_gap(start_gap);
-
-    // send instructions first
-    t55xx_tx_bit(t55xx_cmd.opcode >> 1);
-    t55xx_tx_bit(t55xx_cmd.opcode & 1);
-
-    // the instruction does not need to be sent when it is 00
-    if (t55xx_cmd.opcode == 0) {
-        return;
+    for (uint8_t i = 0; i < m_cmd_bit_count; i++) {
+        t55xx_tx_bit(m_cmd_bits[i]);
     }
-
-    // if you need it after the instruction, you can send the password
-    if (t55xx_cmd.passwd != NULL) {
-        t55xx_tx_uint32_t(*t55xx_cmd.passwd);
-    }
-
-    // process lock position
-    if (t55xx_cmd.lock_bit == 0 || t55xx_cmd.lock_bit == 1) {
-        t55xx_tx_bit(t55xx_cmd.lock_bit & 1);
-    }
-
-    if (t55xx_cmd.data != NULL) {
-        t55xx_tx_uint32_t(*t55xx_cmd.data);
-    }
-
-    // processing address
-    if (t55xx_cmd.blk_addr != 255) {
-        t55xx_tx_bit(t55xx_cmd.blk_addr >> 2);
-        t55xx_tx_bit(t55xx_cmd.blk_addr >> 1);
-        t55xx_tx_bit(t55xx_cmd.blk_addr & 1);
-    }
+    bsp_delay_ms(T55XX_SETTLE_MS);
 }
 
 /**
@@ -101,20 +88,26 @@ void t55xx_send_cmd(uint8_t opcode, uint32_t *passwd, uint8_t lock_bit, uint32_t
     // Standard read page mode,      2op(1+bck)
     // Reset mode,                   2op(0+0)
 
-    t55xx_cmd.opcode = opcode;
-    t55xx_cmd.passwd = passwd;
-    t55xx_cmd.lock_bit = lock_bit;
-    t55xx_cmd.data = data;
-    t55xx_cmd.blk_addr = blk_addr;
-
-    // request timing, and wait for the order operation to complete
-    request_timeslot(37 * 1000, t55xx_timeslot_callback);
-
-    if (opcode != 0) {
-        bsp_delay_ms(6);  // Maybe continue to write a card next time, you need to wait more for a while
-    } else {
-        bsp_delay_ms(1);
+    m_cmd_bit_count = 0;
+    t55xx_add_bits(opcode, 2);
+    // A reset is only the opcode
+    if (opcode != T5577_OPCODE_RESET) {
+        if (passwd != NULL) {
+            t55xx_add_bits(*passwd, 32);
+        }
+        if (lock_bit == 0 || lock_bit == 1) {
+            t55xx_add_bits(lock_bit, 1);
+        }
+        if (data != NULL) {
+            t55xx_add_bits(*data, 32);
+        }
+        if (blk_addr != 255) {
+            t55xx_add_bits(blk_addr, 3);
+        }
     }
+
+    // Returns when the timeslot ends, so reserve only the time this command needs
+    request_timeslot(t55xx_cmd_duration_us() + T55XX_SLOT_MARGIN_US, t55xx_timeslot_callback);
 }
 
 /**
