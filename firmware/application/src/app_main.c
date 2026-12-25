@@ -1250,12 +1250,12 @@ int main(void) {
             blink_usb_led_status();
         }
 
+        // USB event process, before the data pack process so that a received command runs without another sleep
+        while (app_usbd_event_queue_process());
         // Data pack process
         data_frame_process();
         // Log print process
         while (NRF_LOG_PROCESS());
-        // USB event process
-        while (app_usbd_event_queue_process());
         // WDT refresh
         bsp_wdt_feed();
         // No task to process, system sleep enter.
