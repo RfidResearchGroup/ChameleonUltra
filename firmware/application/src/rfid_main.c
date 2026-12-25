@@ -29,6 +29,7 @@ void reader_mode_enter(void) {
         // init reader
         lf_125khz_radio_init();
         pcd_14a_reader_init();
+        bsp_delay_ms(10);                   // READER_POWER just woke the RC522, let its oscillator start
         pcd_14a_reader_reset();
     }
 #endif

@@ -9,6 +9,7 @@
 
 #include "rfid_main.h"
 #include "rc522.h"
+#include "app_timer.h"
 #include "bsp_delay.h"
 #include "bsp_time.h"
 #include "app_status.h"
@@ -33,6 +34,12 @@ bool g_is_reader_antenna_on = false;
 static uint8_t m_crc_computer = 0;
 //Whether it is initialized by the card reader
 static bool m_reader_is_init = false;
+// When the antenna was last switched off, in app_timer ticks
+static uint32_t m_antenna_off_ticks = 0;
+
+// Used by pcd_14a_reader_reset, in ms
+#define RESET_TIMEOUT   10  // a soft reset takes far less; go on anyway if it never reads as done
+#define CARD_OFF_TIME   10  // ISO14443-3 gives a card 5 ms without field to power off; doubled for slow ones
 
 // Communication timeout
 static uint16_t g_com_timeout_ms = DEF_COM_TIMEOUT;
@@ -200,20 +207,25 @@ void pcd_14a_reader_init(void) {
 
 /**
 * @brief  : Reset the card reader
-* @retval : Status value hf_tag_ok, success
+*           Returns with the antenna off, and off for long enough that the card lost power and starts from idle.
+*           The app_timer counter used here always runs, because the repeating bsp_time timer is never stopped.
+*           After a power-up of the chip, give its oscillator time to start before calling this.
+* @retval : none
 */
 void pcd_14a_reader_reset(void) {
     // Make sure it has been initialized before communicating and soft reset
     if (m_reader_is_init) {
+        // The soft reset switches the antenna off as well, but we need to know when
+        pcd_14a_reader_antenna_off();
+
         // Softening 522
         write_register_single(CommandReg, PCD_IDLE);
         write_register_single(CommandReg, PCD_RESET);
 
-        bsp_delay_ms(10);
-
-        // Then default does not allow the antenna
-        // Please don't continue to make high -frequency antennas
-        pcd_14a_reader_antenna_off();
+        // The chip is ready once CommandReg is back at its reset value, 0x20
+        uint32_t reset_ticks = app_timer_cnt_get();
+        while (read_register_single(CommandReg) != 0x20
+                && app_timer_cnt_diff_compute(app_timer_cnt_get(), reset_ticks) < APP_TIMER_TICKS(RESET_TIMEOUT));
 
         // Disable the timer of 522, use the MCU timer timeout time
         write_register_single(TModeReg, 0x00);
@@ -223,7 +235,9 @@ void pcd_14a_reader_reset(void) {
         // Define common mode and receive common mode and receiveMiFare cartoon communication, CRC initial value 0x6363
         write_register_single(ModeReg, 0x3D);
 
-        bsp_delay_ms(10);
+        // Wait for what is left of the card's off time. The counter wraps after 1024 s, which can only make
+        // the antenna look freshly switched off, so at worst we wait the full time.
+        while (app_timer_cnt_diff_compute(app_timer_cnt_get(), m_antenna_off_ticks) < APP_TIMER_TICKS(CARD_OFF_TIME));
     }
 }
 
@@ -1390,6 +1404,9 @@ inline void pcd_14a_reader_antenna_on(void) {
 */
 inline void pcd_14a_reader_antenna_off(void) {
     clear_register_mask(TxControlReg, 0x03);
+    if (g_is_reader_antenna_on) {
+        m_antenna_off_ticks = app_timer_cnt_get();
+    }
     g_is_reader_antenna_on = false;
     TAG_FIELD_LED_OFF();
 }

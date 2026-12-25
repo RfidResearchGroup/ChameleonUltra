@@ -2274,6 +2274,8 @@ static data_frame_tx_t *before_reader_run(uint16_t cmd, uint16_t status, uint16_
 /**
  * before reader run, reset reader and on antenna,
  * we must to wait some time, to init picc(power).
+ * The card always starts from idle: the reset power cycles it, even if the last command left the field on.
+ * ISO14443-3 asks for 5.1 ms of field before the first request, 8 ms leaves room for slow cards.
  */
 static data_frame_tx_t *before_hf_reader_run(uint16_t cmd, uint16_t status, uint16_t length, uint8_t *data) {
     data_frame_tx_t *ret = before_reader_run(cmd, status, length, data);
