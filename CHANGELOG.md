@@ -3,6 +3,7 @@ All notable changes to this project will be documented in this file.
 This project uses the changelog in accordance with [keepchangelog](http://keepachangelog.com/). Please use this to write notable changes, which is not the same as git commit log...
 
 ## [unreleased][unreleased]
+ - Faster `hf mf fchk`: the field is only power cycled when the card stops answering, not after every wrong key (@GameTec-live)
  - Faster HF reader: MIFARE Classic key checks, nested and hardnested collection, value block commands and scans without a tag no longer wait 20 to 30 ms for every answer that never comes. Timeouts, including the one of `hf 14a raw`, are now exact instead of rounded to 10 ms steps (@GameTec-live)
  - Fix MIFARE Classic emulation refusing Key B authentication on sectors where Key B is readable, a v2.2 change that broke some readers. `hf mf econfig --enable_strict_key_b_auth` turns the strict check back on (@unkernet)
  - Fix LF Viking reads failing when nothing disturbs the field (@mfcarroll)

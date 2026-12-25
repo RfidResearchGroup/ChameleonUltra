@@ -1030,6 +1030,19 @@ inline void mf1_toolbox_antenna_restart() {
     bsp_delay_ms(8);
 }
 
+/**
+* @brief    : auth_key_use_522_hw, but power cycles a card that no longer answers and tries once more.
+*             Most cards can be selected again right after a wrong key, so do not do this for every key.
+*/
+static uint16_t auth_key_or_restart(uint8_t block, uint8_t type, uint8_t *key) {
+    uint16_t status = auth_key_use_522_hw(block, type, key);
+    if (status == STATUS_HF_TAG_NO) {
+        mf1_toolbox_antenna_restart();
+        status = auth_key_use_522_hw(block, type, key);
+    }
+    return status;
+}
+
 inline void mf1_toolbox_report_healthy() {
     bsp_wdt_feed();
     while (NRF_LOG_PROCESS());
@@ -1065,9 +1078,7 @@ uint16_t mf1_toolbox_check_keys_of_sectors(
         if ((maskSector & 0b10) == 0) {
             for (j = 0; j < in->keys_len; j++) {
                 mf1_toolbox_report_healthy();
-                if (status != STATUS_HF_TAG_OK) mf1_toolbox_antenna_restart();
-
-                status = auth_key_use_522_hw(trailerNo, PICC_AUTHENT1A, in->keys[j].key);
+                status = auth_key_or_restart(trailerNo, PICC_AUTHENT1A, in->keys[j].key);
                 if (status != STATUS_HF_TAG_OK) { // auth failed
                     if (status == STATUS_HF_TAG_NO) return STATUS_HF_TAG_NO;
                     continue;
@@ -1090,9 +1101,7 @@ uint16_t mf1_toolbox_check_keys_of_sectors(
 
         for (j = 0; j < in->keys_len; j++) {
             mf1_toolbox_report_healthy();
-            if (status != STATUS_HF_TAG_OK) mf1_toolbox_antenna_restart();
-
-            status = auth_key_use_522_hw(trailerNo, PICC_AUTHENT1B, in->keys[j].key);
+            status = auth_key_or_restart(trailerNo, PICC_AUTHENT1B, in->keys[j].key);
             if (status != STATUS_HF_TAG_OK) { // auth failed
                 if (status == STATUS_HF_TAG_NO) return STATUS_HF_TAG_NO;
                 continue;
