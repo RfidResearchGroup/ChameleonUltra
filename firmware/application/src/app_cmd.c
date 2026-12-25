@@ -2888,16 +2888,9 @@ static data_frame_tx_t *cmd_processor_hf14a_4_reader_apdu(uint16_t cmd, uint16_t
     uint16_t resp_chain_len = 0;
     uint16_t resp_bits = 0;
 
-    /* Step 1: cycle field briefly to return card to IDLE state, then
-     * do full select + RATS via scan_auto. This is needed because the card
-     * may be in T=CL active state from a previous APDU exchange and won't
-     * respond to REQA/WUPA until powered off. */
-    pcd_14a_reader_antenna_off();
-    bsp_delay_ms(5);
-    pcd_14a_reader_reset();
-    pcd_14a_reader_antenna_on();
-    bsp_delay_ms(8);
-
+    /* Step 1: full select + RATS via scan_auto. A card still in T=CL active
+     * state from a previous APDU exchange won't respond to REQA/WUPA, but
+     * before_hf_reader_run has just power cycled it back to IDLE. */
     pcd_14a_reader_timeout_set(200);
     picc_14a_tag_t taginfo;
     status = pcd_14a_reader_scan_auto(&taginfo);
