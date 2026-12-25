@@ -1131,6 +1131,49 @@ uint16_t mf1_toolbox_read_sector(uint8_t sector, uint8_t type, uint8_t *key, mf1
 }
 
 /**
+* @brief : Write blocks of a sector with one key, authenticating again only after block 0 or a failed block.
+*          The trailer comes last and is skipped if a block before it failed, so the old keys stay valid.
+* @param :sector : Sector number, 0-39
+* @param :type : Key type, 0x60 (A key) or 0x61 (B key)
+* @param :key : 6 bytes key
+* @param :mask : Blocks to write, bit 0 is the first block of the sector
+* @param :stop_on_error : Skip all blocks after the first one that failed, not only the trailer
+* @param :data : All blocks of the sector, those not in mask are ignored
+* @param :out : Status of each block of the sector, MF1_BLOCK_SKIPPED if no write was tried
+* @retval : STATUS_HF_TAG_OK if the key is valid, even if some or all blocks could not be written.
+*           Otherwise the reason the first authentication failed, and out is not filled.
+*/
+uint16_t mf1_toolbox_write_sector(uint8_t sector, uint8_t type, uint8_t *key, uint16_t mask, bool stop_on_error, uint8_t data[][16], uint8_t out[MF1_SECTOR_BLOCKS_MAX]) {
+    uint8_t first_block = sector < 32 ? sector * 4 : sector * 16 - 384;
+    uint8_t blocks_count = sector < 32 ? 4 : MF1_SECTOR_BLOCKS_MAX;
+
+    uint16_t status = auth_key_use_522_hw(first_block, type, key);
+    if (status != STATUS_HF_TAG_OK) return status;
+
+    bool failed = false;
+    memset(out, MF1_BLOCK_SKIPPED, blocks_count);
+    for (uint8_t i = 0; i < blocks_count; i++) {
+        if (!(mask >> i & 1)) continue;
+        if (failed && i == blocks_count - 1) break;
+        mf1_toolbox_report_healthy();
+        out[i] = status;
+        if (status != STATUS_HF_TAG_OK) continue; // could not authenticate again, the tag is probably gone
+
+        out[i] = pcd_14a_reader_mf1_write(first_block + i, data[i]);
+        if (out[i] != STATUS_HF_TAG_OK) {
+            failed = true;
+            if (stop_on_error) break;
+        } else if (first_block + i != 0) {
+            continue;
+        }
+        // the tag drops the authentication after a failed write, and block 0 of a magic tag holds its UID
+        mf1_toolbox_antenna_restart();
+        status = auth_key_use_522_hw(first_block, type, key);
+    }
+    return STATUS_HF_TAG_OK;
+}
+
+/**
 * @brief : HardNested random number acquisition implementation
 * @param :slow : Is it a low-speed acquisition mode? Low-speed acquisition is suitable for some non-standard cards
 * @param :keyKnown : The known secret key of the card

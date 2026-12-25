@@ -591,6 +591,33 @@ static data_frame_tx_t *cmd_processor_mf1_read_sector(uint16_t cmd, uint16_t sta
     return data_frame_make(cmd, status, blocks_count * sizeof(mf1_toolbox_block_t), (uint8_t *)blocks);
 }
 
+static data_frame_tx_t *cmd_processor_mf1_write_sector(uint16_t cmd, uint16_t status, uint16_t length, uint8_t *data) {
+    typedef struct {
+        uint8_t type;
+        uint8_t sector;
+        uint8_t key[6];
+        uint16_t mask;          // blocks to write, bit 0 is the first block of the sector
+        uint8_t stop_on_error;  // 0 to go on with the other data blocks
+        uint8_t blocks[][16];   // all blocks of the sector, those not in mask are ignored
+    } PACKED payload_t;
+    payload_t *payload = (payload_t *)data;
+    if (length < sizeof(payload_t) || payload->sector >= 40) {
+        return data_frame_make(cmd, STATUS_PAR_ERR, 0, NULL);
+    }
+    uint8_t blocks_count = payload->sector < 32 ? 4 : MF1_SECTOR_BLOCKS_MAX;
+    uint16_t mask = U16NTOHS(payload->mask);
+    if (length != sizeof(payload_t) + blocks_count * 16 || mask == 0 || mask >> blocks_count != 0) {
+        return data_frame_make(cmd, STATUS_PAR_ERR, 0, NULL);
+    }
+
+    uint8_t out[MF1_SECTOR_BLOCKS_MAX];
+    status = mf1_toolbox_write_sector(payload->sector, payload->type, payload->key, mask, payload->stop_on_error, payload->blocks, out);
+    if (status != STATUS_HF_TAG_OK) {
+        return data_frame_make(cmd, status, 0, NULL);
+    }
+    return data_frame_make(cmd, status, blocks_count, out);
+}
+
 static data_frame_tx_t *cmd_processor_mf1_write_one_block(uint16_t cmd, uint16_t status, uint16_t length, uint8_t *data) {
     typedef struct {
         uint8_t type;
@@ -3509,6 +3536,7 @@ static cmd_data_map_t m_data_cmd_map[] = {
     {    DATA_CMD_MF1_HARDNESTED_ACQUIRE,       before_hf_reader_run,        cmd_processor_mf1_hardnested_nonces_acquire, after_hf_reader_run    },
     {    DATA_CMD_MF1_CHECK_KEYS_ON_BLOCK,      before_hf_reader_run,        cmd_processor_mf1_check_keys_on_block,       after_hf_reader_run    },
     {    DATA_CMD_MF1_READ_SECTOR,              before_hf_reader_run,        cmd_processor_mf1_read_sector,               after_hf_reader_run    },
+    {    DATA_CMD_MF1_WRITE_SECTOR,             before_hf_reader_run,        cmd_processor_mf1_write_sector,              after_hf_reader_run    },
 
     {    DATA_CMD_EM410X_SCAN,                  before_reader_run,           cmd_processor_em410x_scan,                   NULL                   },
     {    DATA_CMD_EM410X_WRITE_TO_T55XX,        before_reader_run,           cmd_processor_em410x_write_to_t55xx,         NULL                   },

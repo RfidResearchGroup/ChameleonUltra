@@ -96,6 +96,8 @@ typedef struct {
     uint8_t data[16];
 } PACKED mf1_toolbox_block_t;
 
+#define MF1_BLOCK_SKIPPED       0xFF    // block status of mf1_toolbox_write_sector, also used in the fw/cli protocol
+
 typedef struct {
     uint8_t nt_first_half[2];
     uint8_t nt_par_err;
@@ -160,6 +162,16 @@ uint8_t type,
 uint8_t *key,
 mf1_toolbox_block_t out[MF1_SECTOR_BLOCKS_MAX],
 uint8_t *blocks_count
+);
+
+uint16_t mf1_toolbox_write_sector(
+uint8_t sector,
+uint8_t type,
+uint8_t *key,
+uint16_t mask,
+bool stop_on_error,
+uint8_t data[][16],
+uint8_t out[MF1_SECTOR_BLOCKS_MAX]
 );
 
 uint8_t mf1_hardnested_nonces_acquire(bool slow, uint8_t blkKnown, uint8_t typKnown, uint64_t keyKnown,
