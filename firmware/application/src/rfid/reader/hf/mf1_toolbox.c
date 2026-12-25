@@ -81,10 +81,11 @@ static inline void reset_radio_field_with_delay(void) {
     pcd_14a_reader_antenna_off();
     bsp_delay_ms(g_ant_reset_delay);
     pcd_14a_reader_antenna_on();
+    bsp_delay_ms(8);  // the card needs time to power up before the first WUPA
 }
 
 /**
-* @brief    : Send the MiFare instruction
+* @brief    : Send the MiFare authentication instruction
 * @param    :pcs     : crypto1st handle
 * @param    :encrypted : Whether these data need to be encrypted by Crypto1
 * @param    :cmd     : The instructions that will be sent, for example, 0x60 indicates verification A key
@@ -112,6 +113,9 @@ static uint8_t send_cmd(struct Crypto1State *pcs, uint8_t encrypted, uint8_t cmd
 
     len = 0;
 
+    uint16_t old_timeout = pcd_14a_reader_timeout_get();
+    pcd_14a_reader_timeout_set(MF1_AUTH_STEP_TIMEOUT);
+
     if (pcs && encrypted) {
         for (pos = 0; pos < 4; pos++) {
             ecmd[pos] = crypto1_byte(pcs, 0x00, 0) ^ dcmd[pos];
@@ -136,6 +140,8 @@ static uint8_t send_cmd(struct Crypto1State *pcs, uint8_t encrypted, uint8_t cmd
                       answer_max_bit
                   );
     }
+
+    pcd_14a_reader_timeout_set(old_timeout);
 
     // There is a problem with communication, do not continue the next task
     if (*status != STATUS_HF_TAG_OK) {
@@ -227,7 +233,11 @@ int authex(struct Crypto1State *pcs, uint32_t uid, uint8_t blockNo, uint8_t keyT
     }
 
     // We don't need Status, because normal communication will return 32bit data
+    // A card that rejects the key stays silent
+    uint16_t old_timeout = pcd_14a_reader_timeout_get();
+    pcd_14a_reader_timeout_set(MF1_AUTH_STEP_TIMEOUT);
     pcd_14a_reader_bits_transfer(mf_nr_ar, 64, par, answer, parity, &len, U8ARR_BIT_LEN(answer));
+    pcd_14a_reader_timeout_set(old_timeout);
     if (len == 32) {
         ntpp = prng_successor(nt, 32) ^ crypto1_word(pcs, 0, 0);
         if (ntpp == BYTES4_TO_U32(answer)) {

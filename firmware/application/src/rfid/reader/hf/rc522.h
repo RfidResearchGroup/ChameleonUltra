@@ -67,6 +67,16 @@
 */
 #define DEF_COM_TIMEOUT         25
 
+/*
+    Timeouts (ms) for the steps where silence is a normal answer, so they are waited out in full.
+    They count from the start of our frame to the end of the answer: time on air is included.
+*/
+#define WUPA_TIMEOUT            2       // cards answer after 91 us; also gives a card 1 ms to drop out of a failed auth before the next try
+#define HALT_TIMEOUT            2       // 0.4 ms frame, then ISO14443-3 defines 1 ms of silence as success
+#define MF1_AUTH_STEP_TIMEOUT   3       // one auth step: up to 1.1 ms on air, datasheet limit for the card is 1 ms
+#define MF1_AUTH_TIMEOUT        5       // both steps in one RC522 MFAuthent: 1.8 ms on air, limit 1 ms each
+#define MF1_OPERAND_TIMEOUT     7       // 0.5 ms frame, the card may take 5 ms to refuse the operand
+
 // dataIoLengthDefinition
 #define MAX_MIFARE_FRAME_SIZE   18                              // biggest Mifare frame is answer to a read (one block = 16 Bytes) + 2 Bytes CRC
 #define MAX_MIFARE_PARITY_SIZE  3                               // need 18 parity bits for the 18 Byte above. 3 Bytes are enough to store these

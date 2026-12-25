@@ -768,12 +768,17 @@ uint8_t pcd_14a_reader_atqa_request(uint8_t *resp, uint8_t *resp_par, uint16_t r
     uint8_t status = STATUS_HF_TAG_OK;
     uint8_t wupa[] = { PICC_REQALL };  // 0x26 - REQA  0x52 - WAKE-UP
 
+    uint16_t old_timeout = g_com_timeout_ms;
+    g_com_timeout_ms = WUPA_TIMEOUT;
+
     // we may need several tries if we did send an unknown command or a wrong authentication before...
     do {
         // Broadcast for a card, WUPA (0x52) will force response from all cards in the field and Receive the ATQA
         status = pcd_14a_reader_bits_transfer(wupa, 7, NULL, resp, resp_par, &len, resp_max_bit);
         // NRF_LOG_INFO("pcd_14a_reader_atqa_request len: %d\n", len);
     } while (len != 16 && (retry++ < 10));
+
+    g_com_timeout_ms = old_timeout;
 
     // normal ATQA It is 2 bytes, that is, 16bit,
     // We need to judge whether the data received is correct
@@ -880,7 +885,10 @@ uint16_t pcd_14a_reader_mf1_auth(picc_14a_tag_t *tag, uint8_t type, uint8_t addr
     memcpy(&dat_buff[2], pKey, 6);
     get_4byte_tag_uid(tag, &dat_buff[8]);
 
+    uint16_t old_timeout = g_com_timeout_ms;
+    g_com_timeout_ms = MF1_AUTH_TIMEOUT;
     pcd_14a_reader_bytes_transfer(PCD_AUTHENT, dat_buff, 12, dat_buff, &data_len, U8ARR_BIT_LEN(dat_buff));
+    g_com_timeout_ms = old_timeout;
 
     // In order to improve compatibility, we directly judge the implementation of the execution PCD_AUTHENT
     // After the instruction, whether the communication plus position in Status2reg is placed.
@@ -1150,6 +1158,8 @@ uint8_t pcd_14a_reader_mf1_manipulate_value_block(uint8_t operator, uint8_t addr
     // NRF_LOG_INFO("\n");
 
     // 2. Transfer the operand to complete the value block manipulation
+    uint16_t old_timeout = g_com_timeout_ms;
+    g_com_timeout_ms = MF1_OPERAND_TIMEOUT;
     status = pcd_14a_reader_bytes_transfer_flags(
                  PCD_TRANSCEIVE,
                  dat_buff,
@@ -1158,6 +1168,7 @@ uint8_t pcd_14a_reader_mf1_manipulate_value_block(uint8_t operator, uint8_t addr
                  &dat_len,
                  U8ARR_BIT_LEN(dat_buff),
                  PCD_TRANSMIT_FLAG_NO_RESET_MF_CRYPTO1_ON);
+    g_com_timeout_ms = old_timeout;
 
     // Operand Part of Increment/Decrement/Restore does not acknowledge, so Timeout means success
     if (status != STATUS_HF_TAG_NO || dat_len != 0) {
@@ -1204,7 +1215,10 @@ uint8_t pcd_14a_reader_halt_tag(void) {
     uint16_t unLen;
     // Prepare the molding data directly, and calculate a ghost CRC
     uint8_t data[] = { PICC_HALT, 0x00, 0x57, 0xCD };
+    uint16_t old_timeout = g_com_timeout_ms;
+    g_com_timeout_ms = HALT_TIMEOUT;
     status = pcd_14a_reader_bytes_transfer(PCD_TRANSCEIVE, data, 4, data, &unLen, U8ARR_BIT_LEN(data));
+    g_com_timeout_ms = old_timeout;
     return status == STATUS_HF_TAG_NO && unLen == 0;
 }
 
