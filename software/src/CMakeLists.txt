@@ -2,6 +2,11 @@ cmake_minimum_required (VERSION 3.5)
 
 project (mifare C)
 
+# Makefile and Ninja generators ignore `--config` and default to an unoptimised build.
+if(NOT CMAKE_CONFIGURATION_TYPES AND NOT CMAKE_BUILD_TYPE)
+    set(CMAKE_BUILD_TYPE Release)
+endif()
+
 include(FetchContent)
 
 set(EXECUTABLE_OUTPUT_PATH ${CMAKE_CURRENT_SOURCE_DIR}/../script/bin)
