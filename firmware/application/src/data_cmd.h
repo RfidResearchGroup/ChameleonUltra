@@ -94,6 +94,13 @@
 #define DATA_CMD_HF14A_SET_CONFIG               (2201)
 #define DATA_CMD_HF14A_SNIFF                    (2020)
 
+// ISO14443-B. No native Type-B receiver on this hardware: REQB/WUPB -> ATQB
+// is bit-banged ASK10% TX with the BPSK-848 reply recovered in software from
+// the RC522's I/Q test ADC (see nfcb_reader.c). Reused as-is by ST25TB, which
+// rides the same physical layer.
+#define DATA_CMD_HF14B_SCAN                     (2024)
+#define DATA_CMD_ST25TB_SCAN                     (2025)
+
 //
 // ******************************************************************
 

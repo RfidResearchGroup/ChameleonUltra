@@ -22,6 +22,8 @@
 #include "rc522.h"
 #include "mf1_crapto1.h"
 #include "parity.h"
+#include "nfcb_reader.h"
+#include "st25tb_reader.h"
 #endif
 #include "nfc_14a.h"
 /* Forward declarations for functions added to nfc_14a.c/h in this PR.
@@ -737,6 +739,49 @@ static data_frame_tx_t *cmd_processor_hf14a_set_field_off(uint16_t cmd, uint16_t
     pcd_14a_reader_antenna_off();
 
     return data_frame_make(cmd, STATUS_SUCCESS, 0, NULL);
+}
+
+/**
+ * ISO14443-B REQB/WUPB -> ATQB. No native Type-B receiver on this hardware;
+ * nfcb_reader_scan() bit-bangs the request and recovers the BPSK reply from
+ * the RC522's I/Q test ADC in software. Registered with before_reader_run
+ * (not before_hf_reader_run/after_hf_reader_run): it takes the SPI bus raw
+ * for the duration and drives its own antenna on/off and reader reset.
+ */
+static data_frame_tx_t *cmd_processor_hf14b_scan(uint16_t cmd, uint16_t status, uint16_t length, uint8_t *data) {
+    uint8_t atqb[14];
+    uint8_t atqb_len = 0;
+    uint8_t attrib = 0;
+    bool has_attrib = false;
+    status = nfcb_reader_scan(atqb, &atqb_len, &attrib, &has_attrib);
+    if (status != STATUS_HF_TAG_OK) {
+        return data_frame_make(cmd, status, 0, NULL);
+    }
+    // atqblen[1]|atqb[atqblen]|[attrib answer MBLI|CID [1], only if ATTRIB was answered]
+    uint8_t payload[1 + sizeof(atqb) + 1];
+    uint16_t payload_len = 1 + atqb_len;
+    payload[0] = atqb_len;
+    memcpy(&payload[1], atqb, atqb_len);
+    if (has_attrib) {
+        payload[payload_len++] = attrib;
+    }
+    return data_frame_make(cmd, STATUS_HF_TAG_OK, payload_len, payload);
+}
+
+/**
+ * ST25TB SELECT+UID+block dump, read-only. Rides the same software-BPSK
+ * ISO14443-B physical layer as hf14b_scan above (see st25tb_reader.c).
+ * Registered with before_reader_run for the same reason: it manages its own
+ * SPI/antenna lifecycle.
+ */
+static data_frame_tx_t *cmd_processor_st25tb_scan(uint16_t cmd, uint16_t status, uint16_t length, uint8_t *data) {
+    uint8_t payload[8 + 3 + 129 * 4]; /* uid[8] | chip_id | known | total | up to 129 blocks (ST25TB04K) */
+    uint16_t payload_len = 0;
+    status = st25tb_reader_scan(payload, &payload_len);
+    if (status != STATUS_HF_TAG_OK) {
+        return data_frame_make(cmd, status, 0, NULL);
+    }
+    return data_frame_make(cmd, STATUS_HF_TAG_OK, payload_len, payload);
 }
 
 #endif
@@ -3514,6 +3559,8 @@ static cmd_data_map_t m_data_cmd_map[] = {
 
     {    DATA_CMD_HF14A_SET_FIELD_ON,           before_reader_run,           cmd_processor_hf14a_set_field_on,            NULL                   },
     {    DATA_CMD_HF14A_SET_FIELD_OFF,          before_reader_run,           cmd_processor_hf14a_set_field_off,           NULL                   },
+    {    DATA_CMD_HF14B_SCAN,                   before_reader_run,           cmd_processor_hf14b_scan,                    NULL                   },
+    {    DATA_CMD_ST25TB_SCAN,                  before_reader_run,           cmd_processor_st25tb_scan,                   NULL                   },
 
     {    DATA_CMD_HF14A_GET_CONFIG,             NULL,                        cmd_processor_hf14a_get_config,              NULL                   },
     {    DATA_CMD_HF14A_SET_CONFIG,             NULL,                        cmd_processor_hf14a_set_config,              NULL                   },

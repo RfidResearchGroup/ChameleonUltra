@@ -143,6 +143,59 @@ class ChameleonCMD:
             resp.parsed = data
         return resp
 
+    @expect_response(Status.HF_TAG_OK)
+    def hf14b_scan(self):
+        """
+        ISO14443-B tags in the scanning field (REQB/WUPB -> ATQB).
+
+        No native Type-B receiver on this hardware; the firmware bit-bangs
+        the request and recovers the BPSK reply from the RC522's I/Q test
+        ADC in software, over a fixed ~2ms capture window.
+
+        :return:
+        """
+        resp = self.device.send_cmd_sync(Command.HF14B_SCAN)
+        if resp.status == Status.HF_TAG_OK:
+            # atqblen[1]|atqb[atqblen]|[attrib answer MBLI|CID [1], if ATTRIB was answered]
+            atqblen, = struct.unpack_from("!B", resp.data, 0)
+            atqb, = struct.unpack_from(f"!{atqblen}s", resp.data, 1)
+            attrib = resp.data[1 + atqblen] if len(resp.data) > 1 + atqblen else None
+            resp.parsed = {"atqb": atqb, "attrib": attrib}
+        return resp
+
+    @expect_response(Status.HF_TAG_OK)
+    def st25tb_scan(self):
+        """
+        ST25TB tag in the scanning field: SELECT, UID, then a block dump
+        (data blocks and the system block, data block count depending on
+        product -- 16 for a 512-bit part, 64 for a 02K, 128 for a 04K) if
+        the UID matches a known ST25TB product. Read-only -- no
+        write/tearoff. Same software-BPSK path as hf14b_scan, over the
+        RC522's I/Q test ADC.
+
+        :return:
+        """
+        # Each block read is its own SoftDevice timeslot session (open+close),
+        # not one session for the whole scan -- a 04K/SRI4K dump is ~130 of
+        # those round trips, well past the default timeout.
+        resp = self.device.send_cmd_sync(Command.ST25TB_SCAN, timeout=15)
+        if resp.status == Status.HF_TAG_OK:
+            uid, chip_id, known, total = struct.unpack_from("!8sBBB", resp.data, 0)
+            blocks = []
+            offset = 11
+            while offset + 4 <= len(resp.data):
+                block, = struct.unpack_from("!4s", resp.data, offset)
+                blocks.append(block)
+                offset += 4
+            resp.parsed = {
+                "uid": uid,
+                "chip_id": chip_id,
+                "known": bool(known),
+                "total": total,
+                "blocks": blocks,
+            }
+        return resp
+
     def mf1_detect_support(self):
         """
         Detect whether it is mifare classic tag.
