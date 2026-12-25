@@ -196,6 +196,16 @@ static void nus_data_handler(ble_nus_evt_t *p_evt) {
         NRF_LOG_DEBUG("Received data from BLE NUS.");
         NRF_LOG_HEXDUMP_DEBUG(p_evt->params.rx_data.p_data, p_evt->params.rx_data.length);
         data_frame_receive((uint8_t *)(p_evt->params.rx_data.p_data), p_evt->params.rx_data.length);
+    } else if (p_evt->type == BLE_NUS_EVT_COMM_STARTED) {
+        // A client is about to use us, ask for the faster PHY. The link stays on 1M if the peer declines.
+        ble_gap_phys_t const phys = {
+            .rx_phys = BLE_GAP_PHY_2MBPS,
+            .tx_phys = BLE_GAP_PHY_2MBPS,
+        };
+        ret_code_t err_code = sd_ble_gap_phy_update(p_evt->conn_handle, &phys);
+        if (err_code != NRF_SUCCESS) {
+            NRF_LOG_WARNING("2M PHY request failed: 0x%x", err_code);
+        }
     }
 }
 /**@snippet [Handling the data received over BLE] */
@@ -484,7 +494,9 @@ static void ble_evt_handler(ble_evt_t const *p_ble_evt, void *p_context) {
                 .tx_phys = BLE_GAP_PHY_AUTO,
             };
             err_code = sd_ble_gap_phy_update(p_ble_evt->evt.gap_evt.conn_handle, &phys);
-            APP_ERROR_CHECK(err_code);
+            if (err_code != NRF_ERROR_BUSY) {   // Our own request from nus_data_handler() is in progress
+                APP_ERROR_CHECK(err_code);
+            }
         }
         break;
 
