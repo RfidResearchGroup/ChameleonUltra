@@ -47,9 +47,15 @@ static uint32_t m_fade_led_up;
 static uint8_t m_fade_color_up;
 static volatile enum { FADE_IDLE, FADE_DOWN, FADE_UP } m_fade_state = FADE_IDLE;
 
+static bool (*m_is_work_waiting)(void);
 
-void rgb_marquee_init(void) {
+
+/**
+ * @param is_work_waiting Tells the blocking animations to end early because the main loop has something to do
+ */
+void rgb_marquee_init(bool (*is_work_waiting)(void)) {
     timer = bsp_obtain_timer(0);
+    m_is_work_waiting = is_work_waiting;
 }
 
 void rgb_marquee_stop(void) {
@@ -69,6 +75,19 @@ void rgb_marquee_reset(void) {
 // Brightness to PWM value
 uint16_t get_pwmduty(uint8_t light_level) {
     return PWM_MAX - (PWM_MAX * pow(((double)light_level / LIGHT_LEVEL_MAX), 2.2));
+}
+
+// Show the current frame of a blocking animation.
+// Returns false, with the PWM stopped, if the animation has to end now. The caller then lights the slot LED.
+static bool rgb_marquee_show_frame(uint16_t ms) {
+    for (; ms > 0; ms--) {
+        if (m_is_work_waiting()) {
+            rgb_marquee_stop();
+            return false;
+        }
+        bsp_delay_ms(1);
+    }
+    return true;
 }
 
 // 4 Lights and the level of brightness levels (no return)
@@ -250,7 +269,7 @@ void rgb_marquee_sweep_to(uint8_t color, uint8_t dir, uint8_t end) {
         nrfx_pwm_uninit(&pwm0_ins);
         nrf_drv_pwm_init(&pwm0_ins, &pwm_config, NULL);
         nrf_drv_pwm_simple_playback(&pwm0_ins, &seq, 1, NRF_DRV_PWM_FLAG_LOOP);
-        bsp_delay_ms(40);
+        if (!rgb_marquee_show_frame(40)) return;
         startled++;
         if (startled - end >= 4)break;
         if (startled > 11)break;
@@ -390,7 +409,7 @@ void rgb_marquee_sweep_fade(uint8_t color, uint8_t dir, uint8_t end, uint8_t sta
         nrfx_pwm_uninit(&pwm0_ins);
         nrf_drv_pwm_init(&pwm0_ins, &pwm_config, NULL);
         nrf_drv_pwm_simple_playback(&pwm0_ins, &seq, 1, NRF_DRV_PWM_FLAG_LOOP);
-        bsp_delay_ms(50);
+        if (!rgb_marquee_show_frame(50)) return;
         startled++;
         if (startled - end >= 4)break;
         if (startled > 11)break;
@@ -421,7 +440,7 @@ void rgb_marquee_sweep_from_to(uint8_t color, uint8_t start, uint8_t stop) {
         nrfx_pwm_uninit(&pwm0_ins);
         nrf_drv_pwm_init(&pwm0_ins, &pwm_config, NULL);
         nrf_drv_pwm_simple_playback(&pwm0_ins, &seq, 1, NRF_DRV_PWM_FLAG_LOOP);
-        bsp_delay_ms(50);
+        if (!rgb_marquee_show_frame(50)) return;
         setled = start < stop ? setled + 1 : setled - 1;
     }
 }
@@ -597,7 +616,7 @@ void rgb_marquee_symmetric_out(uint8_t color, uint8_t slot) {
         nrfx_pwm_uninit(&pwm0_ins);
         nrf_drv_pwm_init(&pwm0_ins, &pwm_config, NULL);
         nrf_drv_pwm_simple_playback(&pwm0_ins, &seq, 1, NRF_DRV_PWM_FLAG_LOOP);
-        bsp_delay_ms(60);
+        if (!rgb_marquee_show_frame(60)) return;
     }
 }
 
@@ -657,7 +676,7 @@ void rgb_marquee_symmetric_in(uint8_t color, uint8_t slot) {
         nrfx_pwm_uninit(&pwm0_ins);
         nrf_drv_pwm_init(&pwm0_ins, &pwm_config, NULL);
         nrf_drv_pwm_simple_playback(&pwm0_ins, &seq, 1, NRF_DRV_PWM_FLAG_LOOP);
-        bsp_delay_ms(60);
+        if (!rgb_marquee_show_frame(60)) return;
     }
 }
 

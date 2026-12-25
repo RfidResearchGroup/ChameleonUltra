@@ -184,6 +184,13 @@ void data_frame_process(void) {
 }
 
 /**
+ * @brief Whether a complete frame is waiting for data_frame_process()
+ */
+bool data_frame_is_waiting(void) {
+    return m_data_completed;
+}
+
+/**
  * @brief Package processing registration registration
  */
 void on_data_frame_complete(data_frame_cbk_t callback) {

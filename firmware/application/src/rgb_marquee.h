@@ -5,7 +5,7 @@
 #include "nrf_drv_pwm.h"
 
 
-void rgb_marquee_init(void);
+void rgb_marquee_init(bool (*is_work_waiting)(void));
 void rgb_marquee_stop(void);
 void rgb_marquee_reset(void);
 bool rgb_marquee_is_enabled(void);

@@ -1103,6 +1103,13 @@ static void run_button_function_by_settings(settings_button_function_t sbf) {
     }
 }
 
+/**@brief Whether an animation has to end early because the main loop has a button press or a command to handle.
+ * The power-off animation is not cut short, its own button check wakes the device again.
+ */
+static bool is_work_waiting(void) {
+    return !m_system_off_processing && (m_is_a_btn_release || m_is_b_btn_release || data_frame_is_waiting());
+}
+
 /**@brief button press event process
  */
 static void button_press_process(void) {
@@ -1220,7 +1227,7 @@ int main(void) {
     button_init();            // Button initialization for handling business logic
     sleep_timer_init();       // Soft timer initialization for hibernation
     tag_emulation_init();     // Analog card initialization
-    rgb_marquee_init();       // Light effect initialization
+    rgb_marquee_init(is_work_waiting); // Light effect initialization
 
     tag_mode_enter();         // Enter card emulation mode by default, before Bluetooth starts as a reader may be waiting
     lfclk_wait();             // Must come before ble_slave_init(), see lfclk_wait()
