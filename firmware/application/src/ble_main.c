@@ -11,6 +11,7 @@
 #include "nrf_sdh_ble.h"
 #include "nrf_ble_gatt.h"
 #include "nrf_ble_lesc.h"
+#include "nrf_pwr_mgmt.h"
 
 #include "peer_manager.h"
 #include "peer_manager_handler.h"
@@ -18,6 +19,8 @@
 #include "app_timer.h"
 #include "app_util_platform.h"
 
+#include "bsp_time.h"
+#include "bsp_wdt.h"
 #include "syssleep.h"
 #include "ble_main.h"
 #include "dataframe.h"
@@ -61,6 +64,9 @@ NRF_LOG_MODULE_REGISTER();
 #define FIRST_CONN_PARAMS_UPDATE_DELAY  APP_TIMER_TICKS(5000)                       /**< Time from initiating event (connect or start of notification) to first time sd_ble_gap_conn_param_update is called (5 seconds). */
 #define NEXT_CONN_PARAMS_UPDATE_DELAY   APP_TIMER_TICKS(30000)                      /**< Time between each call to sd_ble_gap_conn_param_update after the first call (30 seconds). */
 #define MAX_CONN_PARAMS_UPDATE_COUNT    3                                           /**< Number of attempts before giving up the connection parameter negotiation. */
+
+#define NUS_STALL_TIMEOUT_MS            10000                                       /**< Give up on a response when the notification queue has not accepted anything for this long. */
+#define NUS_NOT_READY_TIMEOUT_MS        500                                         /**< Same, when notifications are refused. Long enough for an ATT MTU exchange to finish. */
 
 #define BATTERY_LEVEL_MEAS_INTERVAL     APP_TIMER_TICKS(5000)                       /**< Battery level measurement interval (ticks). This value corresponds to N seconds. */
 #define BATTERY_LEVEL_RECHECK_DELAY     APP_TIMER_TICKS(1000)                       /**< Delay before the battery is read again after a 0% reading. */
@@ -193,32 +199,47 @@ static void nus_data_handler(ble_nus_evt_t *p_evt) {
 }
 /**@snippet [Handling the data received over BLE] */
 
+/**@brief Send a response as NUS notifications. Called from the main loop, returns once all of it is queued.
+ *
+ * @details Sleeps while the notification queue is full, and feeds the watchdog so that a slow link cannot
+ *          reset the device. The rest of the response is dropped if the link goes down, the client has not
+ *          enabled notifications, or the queue stops draining.
+ */
 void nus_data_response(uint8_t *p_data, uint16_t length) {
     NRF_LOG_INFO("BLE nus service response data length: %d", length);
     NRF_LOG_HEXDUMP_DEBUG(p_data, length);
 
-    ret_code_t err_code;
-    uint16_t remain = length;
-    uint16_t count = 0;
-    do {
-        remain = MIN(m_ble_nus_max_data_len, remain);
-        err_code = ble_nus_data_send(&m_nus, p_data + count, &remain, m_conn_handle);
-        // NRF_LOG_INFO("Data send length(amount): %d", remain);
+    ret_code_t err_code = NRF_SUCCESS;
+    uint16_t sent = 0;
+    autotimer *p_wait = bsp_obtain_timer(0);
+    while (sent < length && g_is_ble_connected) {
+        uint16_t chunk = MIN(m_ble_nus_max_data_len, length - sent);
+        err_code = ble_nus_data_send(&m_nus, p_data + sent, &chunk, m_conn_handle);
         if (err_code == NRF_SUCCESS) {
-            count += remain;
-            remain = length - count;
-        }
-        // NRF_LOG_INFO("Data send length(count): %d", count);
-        if (err_code == NRF_ERROR_BUSY) {
+            sent += chunk;
+            bsp_set_timer(p_wait, 0);
             continue;
         }
-        if ((err_code != NRF_ERROR_INVALID_STATE) &&
-                (err_code != NRF_ERROR_RESOURCES) &&
-                (err_code != NRF_ERROR_NOT_FOUND)) {
-            APP_ERROR_CHECK(err_code);
-        }
 
-    } while (count != length && g_is_ble_connected);
+        uint32_t timeout_ms;
+        if (err_code == NRF_ERROR_RESOURCES) {
+            timeout_ms = NUS_STALL_TIMEOUT_MS;      // Queue full
+        } else if (err_code == NRF_ERROR_INVALID_STATE) {
+            timeout_ms = NUS_NOT_READY_TIMEOUT_MS;  // Notifications are off, or an ATT MTU exchange is running
+        } else {
+            break;                                  // The link is going down
+        }
+        if (!NO_TIMEOUT_1MS(p_wait, timeout_ms)) {
+            break;
+        }
+        bsp_wdt_feed();
+        nrf_pwr_mgmt_run();     // Any interrupt wakes us, including the one for a sent notification
+    }
+    bsp_return_timer(p_wait);
+
+    if (sent < length) {
+        NRF_LOG_WARNING("BLE nus response dropped after %d of %d bytes, error 0x%x", sent, length, err_code);
+    }
 }
 
 bool is_nus_working(void) {
