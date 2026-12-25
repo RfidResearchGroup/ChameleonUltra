@@ -37,12 +37,23 @@ static uint8_t rgb_marquee_usb_idle_color = RGB_RED;
 static uint8_t rgb_marquee_usb_open_step = 0;
 extern bool g_usb_led_marquee_enable;
 
+// Slot switch fade. The PWM plays one brightness value per period by itself, and its interrupt moves on from
+// the old LED to the new one and then hands the new LED back to the GPIO.
+#define FADE_STEPS 100
+#define FADE_PWM_TOP 1250 // At 1MHz: 1.25 ms per step, 250 ms for both LEDs
+static uint16_t m_fade_down[FADE_STEPS]; // In RAM because the PWM reads them by DMA
+static uint16_t m_fade_up[FADE_STEPS];
+static uint32_t m_fade_led_up;
+static uint8_t m_fade_color_up;
+static volatile enum { FADE_IDLE, FADE_DOWN, FADE_UP } m_fade_state = FADE_IDLE;
+
 
 void rgb_marquee_init(void) {
     timer = bsp_obtain_timer(0);
 }
 
 void rgb_marquee_stop(void) {
+    m_fade_state = FADE_IDLE; // First, so that the fade interrupt can't start the next LED while we wait for the stop
     nrfx_pwm_stop(&pwm0_ins, true);
     nrfx_pwm_uninit(&pwm0_ins);//turn off pwm output
     rgb_marquee_usb_idle_step = 0;
@@ -251,73 +262,65 @@ void rgb_marquee_sweep_to(uint8_t color, uint8_t dir, uint8_t end) {
 //color_led_up The color of the lit LED 0-R,1-G,2-B
 //led_down LED to be extinguished
 //color_led_down The color of the LED to be extinguished 0-R,1-G,2-B
-volatile bool callback_waiting = 0;
-static void rgb_marquee_slot_switch_pwm_callback(nrfx_pwm_evt_type_t event_type) {
-    if (event_type == NRF_DRV_PWM_EVT_FINISHED) {
-        callback_waiting = 1;
+static void rgb_marquee_fade_callback(nrfx_pwm_evt_type_t event_type);
+
+static void rgb_marquee_fade_led(uint32_t led, uint8_t color, const uint16_t *values) {
+    nrf_drv_pwm_config_t config = pwm_config;
+    config.output_pins[0] = led;
+    config.output_pins[1] = NRF_DRV_PWM_PIN_NOT_USED;
+    config.output_pins[2] = NRF_DRV_PWM_PIN_NOT_USED;
+    config.output_pins[3] = NRF_DRV_PWM_PIN_NOT_USED;
+    config.top_value = FADE_PWM_TOP;
+    config.load_mode = NRF_PWM_LOAD_COMMON; // One value per period
+    const nrf_pwm_sequence_t fade = {
+        .values.p_common = values,
+        .length = FADE_STEPS,
+    };
+    set_slot_light_color(color);
+    nrf_drv_pwm_init(&pwm0_ins, &config, rgb_marquee_fade_callback);
+    // Without a flag, the PWM holds the last value until the interrupt takes over
+    nrf_drv_pwm_simple_playback(&pwm0_ins, &fade, 1, 0);
+}
+
+static void rgb_marquee_fade_callback(nrfx_pwm_evt_type_t event_type) {
+    if (event_type != NRF_DRV_PWM_EVT_FINISHED || m_fade_state == FADE_IDLE) {
+        return;
+    }
+    if (m_fade_state == FADE_DOWN) {
+        nrfx_pwm_uninit(&pwm0_ins);
+        m_fade_state = FADE_UP;
+        rgb_marquee_fade_led(m_fade_led_up, m_fade_color_up, m_fade_up);
+    } else {
+        nrf_gpio_pin_set(m_fade_led_up);
+        nrfx_pwm_uninit(&pwm0_ins);
+        m_fade_state = FADE_IDLE;
     }
 }
+
+// Returns at once, the fade runs in the background. rgb_marquee_stop() ends it early.
 void rgb_marquee_slot_switch(uint8_t led_down, uint8_t color_led_down, uint8_t led_up, uint8_t color_led_up) {
-    int16_t light_level = 99; //ledBrightnessValue
     uint32_t *led_pins = hw_get_led_array();
-    if (led_down >= 0 && led_down <= 7) {
-        //treatmentFirst
-        pwm_config.output_pins[0] = led_pins[led_down];
-        pwm_config.output_pins[1] = NRF_DRV_PWM_PIN_NOT_USED;
-        pwm_config.output_pins[2] = NRF_DRV_PWM_PIN_NOT_USED;
-        pwm_config.output_pins[3] = NRF_DRV_PWM_PIN_NOT_USED;
-        while (light_level >= 0) {
-            //processBrightness
-            pwm_sequ_val.channel_0 = get_pwmduty(light_level);
 
-            nrfx_pwm_uninit(&pwm0_ins); //turnOffPwmOutput
-
-            if (led_up >= 0 && led_up <= 7) {
-                nrf_gpio_pin_clear(led_pins[led_up]);
-            }
-
-            set_slot_light_color(color_led_down);
-
-            nrf_drv_pwm_init(&pwm0_ins, &pwm_config, rgb_marquee_slot_switch_pwm_callback);
-            nrf_drv_pwm_simple_playback(&pwm0_ins, &seq, 1, NRF_DRV_PWM_FLAG_LOOP);
-
-            while (callback_waiting == 0); //Waiting for the output of the PWM module to complete
-            bsp_delay_us(1234);
-            callback_waiting = 0;
-            light_level --;
-        }
-    }
+    rgb_marquee_stop();
     for (uint8_t i = 0; i < RGB_LIST_NUM; i++) {
         nrf_gpio_pin_clear(led_pins[i]);
     }
-    if (led_up >= 0 && led_up <= 7) {
-        //Treatment
-        pwm_config.output_pins[0] = led_pins[led_up];
-        pwm_config.output_pins[1] = NRF_DRV_PWM_PIN_NOT_USED;
-        pwm_config.output_pins[2] = NRF_DRV_PWM_PIN_NOT_USED;
-        pwm_config.output_pins[3] = NRF_DRV_PWM_PIN_NOT_USED;
-        light_level  = 0;
-        while (light_level < 99) {
-            //Process brightness
-            pwm_sequ_val.channel_0 = get_pwmduty(light_level);
 
-            nrfx_pwm_uninit(&pwm0_ins); //Turn off PWM output
-
-            if (led_down >= 0 && led_down <= 7) {
-                nrf_gpio_pin_clear(led_pins[led_down]);
-            }
-
-            set_slot_light_color(color_led_up);
-
-            nrf_drv_pwm_init(&pwm0_ins, &pwm_config, rgb_marquee_slot_switch_pwm_callback);
-            nrf_drv_pwm_simple_playback(&pwm0_ins, &seq, 1, NRF_DRV_PWM_FLAG_LOOP);
-
-            while (callback_waiting == 0); //Waiting for the output of the PWM module to complete
-            bsp_delay_us(1234);
-            callback_waiting = 0;
-            light_level ++;
+    if (m_fade_up[0] == 0) { // Not filled in yet. The darkest value is FADE_PWM_TOP.
+        for (uint8_t i = 0; i < FADE_STEPS; i++) {
+            m_fade_up[i] = (uint32_t)get_pwmduty(i) * FADE_PWM_TOP / PWM_MAX;
+            m_fade_down[FADE_STEPS - 1 - i] = m_fade_up[i];
         }
     }
+
+    m_fade_led_up = led_pins[led_up];
+    m_fade_color_up = color_led_up;
+    m_fade_state = FADE_DOWN;
+    rgb_marquee_fade_led(led_pins[led_down], color_led_down, m_fade_down);
+}
+
+bool rgb_marquee_is_fading(void) {
+    return m_fade_state != FADE_IDLE;
 }
 
 // 4 Light Tail horizontal movement cycle (not returning), does not include the disappearance of the tail, but includes the head of the head (for the type of playback type animation)
@@ -486,7 +489,7 @@ void rgb_marquee_usb_idle(void) {
             }
             if (rgb_marquee_usb_idle_step == 4) {
                 if (!NO_TIMEOUT_1MS(timer, delay_time)) {
-                    callback_waiting = 0;
+                    callback_waiting6 = 0;
                     light_level++;
                     rgb_marquee_usb_idle_step = 2;
                 }
@@ -523,7 +526,7 @@ void rgb_marquee_usb_idle(void) {
             }
             if (rgb_marquee_usb_idle_step == 8) {
                 if (!NO_TIMEOUT_1MS(timer, delay_time)) {
-                    callback_waiting = 0;
+                    callback_waiting6 = 0;
                     light_level--;
                     rgb_marquee_usb_idle_step = 6;
                 }

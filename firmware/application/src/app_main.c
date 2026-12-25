@@ -312,9 +312,9 @@ static void system_off_enter(void) {
     // Save tag data
     tag_emulation_save();
 
+    rgb_marquee_stop();
     if (g_is_low_battery_shutdown) {
         // Don't create too complex animations, just blink LED1 three times.
-        rgb_marquee_stop();
         set_slot_light_color(RGB_RED);
         for (uint8_t i = 0; i <= 3; i++) {
             nrf_gpio_pin_set(LED_1);
@@ -1112,6 +1112,12 @@ static void button_press_process(void) {
             battery_status_display_on_button_cancel();
             return;
         }
+        // Button functions may drive the LEDs themselves, so finish the fade of an earlier slot switch now
+        if (rgb_marquee_is_fading()) {
+            rgb_marquee_stop();
+            set_slot_light_color(get_color_by_slot(tag_emulation_get_slot()));
+            light_up_by_slot();
+        }
         if (m_is_a_btn_release) {
             // Clear before running the function, so that a press made meanwhile is handled next instead of dropped
             m_is_a_btn_release = false;
@@ -1140,6 +1146,8 @@ static void button_press_process(void) {
 
 extern bool g_usb_port_opened;
 static void blink_usb_led_status(void) {
+    // The slot fade runs in the background, let it finish before the USB effect continues
+    if (rgb_marquee_is_fading()) return;
     uint8_t slot = tag_emulation_get_slot();
     uint8_t color = get_color_by_slot(slot);
     uint8_t dir = slot > 3 ? 1 : 0;
