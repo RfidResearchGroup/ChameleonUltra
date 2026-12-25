@@ -5166,78 +5166,71 @@ class HFMFUDUMP(MFUAuthArgsUnit):
                 print(f"- {color_string((CY, err_str))}")
                 stop_page = 256
 
-        needs_stop = False
-
-        if param.key is not None:
+        def send(data: bytes) -> bytes:
+            # empty when the tag is lost or answers with a NAK
             try:
-                resp = self.cmd.hf14a_raw(
-                    options=options,
-                    resp_timeout_ms=200,
-                    data=struct.pack("!B", 0x1B) + param.key,
-                )
-
-                needs_stop = len(resp) < 2
-                if not needs_stop:
-                    print(f" - PACK: {resp[:2].hex()}")
-            except Exception:
-                # failed auth may cause tags to be lost
-                needs_stop = True
-
-            options["auto_select"] = 0
-
-        # this handles auth failure
-        if needs_stop:
-            print(color_string((CR, " - Auth failed")))
-            if fd is not None:
-                fd.close()
-                fd = None
-
-        for i in range(args.page, stop_page):
-            # this could be done once in theory but the command would need to be optimized properly
-            if param.key is not None and not needs_stop:
-                resp = self.cmd.hf14a_raw(
-                    options=options,
-                    resp_timeout_ms=200,
-                    data=struct.pack("!B", 0x1B) + param.key,
-                )
-                options["auto_select"] = 0  # prevent resets
-
-            # disable the rf field after the last command
-            if i == (stop_page - 1) or needs_stop:
-                options["keep_rf_field"] = 0
-
-            try:
-                resp = self.cmd.hf14a_raw(
-                    options=options,
-                    resp_timeout_ms=200,
-                    data=struct.pack("!BB", 0x30, i),
+                return self.cmd.hf14a_raw(
+                    options=options, resp_timeout_ms=200, data=data
                 )
             except (ValueError, chameleon_com.CMDInvalidException, TimeoutError):
-                # probably lost tag, but we still need to disable rf field
-                resp = None
+                return b""
 
-            if needs_stop:
-                # break if this command was sent just to disable RF field
-                break
-            elif resp is None or len(resp) == 0:
-                # we need to disable RF field if we reached the last valid page so send one more read command
-                needs_stop = True
-                continue
+        def authenticate(key: bytes) -> bytes:
+            pack = send(struct.pack("!B", 0x1B) + key)
+            options["auto_select"] = 0  # selecting again would drop the auth
+            return pack[:2] if len(pack) >= 2 else b""
 
-            # after the read we are sure we no longer need to select again
-            options["auto_select"] = 0
+        auth_failed = False
+        if param.key is not None:
+            pack = authenticate(param.key)
+            auth_failed = not pack
+            if auth_failed:
+                print(color_string((CR, " - Auth failed")))
+                if fd is not None:
+                    fd.close()
+                    fd = None
+            else:
+                print(f" - PACK: {pack.hex()}")
 
-            # TODO: can be optimized as we get 4 pages at once but beware of wrapping
-            # in case of end of memory or LOCK on ULC and no key provided
-            data = resp[:4]
-            print(f" - Page {i:2}: {data.hex()}")
-            if fd is not None:
-                if save_as_eml:
-                    fd.write(data.hex() + "\n")
-                else:
-                    fd.write(data)
+        # READ returns 4 pages, but near the end of memory or AUTH0 it silently wraps to
+        # page 0. Only the addressed page is certain, so the other 3 are held back until
+        # a READ of a later page succeeds. If that fails they are read one by one.
+        page = args.page  # next page to output
+        held = b""  # unconfirmed data starting at that page
+        failed_page = -1
+        try:
+            while page < stop_page and not auth_failed:
+                read_page = min(page + len(held) // 4, stop_page - 1)
+                resp = send(struct.pack("!BB", 0x30, read_page))
+                if len(resp) == 0:
+                    if not held:
+                        break
+                    held = b""
+                    failed_page = read_page
+                    # the failed read dropped the tag to idle, so select it again
+                    options["auto_select"] = 1
+                    if param.key is not None and not authenticate(param.key):
+                        break
+                    continue
+                options["auto_select"] = 0
 
-        if needs_stop and stop_page != 256:
+                data = held[: (read_page - page) * 4] + resp[:4]
+                for offset in range(0, len(data), 4):
+                    page_data = data[offset : offset + 4]
+                    print(f" - Page {page:2}: {page_data.hex()}")
+                    if fd is not None:
+                        if save_as_eml:
+                            fd.write(page_data.hex() + "\n")
+                        else:
+                            fd.write(page_data)
+                    page += 1
+                held = resp[4:] if page > failed_page else b""
+        finally:
+            # without data or select this only turns the RF field off
+            options.update(append_crc=0, auto_select=0, keep_rf_field=0)
+            send(b"")
+
+        if page < stop_page and stop_page != 256:
             print(f"- {color_string((CY, 'Dump is shorter than expected.'))}")
         if args.file != "":
             print(f"- {color_string((CG, f'Dump written in {args.file}.'))}")
