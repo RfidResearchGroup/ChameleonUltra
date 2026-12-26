@@ -376,6 +376,10 @@ void tag_emulation_delete_data(uint8_t slot, tag_sense_type_t sense_type) {
     }
 }
 
+bool tag_emulation_has_factory(tag_specific_type_t tag_type) {
+    return get_data_factory_from_tag_type(tag_type) != NULL;
+}
+
 /**
  * Set the data of a card slot to the preset data from the factory
  */
