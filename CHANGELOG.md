@@ -15,6 +15,7 @@ This project uses the changelog in accordance with [keepchangelog](http://keepac
  - Added Indala LF protocol support: read, emulate and T55xx clone (@kevihiiin, @mfcarroll)
  - Fix LF raw captures (`lf sniff`) dropping most samples: the capture buffer was smaller than one ADC batch (@mfcarroll)
  - Fix reset when BLE bonds are deleted while connected (@mfcarroll)
+ - Fix MIFARE Classic 4K emulation selecting the trailer access bits for data blocks in large sectors (@jiawku)
  - Fixed ISO14443-4 (T=CL) tag emulation silently truncating any received command of 32+ bytes (e.g. an EMV GPO with a full PDOL): `nfc_tag_14a_unwrap_frame` returned the data-bit count as `uint8_t`, wrapping it mod 256 (@whitewhidow)
  - Added `hw settings bleadv` to turn BLE advertising off for USB-only use (@naaraxi)
  - Fix the low-battery shutdown warning to require two consecutive 0% battery readings (@Sebastian-Schneider)
