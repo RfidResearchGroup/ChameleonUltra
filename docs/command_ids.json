@@ -173,6 +173,20 @@
   },
   {
     "ids": [
+      2027,
+      2029,
+      2030,
+      2032
+    ],
+    "author": "nieldk",
+    "issue": 611,
+    "purpose": "eMRTD Commands for ePassport",
+    "description": "ID\tName\tDescription\n2027\tHF14B_4_READER_APDU\tSelect a Type B card (REQB/ATTRIB) and exchange a batch of raw T=CL APDUs in one call\n2029\tHF14B_4_EMRTD_BAC\tBasic Access Control: SELECT AID, GET CHALLENGE, EXTERNAL AUTHENTICATE\n2030\tHF14B_4_EMRTD_PACE\tPACE (ECDH-GM, AES-CMAC-128, NIST P-256): MSE:Set AT and General Authenticate 1-4\n2032\tHF14B_4_EMRTD_SM\tSecure messaging on the PACE session: select the application, read files, close",
+    "reserved": "2026-12-26",
+    "expires": "2027-01-25"
+  },
+  {
+    "ids": [
       2901
     ],
     "author": "m0n5ter",
