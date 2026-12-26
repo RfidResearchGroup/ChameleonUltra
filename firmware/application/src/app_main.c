@@ -851,6 +851,8 @@ static void btn_fn_copy_lf(uint8_t slot, tag_specific_type_t type) {
     uint8_t id_buffer[16] = {0x00};
     uint8_t status = STATUS_LF_TAG_NO_FOUND;
     uint8_t *data = NULL;
+    // Pause BLE advertising for the read, as before_lf_reader_run() does for LF commands.
+    bool adv_paused = advertising_pause();
     switch (type) {
         case TAG_TYPE_HID_PROX:
             status = scan_hidprox(id_buffer, 0);
@@ -897,6 +899,9 @@ static void btn_fn_copy_lf(uint8_t slot, tag_specific_type_t type) {
         default:
             NRF_LOG_ERROR("Unsupported LF tag type")
             offline_status_error();
+    }
+    if (adv_paused) {
+        advertising_resume();
     }
 
     if (status == STATUS_LF_TAG_OK) {

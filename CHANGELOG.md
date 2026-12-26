@@ -7,6 +7,7 @@ This project uses the changelog in accordance with [keepchangelog](http://keepac
  - Fix MIFARE Classic emulation refusing Key B authentication on sectors where Key B is readable, a v2.2 change that broke some readers. `hf mf econfig --enable_strict_key_b_auth` turns the strict check back on (@unkernet)
  - Fix LF Viking reads failing when nothing disturbs the field (@mfcarroll)
  - Fix LF Viking reads sometimes reporting a wrong card number (@mfcarroll)
+ - Fix LF reads disrupted by BLE advertising (@mfcarroll)
  - Added Paradox LF support for reading, emulation, and T55xx cloning. Reads validate CRC before accepting a frame. T55xx writes verify the result with one read-back attempt. (@ryodeushii)
  - Fix slow boot and emulation start when woken by an LF or HF field (@mfcarroll)
  - Fix reset at boot when an interrupt arrives during the crypto RNG setup (@mfcarroll)
