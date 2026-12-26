@@ -1144,6 +1144,53 @@ class ChameleonCMD:
             resp.parsed = resp.data[:16]
         return resp
 
+    def pyramid_scan_response(self):
+        """Read a Farpointe/Pyramid tag and return the raw response status, for verification paths."""
+        resp = self.device.send_cmd_sync(Command.PYRAMID_SCAN)
+        if resp.status == Status.LF_TAG_OK:
+            resp.parsed = resp.data[:16]
+        return resp
+
+    @expect_response(Status.SUCCESS)
+    def pyramid_set_emu_id(self, id: bytes):
+        """
+        Set the Farpointe/Pyramid frame emulated on the active slot.
+
+        :param id: 16-byte (128-bit) frame, as returned by pyramid_scan()
+        """
+        if len(id) != 16:
+            raise ValueError("The id bytes length must equal 16")
+        return self.device.send_cmd_sync(Command.PYRAMID_SET_EMU_ID, id)
+
+    @expect_response(Status.SUCCESS)
+    def pyramid_get_emu_id(self):
+        """
+        Get the Farpointe/Pyramid frame emulated on the active slot.
+        """
+        resp = self.device.send_cmd_sync(Command.PYRAMID_GET_EMU_ID)
+        if resp.status == Status.SUCCESS:
+            resp.parsed = resp.data[:16]
+        return resp
+
+    @expect_response(Status.LF_TAG_OK)
+    def pyramid_write_to_t55xx(
+        self,
+        id_bytes: bytes,
+        password: Union[bytes, None] = None,
+        current_password: Union[bytes, None] = None,
+    ):
+        """Write a 16-byte Farpointe/Pyramid frame to t55xx.
+
+        T5577 has no write acknowledgement; read the tag back to verify its contents.
+
+        :param password: 4-byte T55xx password to set; None (default) sets no password
+        :param current_password: 4-byte password the tag is protected with now, if known
+        """
+        if len(id_bytes) != 16:
+            raise ValueError("The Pyramid frame length must equal 16")
+        data = id_bytes + self._t55xx_key_tail(password, current_password)
+        return self.device.send_cmd_sync(Command.PYRAMID_WRITE_TO_T55XX, data)
+
     @expect_response(Status.LF_TAG_OK)
     def jablotron_write_to_t55xx(
         self,

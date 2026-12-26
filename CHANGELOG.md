@@ -14,6 +14,8 @@ This project uses the changelog in accordance with [keepchangelog](http://keepac
  - Restored `hf mfu nfcimport` and its `--amiibo` PWD/PACK option, originally added by @fmuk in #357 and subsequently removed accidentally (@ZenithSeraph).
  - Added Indala LF protocol support: read, emulate and T55xx clone (@kevihiiin, @mfcarroll)
  - Fix LF raw captures (`lf sniff`) dropping most samples: the capture buffer was smaller than one ADC batch (@mfcarroll)
+ - Added Paradox LF support for reading, emulation, and T55xx cloning. Reads validate CRC before accepting a frame. T55xx writes warn before enabling password mode and verify the result with one read-back attempt. (@ryodeushii)
+ - Farpointe/Pyramid: the reader now accepts valid frames which do not carry the full standard preamble, `lf pyramid econfig --raw` stores any 128-bit frame in a slot, and `lf pyramid read` prints such a frame as raw (the card may carry a MAXSecure code). `lf pyramid write` and `lf clone --type pyramid` write a frame to a T5577 card, `--fc` and `--cn` build the frame of a standard 26-bit or 35-bit card beside `--raw`, the copy button copies Pyramid cards, and a new Pyramid slot starts from a valid 26-bit frame
  - Fix reset when BLE bonds are deleted while connected (@mfcarroll)
  - Fixed ISO14443-4 (T=CL) tag emulation silently truncating any received command of 32+ bytes (e.g. an EMV GPO with a full PDOL): `nfc_tag_14a_unwrap_frame` returned the data-bit count as `uint8_t`, wrapping it mod 256 (@whitewhidow)
  - Added `hw settings bleadv` to turn BLE advertising off for USB-only use (@naaraxi)

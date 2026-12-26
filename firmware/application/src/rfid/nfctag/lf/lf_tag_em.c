@@ -536,14 +536,13 @@ int lf_tag_pyramid_data_savecb(tag_specific_type_t type, tag_data_buffer_t *buff
     return m_tag_type == TAG_TYPE_FARPOINTE_PYRAMID ? LF_PYRAMID_TAG_ID_SIZE : 0;
 }
 
-/** @brief Pyramid default frame: full 128-bit on-air frame, replayed verbatim. */
+/** @brief Pyramid default frame: a standard 26-bit card, facility code 0, card number 0. */
 bool lf_tag_pyramid_data_factory(uint8_t slot, tag_specific_type_t tag_type) {
-    // A valid 26-bit Pyramid frame (preamble + Wiegand + parity + CRC-8/Maxim).
-    uint8_t tag_id[LF_PYRAMID_TAG_ID_SIZE] = {
-        0x00, 0x01, 0x01, 0x4A, 0x3E, 0x01, 0x01, 0x01,
-        0x01, 0x01, 0x01, 0x4A, 0xE3, 0x5E, 0x7F, 0x4F,
+    static const uint8_t tag_id[LF_PYRAMID_TAG_ID_SIZE] = {
+        0x00, 0x01, 0x01, 0x01, 0x01, 0x01, 0x01, 0x01,
+        0x01, 0x01, 0x01, 0x40, 0x01, 0x01, 0x02, 0xC7,
     };
-    return lf_tag_data_factory(slot, tag_type, tag_id, sizeof(tag_id));
+    return lf_tag_data_factory(slot, tag_type, (uint8_t *)tag_id, sizeof(tag_id));
 }
 
 int lf_tag_indala_data_savecb(tag_specific_type_t type, tag_data_buffer_t *buffer) {

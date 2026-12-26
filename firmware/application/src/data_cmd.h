@@ -139,6 +139,7 @@
 // Bits returned by DATA_CMD_LF_T55XX_WRITE_FEATURES.
 // Bit 0: password mode is opt-in and the trailing flag byte above is understood.
 #define T55XX_WRITE_FEATURE_PASSWORD_OPT_IN     (1 << 0)
+#define DATA_CMD_PYRAMID_WRITE_TO_T55XX        (3037)
 
 //
 // ******************************************************************
@@ -232,6 +233,8 @@
 #define DATA_CMD_IDTECK_GET_EMU_ID              (5013)
 #define DATA_CMD_PARADOX_SET_EMU_ID             (5014)
 #define DATA_CMD_PARADOX_GET_EMU_ID             (5015)
+#define DATA_CMD_PYRAMID_SET_EMU_ID             (5018)
+#define DATA_CMD_PYRAMID_GET_EMU_ID             (5019)
 #define DATA_CMD_INDALA_SET_EMU_ID              (5016)
 #define DATA_CMD_INDALA_GET_EMU_ID              (5017)
 
