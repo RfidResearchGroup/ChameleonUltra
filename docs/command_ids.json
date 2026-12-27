@@ -195,5 +195,19 @@
     "description": "Requesting `command id: permanent` reservation for command ID `2901` (`DATA_CMD_HF14A_4_SESSION`) in the ChameLab fork (github.com/m0n5ter/ChameLab), extending our `2900` HF reader reservation from #609.\n\n2901: Versioned ISO 14443-4 T=CL reader session (subcommands: 1=open with select+RATS and session ID, 2=exchange APDU with PCD/PICC chaining and WTX, 3=close with DESELECT and field off), used for MIFARE DESFire and ISO-DEP card reading.",
     "reserved": "2026-12-25",
     "expires": "2027-01-24"
+  },
+  {
+    "ids": [
+      3064,
+      3065,
+      5042,
+      5043
+    ],
+    "author": "mfcarroll",
+    "issue": 618,
+    "purpose": "HID Prox raw payload commands (PR 578)",
+    "description": "The four new commands of #578: 3064 scans a HID Prox card and returns its payload, 3065 writes a payload to a T5577, and 5042 and 5043 set and get the payload of a HID Prox slot. #578 used 3033, 3034, 5018 and 5019, which #607 reserves for PhreakByte's fork, so it moves to these.",
+    "reserved": "2026-12-27",
+    "expires": "2027-01-26"
   }
 ]
