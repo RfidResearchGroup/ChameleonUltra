@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
 """ChameleonCom against a fake device, on a pseudo terminal and on a TCP socket."""
 
+import contextlib
 import os
+import queue
 import socket
 import struct
 import sys
@@ -107,7 +109,9 @@ class TcpDevice(FakeDevice):
         self.connection.sendall(data)
 
     def close(self):
-        self.connection.shutdown(socket.SHUT_RDWR)
+        # macOS raises an error if the client has closed the connection
+        with contextlib.suppress(OSError):
+            self.connection.shutdown(socket.SHUT_RDWR)
         self.thread.join(10)
         self.connection.close()
         self.server.close()
@@ -225,6 +229,51 @@ class TestTcp(unittest.TestCase):
 
         with self.assertRaises(NotOpenException):
             self.com.send_cmd_sync(CMD, timeout=60)
+
+    def error_while_waiting(self):
+        """The error that ends CMD. Fails if the command still waits long after its timeout."""
+        errors = []
+
+        def send():
+            try:
+                self.com.send_cmd_sync(CMD, timeout=0)
+            except Exception as e:
+                errors.append(e)
+
+        thread = threading.Thread(target=send, daemon=True)
+        thread.start()
+        thread.join(5)
+        self.assertFalse(thread.is_alive(), "the command still waits")
+        self.assertEqual(len(errors), 1)
+        return errors[0]
+
+    def test_timeout_after_another_thread_sends_the_same_command(self):
+        others = queue.SimpleQueue()
+        replies = iter([[], [frame(CMD, b"other")]])
+
+        def reply(cmd, _):
+            chunks = next(replies)
+            if not chunks:
+                self.com.send_cmd_auto(CMD, callback=lambda *result: others.put(result))
+            return chunks
+
+        self.connect(reply)
+
+        self.assertIsInstance(self.error_while_waiting(), TimeoutError)
+        self.assertEqual(others.get(timeout=10), (CMD, SUCCESS, b"other"))
+
+    def test_reconnect_while_waiting(self):
+        def reconnect(cmd, _):
+            self.com.close()
+            self.com.open(self.device.port)
+            return []
+
+        self.connect(reconnect)
+
+        # The command ends at once if it sees that the connection was closed
+        self.assertIsInstance(
+            self.error_while_waiting(), (NotOpenException, TimeoutError)
+        )
 
     def test_close_after_sending(self):
         received = threading.Event()
