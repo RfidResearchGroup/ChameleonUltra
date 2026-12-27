@@ -552,6 +552,6 @@ int lf_tag_indala_data_savecb(tag_specific_type_t type, tag_data_buffer_t *buffe
 
 /** @brief Indala default frame: 26-bit format, FC 123, card 1337. */
 bool lf_tag_indala_data_factory(uint8_t slot, tag_specific_type_t tag_type) {
-    uint8_t tag_id[8] = {0xA0, 0x00, 0x00, 0x00, 0x8F, 0x49, 0xD2, 0xA1};
+    uint8_t tag_id[8] = {0xA0, 0x00, 0x00, 0x00, 0x8F, 0x49, 0xD2, 0xA2};
     return lf_tag_data_factory(slot, tag_type, tag_id, sizeof(tag_id));
 }
