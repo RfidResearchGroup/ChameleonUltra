@@ -173,6 +173,18 @@
   },
   {
     "ids": [
+      1910,
+      1911
+    ],
+    "author": "m0n5ter",
+    "issue": 619,
+    "purpose": "ChameLab fork: device LED brightness setting (get/set 0-100%)",
+    "description": "Requesting `command id: permanent` reservation for command IDs `1910` (`DATA_CMD_GET_LED_BRIGHTNESS`) and `1911` (`DATA_CMD_SET_LED_BRIGHTNESS`) in the ChameLab fork (github.com/m0n5ter/ChameLab), extending our `1900-1909` device extension reservation from #609.\n\n- `1910`: Get configured LED brightness percentage (returns 1 byte, 0-100).\n- `1911`: Set LED brightness percentage (takes 1 byte, 0-100) affecting slot LEDs and animations; persisted with `DATA_CMD_SAVE_SETTINGS` (1013).",
+    "reserved": "2026-12-27",
+    "expires": "2027-01-26"
+  },
+  {
+    "ids": [
       2027,
       2029,
       2030,
