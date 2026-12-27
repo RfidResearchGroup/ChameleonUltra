@@ -468,6 +468,10 @@ class ChameleonCom:
         self.send_cmd_auto(
             cmd, data, status, lambda *result: responses.put(Response(*result)), timeout
         )
+        # The timeout thread loses this command if another thread sends the same one, or
+        # if the connection closes and opens again within one step of the wait below.
+        # The extra second is for a command that waits to be sent.
+        end_time = time.monotonic() + timeout + 10 * THREAD_BLOCKING_TIMEOUT
         while True:
             try:
                 # Wait in short steps: Windows only handles Ctrl-C between them,
@@ -479,6 +483,8 @@ class ChameleonCom:
                     raise NotOpenException(
                         f"Connection closed while waiting for CMD {cmd}"
                     ) from None
+                if time.monotonic() > end_time:
+                    raise TimeoutError(f"CMD {cmd} exec timeout") from None
         if data_response.status is None:
             raise TimeoutError(f"CMD {cmd} exec timeout")
         if data_response.status == Status.INVALID_CMD:
