@@ -39,11 +39,14 @@ extern void nfc_tag_14a_set_sniff_passive(bool passive);
 NRF_LOG_MODULE_REGISTER();
 
 
-static void change_slot_auto(uint8_t slot_new) {
+static bool change_slot_auto(uint8_t slot_new) {
     uint8_t slot_now = tag_emulation_get_slot();
     device_mode_t mode = get_device_mode();
-    tag_emulation_change_slot(slot_new, mode != DEVICE_MODE_READER);
+    if (!tag_emulation_change_slot(slot_new, mode != DEVICE_MODE_READER)) {
+        return false;
+    }
     apply_slot_change(slot_now, slot_new);
+    return true;
 }
 
 static data_frame_tx_t *cmd_processor_get_app_version(uint16_t cmd, uint16_t status, uint16_t length, uint8_t *data) {
@@ -267,7 +270,7 @@ static data_frame_tx_t *cmd_processor_set_ble_advertising_enable(uint16_t cmd, u
     }
     // This setting can only be changed over USB, so a BLE client can't turn off
     // the radio it is connected through (and lock itself out).
-    if (!is_usb_working()) {
+    if (data_frame_get_origin() != DATA_FRAME_ORIGIN_USB || !is_usb_working()) {
         return data_frame_make(cmd, STATUS_DEVICE_MODE_ERROR, 0, NULL);
     }
     // Nothing to do if unchanged. Starting advertising again while it is already
@@ -1261,7 +1264,9 @@ static data_frame_tx_t *cmd_processor_set_active_slot(uint16_t cmd, uint16_t sta
     if (length != 1 || data[0] >= TAG_MAX_SLOT_NUM) {
         return data_frame_make(cmd, STATUS_PAR_ERR, 0, NULL);
     }
-    change_slot_auto(data[0]);
+    if (!change_slot_auto(data[0])) {
+        return data_frame_make(cmd, STATUS_FLASH_WRITE_FAIL, 0, NULL);
+    }
     return data_frame_make(cmd, STATUS_SUCCESS, 0, NULL);
 }
 
@@ -1333,6 +1338,7 @@ static data_frame_tx_t *cmd_processor_set_slot_enable(uint16_t cmd, uint16_t sta
     }
 
     uint8_t slot_now = payload->slot_index;
+    bool was_enabled = is_slot_enabled(slot_now, payload->sense_type);
     tag_emulation_slot_set_enable(slot_now, payload->sense_type, payload->enabled);
     if ((!payload->enabled) &&
             (!is_slot_enabled(slot_now, payload->sense_type == TAG_SENSE_HF ? TAG_SENSE_LF : TAG_SENSE_HF))) {
@@ -1341,16 +1347,19 @@ static data_frame_tx_t *cmd_processor_set_slot_enable(uint16_t cmd, uint16_t sta
         NRF_LOG_INFO("slot_now = %d, slot_prev = %d", slot_now, slot_prev);
         if (slot_prev == slot_now) {
             set_slot_light_color(RGB_MAGENTA);
-        } else {
-            change_slot_auto(slot_prev);
+        } else if (!change_slot_auto(slot_prev)) {
+            tag_emulation_slot_set_enable(slot_now, payload->sense_type, was_enabled);
+            if (slot_now == tag_emulation_get_slot() && get_device_mode() != DEVICE_MODE_READER) {
+                tag_emulation_sense_run();
+            }
+            return data_frame_make(cmd, STATUS_FLASH_WRITE_FAIL, 0, NULL);
         }
     }
     return data_frame_make(cmd, STATUS_SUCCESS, 0, NULL);
 }
 
 static data_frame_tx_t *cmd_processor_slot_data_config_save(uint16_t cmd, uint16_t status, uint16_t length, uint8_t *data) {
-    tag_emulation_save();
-    return data_frame_make(cmd, STATUS_SUCCESS, 0, NULL);
+    return data_frame_make(cmd, tag_emulation_save() ? STATUS_SUCCESS : STATUS_FLASH_WRITE_FAIL, 0, NULL);
 }
 
 static data_frame_tx_t *cmd_processor_get_active_slot(uint16_t cmd, uint16_t status, uint16_t length, uint8_t *data) {
@@ -3627,9 +3636,12 @@ data_frame_tx_t *cmd_processor_get_device_capabilities(uint16_t cmd, uint16_t st
  * @param resp data
  */
 static void auto_response_data(data_frame_tx_t *resp) {
-    // TODO Please select the reply source automatically according to the message source,
-    //  and do not reply by checking the validity of the link layer by layer
-    if (is_usb_working()) {
+    data_frame_origin_t origin = data_frame_get_origin();
+    if (origin == DATA_FRAME_ORIGIN_USB) {
+        if (is_usb_working()) usb_cdc_write(resp->buffer, resp->length);
+    } else if (origin == DATA_FRAME_ORIGIN_BLE) {
+        if (is_nus_working()) nus_data_response(resp->buffer, resp->length);
+    } else if (is_usb_working()) {
         usb_cdc_write(resp->buffer, resp->length);
     } else if (is_nus_working()) {
         nus_data_response(resp->buffer, resp->length);
