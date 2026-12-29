@@ -2886,6 +2886,10 @@ static data_frame_tx_t *cmd_processor_hf14a_scan_keep(uint16_t cmd, uint16_t sta
 }
 
 
+#define READER_APDU_BLOCK_TIMEOUT_MS 600
+// The longest a card can take after its first block, in total. The client waits 3 s for the reply.
+#define READER_APDU_LIMIT_MS 2000
+
 /**
  * HF14A-4 reader APDU — activate field, select card (with RATS), send one
  * ISO14443-4 T=CL APDU, return the response, keep field alive.
@@ -2936,7 +2940,7 @@ static data_frame_tx_t *cmd_processor_hf14a_4_reader_apdu(uint16_t cmd, uint16_t
 
     NRF_LOG_INFO("14A4_READER_APDU: sending I-block, frame_len=%d", frame_len);
 
-    pcd_14a_reader_timeout_set(600);
+    pcd_14a_reader_timeout_set(READER_APDU_BLOCK_TIMEOUT_MS);
     resp_bits = 0;
     status = pcd_14a_reader_bytes_transfer(PCD_TRANSCEIVE,
                                            frame_buf, frame_len, resp_buf, &resp_bits, U8ARR_BIT_LEN(resp_buf));
@@ -2967,35 +2971,77 @@ static data_frame_tx_t *cmd_processor_hf14a_4_reader_apdu(uint16_t cmd, uint16_t
     /* Copy data portion (strip PCB + CRC), then handle chaining */
     uint8_t resp_pcb = resp_buf[0];
     uint8_t dlen = resp_bytes - 3; /* subtract PCB(1) + CRC(2) */
-    if (dlen > 0 && resp_chain_len + dlen < sizeof(resp_chain)) {
+    if ((resp_pcb & 0xC0) == 0x00 && dlen > 0 && resp_chain_len + dlen < sizeof(resp_chain)) {
         memcpy(&resp_chain[resp_chain_len], &resp_buf[1], dlen);
         resp_chain_len += dlen;
     }
 
     /* A card that splits a long answer sets the chaining bit, 0x10 (PCB_CHAIN in
      * nfc_14a_4.c), in every block but the last. */
+    autotimer *p_at = bsp_obtain_timer(0);
     while (resp_pcb & 0x10) {
-        /* An R(ACK) asks the card for its next block. The R(ACK) carries that
-         * block's number (the received block number, inverted). */
-        uint8_t rack = 0xA2 | ((resp_pcb & 0x01) ^ 1);
-        uint8_t rack_frame[3];
-        rack_frame[0] = rack;
-        crc_14a_append(rack_frame, 1);
+        uint32_t spent = p_at->time;
+        if (spent >= READER_APDU_LIMIT_MS) {
+            status = STATUS_HF_ERR_STAT;
+            break;
+        }
+        uint16_t timeout = READER_APDU_LIMIT_MS - spent;
+        uint8_t reply[4];
+        uint8_t reply_len;
+        if ((resp_pcb & 0xF0) == 0xF0) {
+            /* S-block: the card may ask for more processing time with S(WTX)
+             * (PCB 0xF2/0xF3) before it answers — INITIALIZE UPDATE, DESFire
+             * auth and EMV crypto all do this. We must echo the WTX back and keep
+             * reading, the same way tcl_apdu_() (used by the EMV scan) does.
+             * The card may then take as long as is left of the limit. */
+            reply[0] = resp_pcb;           /* mirror the S(WTX) PCB */
+            reply[1] = resp_buf[1] & 0x3F; /* echo the WTXM with the power level bits cleared */
+            reply_len = 2;
+        } else if ((resp_pcb & 0xC0) == 0x00) {
+            /* An R(ACK) asks the card for its next block. The R(ACK) carries that
+             * block's number (the received block number, inverted). */
+            reply[0] = 0xA2 | ((resp_pcb & 0x01) ^ 1);
+            reply_len = 1;
+            if (timeout > READER_APDU_BLOCK_TIMEOUT_MS) timeout = READER_APDU_BLOCK_TIMEOUT_MS;
+        } else {
+            break; /* any other block: stop */
+        }
+        crc_14a_append(reply, reply_len);
         resp_bits = 0;
-        pcd_14a_reader_timeout_set(600);
+        pcd_14a_reader_timeout_set(timeout);
         status = pcd_14a_reader_bytes_transfer(PCD_TRANSCEIVE,
-                                               rack_frame, 3, resp_buf, &resp_bits, U8ARR_BIT_LEN(resp_buf));
+                                               reply, reply_len + 2, resp_buf, &resp_bits, U8ARR_BIT_LEN(resp_buf));
         pcd_14a_reader_timeout_set(DEF_COM_TIMEOUT);
-        if (status != STATUS_HF_TAG_OK || resp_bits < 24) break;
+        if (status != STATUS_HF_TAG_OK) break;
+        if (resp_bits < 24) {
+            status = STATUS_HF_ERR_STAT;
+            break;
+        }
         resp_bytes = resp_bits / 8;
         crc_14a_calculate(resp_buf, resp_bytes - 2, crc_calc);
-        if (resp_buf[resp_bytes - 2] != crc_calc[0] || resp_buf[resp_bytes - 1] != crc_calc[1]) break;
+        if (resp_buf[resp_bytes - 2] != crc_calc[0] || resp_buf[resp_bytes - 1] != crc_calc[1]) {
+            status = STATUS_HF_ERR_CRC;
+            break;
+        }
         resp_pcb = resp_buf[0];
         dlen = resp_bytes - 3;
-        if (dlen > 0 && resp_chain_len + dlen < sizeof(resp_chain)) {
+        /* Only an I-block carries a part of the answer */
+        if ((resp_pcb & 0xC0) == 0x00) {
+            if (resp_chain_len + dlen > sizeof(resp_chain)) {
+                status = STATUS_HF_ERR_STAT;
+                break;
+            }
             memcpy(&resp_chain[resp_chain_len], &resp_buf[1], dlen);
             resp_chain_len += dlen;
         }
+    }
+    bsp_return_timer(p_at);
+    if (status == STATUS_HF_TAG_OK && (resp_pcb & 0xC0) != 0x00) {
+        status = STATUS_HF_ERR_STAT; /* the answer has to end with an I-block */
+    }
+    if (status != STATUS_HF_TAG_OK) {
+        /* An answer that ends early must not pass for a whole one */
+        return data_frame_make(cmd, status, 0, NULL);
     }
 
     return data_frame_make(cmd, STATUS_HF_TAG_OK, resp_chain_len, resp_chain);
