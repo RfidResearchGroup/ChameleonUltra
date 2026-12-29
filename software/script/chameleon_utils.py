@@ -168,17 +168,20 @@ def print_mem_dump(bindata, blocksize, blocks_per_sector=4):
 
 
 def print_key_table(key_map):
+    # A sector can be missing from one or both maps
+    missing = "-" * 12
     key_width = max(
-        max(len(k) for k in key_map["A"].values()),
-        max(len(k) for k in key_map["B"].values()),
-        len("key A"),
-        len("key B"),
+        [len(missing), len("key A"), len("key B")]
+        + [len(k) for k in key_map["A"].values()]
+        + [len(k) for k in key_map["B"].values()]
     )
     header_line = f"[=] {'-' * 5}+{'-' * (key_width + 2)}+{'-' * (key_width + 2)}"
     print(header_line)
     print(f"[=]  sec | key A{' ' * (key_width - 5)} | key B{' ' * (key_width - 5)}")
     print(header_line)
-    for sec, (a, b) in enumerate(zip(key_map["A"].values(), key_map["B"].values())):
+    for sec in sorted(key_map["A"].keys() | key_map["B"].keys()):
+        a = key_map["A"].get(sec, missing)
+        b = key_map["B"].get(sec, missing)
         print(f"[=]  {sec:02d}  | {a:{key_width}} | {b:{key_width}}")
     print(header_line)
 

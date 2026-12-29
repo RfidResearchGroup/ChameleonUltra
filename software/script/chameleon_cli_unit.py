@@ -2379,7 +2379,11 @@ class HFMFStaticEncryptedNested(ReaderRequiredUnit):
             type=str,
         )
         parser.add_argument(
-            "--sectors", "-s", type=int, metavar="<dec>", help="Sector count"
+            "--sectors",
+            "-s",
+            type=int,
+            metavar="<dec>",
+            help="Sector count (default: up to sector 15, the end of a 1K card; --starting-sector + --sectors must not exceed the card's sector count: 16 for 1K, 40 for 4K)",
         )
         parser.add_argument(
             "--starting-sector",
@@ -2387,143 +2391,191 @@ class HFMFStaticEncryptedNested(ReaderRequiredUnit):
             metavar="<dec>",
             help="Start recovery from this sector",
         )
-        parser.set_defaults(sectors=16)
         parser.set_defaults(starting_sector=0)
         parser.set_defaults(key="A396EFA4E24F")
         return parser
 
     def on_exec(self, args: argparse.Namespace):
-        key_map = self.senested(
-            args.key, args.starting_sector, args.sectors, args.sectors
-        )
+        if args.sectors is not None:
+            stopping_sector = args.starting_sector + args.sectors
+        elif args.starting_sector < 16:
+            stopping_sector = 16
+        else:
+            raise ArgsParserError("--starting-sector 16 or higher needs --sectors")
+        key_map = self.senested(args.key, args.starting_sector, stopping_sector)
         print_key_table(key_map)
 
-    def senested(self, key, starting_sector, stopping_sector, sectors):
+    def senested(self, key, starting_sector, stopping_sector):
+        # Ask from sector 0. The 2.3.0 firmware sends other sectors if the start isn't 0.
         acquire_datas = self.cmd.mf1_static_encrypted_nested_acquire(
-            bytes.fromhex(key), sectors, starting_sector
+            bytes.fromhex(key), stopping_sector, 0
         )
 
         if not acquire_datas:
-            print("Failed to collect nonces, is card present and has backdoor?")
+            print(
+                "Failed to collect nonces. Is the card present, does it have the "
+                "backdoor, and does it have all the sectors asked for?"
+            )
+            return {"A": {}, "B": {}}
 
-        uid = format(acquire_datas["uid"], "x")
+        # The helpers name their files with the UID as 8 hex digits
+        uid = format(acquire_datas["uid"], "08x")
 
         key_map = {"A": {}, "B": {}}
 
-        check_speed = 1.95  # sec per 64 keys
-
         for sector in range(starting_sector, stopping_sector):
-            sector_name = str(sector).zfill(2)
-            print("Recovering", sector, "sector...")
-            execute_tool(
-                "staticnested_1nt",
-                [
-                    uid,
-                    sector_name,
-                    format(acquire_datas["nts"]["a"][sector]["nt"], "x").zfill(8),
-                    format(acquire_datas["nts"]["a"][sector]["nt_enc"], "x").zfill(8),
-                    str(acquire_datas["nts"]["a"][sector]["parity"]).zfill(4),
-                ],
-            )
-            execute_tool(
-                "staticnested_1nt",
-                [
-                    uid,
-                    sector_name,
-                    format(acquire_datas["nts"]["b"][sector]["nt"], "x").zfill(8),
-                    format(acquire_datas["nts"]["b"][sector]["nt_enc"], "x").zfill(8),
-                    str(acquire_datas["nts"]["b"][sector]["parity"]).zfill(4),
-                ],
-            )
-            a_key_dic = f"keys_{uid}_{sector_name}_{format(acquire_datas['nts']['a'][sector]['nt'], 'x').zfill(8)}.dic"
-            b_key_dic = f"keys_{uid}_{sector_name}_{format(acquire_datas['nts']['b'][sector]['nt'], 'x').zfill(8)}.dic"
-            execute_tool("staticnested_2x1nt_rf08s", [a_key_dic, b_key_dic])
-
-            keys = open(
-                os.path.join(
-                    tempfile.gettempdir(), b_key_dic.replace(".dic", "_filtered.dic")
-                )
-            ).readlines()
-            keys_bytes = []
-            for key in keys:
-                keys_bytes.append(bytes.fromhex(key.strip()))
-
-            key = None
-
-            print(
-                "Start checking possible B keys, will take up to",
-                math.floor(len(keys_bytes) / 64 * check_speed),
-                "seconds for",
-                len(keys_bytes),
-                "keys",
-            )
-            for i in tqdm_if_exists(range(0, len(keys_bytes), 64)):
-                data = self.cmd.mf1_check_keys_on_block(
-                    sector * 4 + 3, 0x61, keys_bytes[i : i + 64]
-                )
-                if data:
-                    key = data.hex().zfill(12)
-                    key_map["B"][sector] = key
-                    print("Found B key", key)
-                    break
-
-            if key:
-                a_key = execute_tool(
-                    "staticnested_2x1nt_rf08s_1key",
-                    [
-                        format(acquire_datas["nts"]["b"][sector]["nt"], "x").zfill(8),
-                        key,
-                        a_key_dic,
-                    ],
-                )
-                keys_bytes = []
-                for key in a_key.split("\n"):
-                    keys_bytes.append(bytes.fromhex(key.strip()))
-                data = self.cmd.mf1_check_keys_on_block(
-                    sector * 4 + 3, 0x60, keys_bytes
-                )
-                if data:
-                    key = data.hex().zfill(12)
-                    print("Found A key", key)
-                    key_map["A"][sector] = key
-                    continue
-                else:
-                    print(
-                        "Failed to find A key by fast method, trying all possible keys"
-                    )
-                    keys = open(
-                        os.path.join(
-                            tempfile.gettempdir(),
-                            a_key_dic.replace(".dic", "_filtered.dic"),
-                        )
-                    ).readlines()
-                    keys_bytes = []
-                    for key in keys:
-                        keys_bytes.append(bytes.fromhex(key.strip()))
-
-                    print(
-                        "Start checking possible A keys, will take up to",
-                        math.floor(len(keys_bytes) / 64 * check_speed),
-                        "seconds for",
-                        len(keys_bytes),
-                        "keys",
-                    )
-                    for i in tqdm_if_exists(range(0, len(keys_bytes), 64)):
-                        data = self.cmd.mf1_check_keys_on_block(
-                            sector * 4 + 3, 0x60, keys_bytes[i : i + 64]
-                        )
-                        if data:
-                            key = data.hex().zfill(12)
-                            print("Found A key", key)
-                            key_map["A"][sector] = key
-                            break
-            else:
-                print("Failed to find key")
+            try:
+                rec_a = acquire_datas["nts"]["a"][sector]
+                rec_b = acquire_datas["nts"]["b"][sector]
+                self.recover_sector(uid, sector, rec_a, rec_b, key_map)
+            except Exception as e:
+                # Keep the keys found in other sectors
+                print(color_string((CR, f"Sector {sector} failed: {e}")))
 
         for file in glob.glob(tempfile.gettempdir() + "/keys_*.dic"):
             os.remove(file)
 
         return key_map
+
+    def recover_sector(self, uid, sector, rec_a, rec_b, key_map):
+        check_speed = 1.95  # sec per 64 keys
+
+        sector_name = str(sector).zfill(2)
+        # Sectors 32 to 39 of a 4K card have 16 blocks each
+        trailer = sector * 4 + 3 if sector < 32 else 128 + (sector - 32) * 16 + 15
+
+        def write_dictionary(rec):
+            execute_tool(
+                "staticnested_1nt",
+                [
+                    uid,
+                    sector_name,
+                    format(rec["nt"], "x").zfill(8),
+                    format(rec["nt_enc"], "x").zfill(8),
+                    str(rec["parity"]).zfill(4),
+                ],
+            )
+
+        print("Recovering", sector, "sector...")
+        write_dictionary(rec_a)
+        write_dictionary(rec_b)
+        a_key_dic = f"keys_{uid}_{sector_name}_{format(rec_a['nt'], 'x').zfill(8)}.dic"
+        b_key_dic = f"keys_{uid}_{sector_name}_{format(rec_b['nt'], 'x').zfill(8)}.dic"
+        # Equal nonces usually mean key A equals key B. Two different keys can
+        # also share a nonce. staticnested_2x1nt_rf08s refuses equal nonces.
+        # Check the whole key B dictionary instead, then check the key found as
+        # key A. The helper names each dictionary by its nonce. Key B's
+        # dictionary therefore overwrites key A's.
+        same_key = a_key_dic == b_key_dic
+        if same_key:
+            print(
+                f"Sector {sector}: key A and key B have the same nonce. "
+                "Checking one dictionary for both."
+            )
+            b_candidates = b_key_dic
+        else:
+            execute_tool("staticnested_2x1nt_rf08s", [a_key_dic, b_key_dic])
+            b_candidates = b_key_dic.replace(".dic", "_filtered.dic")
+
+        keys = open(os.path.join(tempfile.gettempdir(), b_candidates)).readlines()
+        keys_bytes = []
+        for key in keys:
+            keys_bytes.append(bytes.fromhex(key.strip()))
+
+        key = None
+
+        print(
+            "Start checking possible B keys, will take up to",
+            math.floor(len(keys_bytes) / 64 * check_speed),
+            "seconds for",
+            len(keys_bytes),
+            "keys",
+        )
+        for i in tqdm_if_exists(range(0, len(keys_bytes), 64)):
+            data = self.cmd.mf1_check_keys_on_block(
+                trailer, 0x61, keys_bytes[i : i + 64]
+            )
+            if data:
+                key = data.hex().zfill(12)
+                key_map["B"][sector] = key
+                print("Found B key", key)
+                break
+
+        if key and same_key:
+            if not self.cmd.mf1_check_keys_on_block(
+                trailer, 0x60, [bytes.fromhex(key)]
+            ):
+                print("Key A differs from key B, checking key A's dictionary")
+                write_dictionary(rec_a)
+                keys = open(os.path.join(tempfile.gettempdir(), a_key_dic)).readlines()
+                keys_bytes = [bytes.fromhex(k.strip()) for k in keys]
+                key = None
+                for i in tqdm_if_exists(range(0, len(keys_bytes), 64)):
+                    data = self.cmd.mf1_check_keys_on_block(
+                        trailer, 0x60, keys_bytes[i : i + 64]
+                    )
+                    if data:
+                        key = data.hex().zfill(12)
+                        break
+            if key:
+                key_map["A"][sector] = key
+                print("Found A key", key)
+            else:
+                print("Failed to find A key")
+            return
+
+        if key:
+            a_key = execute_tool(
+                "staticnested_2x1nt_rf08s_1key",
+                [
+                    format(rec_b["nt"], "x").zfill(8),
+                    key,
+                    a_key_dic,
+                ],
+            )
+            keys_bytes = [bytes.fromhex(line) for line in a_key.split()]
+            data = None
+            for i in range(0, len(keys_bytes), 64):
+                data = self.cmd.mf1_check_keys_on_block(
+                    trailer, 0x60, keys_bytes[i : i + 64]
+                )
+                if data:
+                    break
+            if data:
+                key = data.hex().zfill(12)
+                print("Found A key", key)
+                key_map["A"][sector] = key
+                return
+            else:
+                print("Failed to find A key by fast method, trying all possible keys")
+                keys = open(
+                    os.path.join(
+                        tempfile.gettempdir(),
+                        a_key_dic.replace(".dic", "_filtered.dic"),
+                    )
+                ).readlines()
+                keys_bytes = []
+                for key in keys:
+                    keys_bytes.append(bytes.fromhex(key.strip()))
+
+                print(
+                    "Start checking possible A keys, will take up to",
+                    math.floor(len(keys_bytes) / 64 * check_speed),
+                    "seconds for",
+                    len(keys_bytes),
+                    "keys",
+                )
+                for i in tqdm_if_exists(range(0, len(keys_bytes), 64)):
+                    data = self.cmd.mf1_check_keys_on_block(
+                        trailer, 0x60, keys_bytes[i : i + 64]
+                    )
+                    if data:
+                        key = data.hex().zfill(12)
+                        print("Found A key", key)
+                        key_map["A"][sector] = key
+                        break
+        else:
+            print("Failed to find key")
 
 
 @hf_mf.command("autopwn")
@@ -2671,41 +2723,41 @@ class HFMFAutopwn(ReaderRequiredUnit):
         snested._device_cmd = self.cmd
         missing_keys = self.find_missing_keys(current_keys_found, max_sectors_num * 2)
         keys = list(missing_keys.items())
-        for i, (key_num, key_type) in enumerate(keys):
-            if current_keys_found.get(key_num) is not None:
-                print(f" {CG}[+]{C0}  Key {key_num} found by reuse")
-                continue
-            sector_num = key_num // 2
-            found_keymap = snested.senested(
-                backdoor_key, sector_num, sector_num + 1, max_sectors_num
-            )
-            next_key_num = keys[i + 1][0] if i + 1 < len(keys) else -1
-            if next_key_num == key_num + 1 and key_type == MfcKeyType.A:
-                current_keys_found[key_num] = bytes.fromhex(
-                    found_keymap["A"][sector_num]
-                )
-                current_keys_found[key_num + 1] = bytes.fromhex(
-                    found_keymap["B"][sector_num]
-                )
-            elif key_type == MfcKeyType.A:
-                current_keys_found[key_num] = bytes.fromhex(
-                    found_keymap["A"][sector_num]
-                )
-            else:
-                current_keys_found[key_num] = bytes.fromhex(
-                    found_keymap["B"][sector_num]
-                )
-            current_keys_found = dict(sorted(current_keys_found.items()))
-            _, mask_bytes = self.mask_from_keys(missing_keys)
-            neg = self.neg_bytes(mask_bytes)
-            current_keys_found = self.merge_found_sector_keys(
-                current_keys_found,
-                self.try_key(bytes.fromhex(found_keymap["A"][sector_num]), neg),
-            )
-            current_keys_found = self.merge_found_sector_keys(
-                current_keys_found,
-                self.try_key(bytes.fromhex(found_keymap["B"][sector_num]), neg),
-            )
+        tried_sectors = set()
+        try:
+            for i, (key_num, key_type) in enumerate(keys):
+                if current_keys_found.get(key_num) is not None:
+                    print(f" {CG}[+]{C0}  Key {key_num} found by reuse")
+                    continue
+                sector_num = key_num // 2
+                if sector_num in tried_sectors:
+                    continue
+                tried_sectors.add(sector_num)
+                found_keymap = snested.senested(backdoor_key, sector_num, sector_num + 1)
+                # senested leaves out a key it couldn't recover
+                found_a = found_keymap["A"].get(sector_num)
+                found_b = found_keymap["B"].get(sector_num)
+                next_key_num = keys[i + 1][0] if i + 1 < len(keys) else -1
+                if next_key_num == key_num + 1 and key_type == MfcKeyType.A:
+                    new_keys = {key_num: found_a, key_num + 1: found_b}
+                elif key_type == MfcKeyType.A:
+                    new_keys = {key_num: found_a}
+                else:
+                    new_keys = {key_num: found_b}
+                for num, found in new_keys.items():
+                    if found is not None:
+                        current_keys_found[num] = bytes.fromhex(found)
+                current_keys_found = dict(sorted(current_keys_found.items()))
+                _, mask_bytes = self.mask_from_keys(missing_keys)
+                neg = self.neg_bytes(mask_bytes)
+                for found in (found_a, found_b):
+                    if found is not None:
+                        current_keys_found = self.merge_found_sector_keys(
+                            current_keys_found, self.try_key(bytes.fromhex(found), neg)
+                        )
+        except Exception as e:
+            # Keep the keys found so far, if the device stops answering for example
+            print(f" {CR}[!]{C0}  Static nested stopped: {e}")
         return current_keys_found
 
     def autopwn(self, key_known):
