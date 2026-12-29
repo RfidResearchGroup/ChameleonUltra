@@ -872,6 +872,10 @@ static void btn_fn_copy_lf(uint8_t slot, tag_specific_type_t type) {
         case TAG_TYPE_EM410X:
         case TAG_TYPE_EM410X_ELECTRA: {
             status = scan_em410x(id_buffer);
+            // After a failed scan the buffer is all zero, and the code below would take that for EM410X. Keep the slot's type.
+            if (status != STATUS_LF_TAG_OK) {
+                break;
+            }
             tag_specific_type_t detected_type = (id_buffer[0] << 8) | id_buffer[1];
             tag_specific_type_t new_type =
                 detected_type == TAG_TYPE_EM410X_ELECTRA ? TAG_TYPE_EM410X_ELECTRA : TAG_TYPE_EM410X;
