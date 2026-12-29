@@ -13,7 +13,17 @@ typedef struct {
     uint16_t length;
 } data_frame_tx_t;
 
+typedef enum {
+    DATA_FRAME_ORIGIN_UNKNOWN = 0,
+    DATA_FRAME_ORIGIN_USB,
+    DATA_FRAME_ORIGIN_BLE,
+} data_frame_origin_t;
+
 void data_frame_receive(uint8_t *data, uint16_t length);
+void data_frame_receive_from(uint8_t *data, uint16_t length, data_frame_origin_t origin);
+void data_frame_reset(void);
+void data_frame_disconnect(data_frame_origin_t origin);
+data_frame_origin_t data_frame_get_origin(void);
 void data_frame_process(void);
 void on_data_frame_complete(data_frame_cbk_t callback);
 

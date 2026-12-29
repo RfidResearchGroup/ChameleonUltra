@@ -124,7 +124,7 @@ static tag_base_handler_map_t tag_base_map[] = {
 };
 
 static void tag_emulation_load_config(void);
-static void tag_emulation_save_config(void);
+static bool tag_emulation_save_config(void);
 
 /**
  * get the data loader for the specific type of tag
@@ -254,15 +254,15 @@ static void load_data_by_tag_type(uint8_t slot, tag_specific_type_t tag_type) {
 /**
  * Save data according to the type
  */
-static void save_data_by_tag_type(uint8_t slot, tag_specific_type_t tag_type) {
+static bool save_data_by_tag_type(uint8_t slot, tag_specific_type_t tag_type) {
     // Maybe the card slot is not enabled to use the emulation of this type of label, and skip it directly to save this data
     if (tag_type == TAG_TYPE_UNDEFINED) {
-        return;
+        return true;
     }
 
     tag_data_buffer_t *buffer = get_buffer_by_tag_type(tag_type);
     if (buffer == NULL) {
-        return;
+        return false;
     }
 
     // The length of the data to be saved by the user should not exceed the size of the global buffer
@@ -270,26 +270,26 @@ static void save_data_by_tag_type(uint8_t slot, tag_specific_type_t tag_type) {
     tag_datas_savecb_t fn_savecb = get_data_savecb_from_tag_type(tag_type);
     if (fn_savecb == NULL) {  // Make sure that there is a real estate process
         NRF_LOG_INFO("Tag data saver no impl.");
-        return;
+        return false;
     }
 
     data_byte_length = fn_savecb(tag_type, buffer);
     // Make sure to save data, we can judge whether the data has changed through CRC
     if (data_byte_length <= 0) {
         NRF_LOG_INFO("Tag type %d data no save.", tag_type);
-        return;
+        return true;
     }
     // Make sure that the data to be stored is not greater than the size of the current buffer area
     if (data_byte_length > buffer->length) {
         NRF_LOG_ERROR("Tag data save length overflow.", tag_type);
-        return;
+        return false;
     }
     uint16_t crc;
     calc_14a_crc_lut(buffer->buffer, data_byte_length, (uint8_t *)&crc);
     // Determine whether the data has changed
     if (crc == *buffer->crc) {
         NRF_LOG_INFO("Tag slot data no change, length = %d", data_byte_length);
-        return;
+        return true;
     }
     tag_sense_type_t sense_type = get_sense_type_from_tag_type(tag_type);
     // Get the special card slot FDS record information
@@ -299,11 +299,11 @@ static void save_data_by_tag_type(uint8_t slot, tag_specific_type_t tag_type) {
     bool ret = fds_write_sync(map_info.id, map_info.key, data_byte_length, buffer->buffer);
     if (ret) {
         NRF_LOG_INFO("Save tag slot data success.");
+        *buffer->crc = crc;
     } else {
         NRF_LOG_ERROR("Save tag slot data error.");
     }
-    // After the preservation is completed, the CRC of the BUFFER in the corresponding memory
-    *buffer->crc = crc;
+    return ret;
 }
 
 /**
@@ -332,10 +332,11 @@ void tag_emulation_load_data(void) {
 /**
  *Save the emulated card configuration data. At the right time, this function should be called for data preservation of data
  */
-void tag_emulation_save_data(void) {
+static bool tag_emulation_save_data(void) {
     uint8_t slot = tag_emulation_get_slot();
-    save_data_by_tag_type(slot, slotConfig.slots[slot].tag_hf);
-    save_data_by_tag_type(slot, slotConfig.slots[slot].tag_lf);
+    bool hf_saved = save_data_by_tag_type(slot, slotConfig.slots[slot].tag_hf);
+    bool lf_saved = save_data_by_tag_type(slot, slotConfig.slots[slot].tag_lf);
+    return hf_saved && lf_saved;
 }
 
 /**
@@ -523,7 +524,7 @@ static void tag_emulation_load_config(void) {
 /**
  * Save the emulated card configuration data
  */
-static void tag_emulation_save_config(void) {
+static bool tag_emulation_save_config(void) {
     // We are configured the card slot configuration, and we need to calculate the current card slot configuration CRC code to judge whether the data below is updated
     uint16_t new_calc_crc;
     calc_14a_crc_lut((uint8_t *)&slotConfig, sizeof(slotConfig), (uint8_t *)&new_calc_crc);
@@ -533,11 +534,14 @@ static void tag_emulation_save_config(void) {
         if (ret) {
             NRF_LOG_INFO("Save tag slot config success.");
             m_slot_config_crc = new_calc_crc;
+            return true;
         } else {
             NRF_LOG_ERROR("Save tag slot config error.");
+            return false;
         }
     } else {
         NRF_LOG_INFO("Tag slot config no change.");
+        return true;
     }
 }
 
@@ -568,9 +572,10 @@ void tag_emulation_init(void) {
 /**
  * Save the tag data (written from RAM to Flash)
  */
-void tag_emulation_save(void) {
-    tag_emulation_save_config();  // Save the card slot configuration
-    tag_emulation_save_data();    // Save card slot data
+bool tag_emulation_save(void) {
+    bool config_saved = tag_emulation_save_config();
+    bool data_saved = tag_emulation_save_data();
+    return config_saved && data_saved;
 }
 
 /**
@@ -591,12 +596,18 @@ void tag_emulation_set_slot(uint8_t index) {
 /**
  * Switch to the card slot of the specified index, this function will automatically complete the data loading
  */
-void tag_emulation_change_slot(uint8_t index, bool sense_disable) {
+bool tag_emulation_change_slot(uint8_t index, bool sense_disable) {
+    bool saved;
+    if (index >= TAG_MAX_SLOT_NUM) return false;
     if (sense_disable) {
         // Turn off the analog card to avoid triggering the emulation when switching the card slot
         tag_emulation_sense_end();
     }
-    tag_emulation_save_data();      // Save the data of the current card, in case of there is a change
+    saved = tag_emulation_save_data(); // Save the data of the current card, in case of there is a change
+    if (!saved) {
+        if (sense_disable) tag_emulation_sense_run();
+        return false;
+    }
     g_is_tag_emulating = false;     // Reset the emulating flag
     tag_emulation_set_slot(index);  // Update the index of the activated card slot
     tag_emulation_load_data();      // Then reload the data of the card slot
@@ -604,6 +615,7 @@ void tag_emulation_change_slot(uint8_t index, bool sense_disable) {
         // According to the configuration of the new card slot, the monitoring status of our update
         tag_emulation_sense_run();
     }
+    return true;
 }
 
 /**
