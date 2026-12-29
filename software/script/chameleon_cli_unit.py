@@ -2379,7 +2379,11 @@ class HFMFStaticEncryptedNested(ReaderRequiredUnit):
             type=str,
         )
         parser.add_argument(
-            "--sectors", "-s", type=int, metavar="<dec>", help="Sector count"
+            "--sectors",
+            "-s",
+            type=int,
+            metavar="<dec>",
+            help="Sector count (default: 16; --starting-sector + --sectors must not exceed the card's sector count: 16 for 1K, 40 for 4K)",
         )
         parser.add_argument(
             "--starting-sector",
@@ -2397,13 +2401,13 @@ class HFMFStaticEncryptedNested(ReaderRequiredUnit):
             args.key,
             args.starting_sector,
             args.starting_sector + args.sectors,
-            args.sectors,
         )
         print_key_table(key_map)
 
-    def senested(self, key, starting_sector, stopping_sector, sectors):
+    def senested(self, key, starting_sector, stopping_sector):
+        # Ask from sector 0. The 2.3.0 firmware sends other sectors if the start isn't 0.
         acquire_datas = self.cmd.mf1_static_encrypted_nested_acquire(
-            bytes.fromhex(key), sectors, starting_sector
+            bytes.fromhex(key), stopping_sector, 0
         )
 
         if not acquire_datas:
@@ -2416,9 +2420,8 @@ class HFMFStaticEncryptedNested(ReaderRequiredUnit):
         check_speed = 1.95  # sec per 64 keys
 
         for sector in range(starting_sector, stopping_sector):
-            # the firmware returns the acquired sectors in acquisition order
-            rec_a = acquire_datas["nts"]["a"][sector - starting_sector]
-            rec_b = acquire_datas["nts"]["b"][sector - starting_sector]
+            rec_a = acquire_datas["nts"]["a"][sector]
+            rec_b = acquire_datas["nts"]["b"][sector]
             sector_name = str(sector).zfill(2)
             print("Recovering", sector, "sector...")
             execute_tool(
@@ -2686,7 +2689,7 @@ class HFMFAutopwn(ReaderRequiredUnit):
                 print(f" {CG}[+]{C0}  Key {key_num} found by reuse")
                 continue
             sector_num = key_num // 2
-            found_keymap = snested.senested(backdoor_key, sector_num, sector_num + 1, 1)
+            found_keymap = snested.senested(backdoor_key, sector_num, sector_num + 1)
             next_key_num = keys[i + 1][0] if i + 1 < len(keys) else -1
             if next_key_num == key_num + 1 and key_type == MfcKeyType.A:
                 current_keys_found[key_num] = bytes.fromhex(
