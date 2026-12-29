@@ -15,6 +15,7 @@ jobs:
     with:
       checkout-sha: "${{ github.event.pull_request.head.sha }}"
       publish-builder: false
+      base-sha: "${{ github.event.pull_request.base.sha }}"
   client_pipeline:
     name: Build Firmware
     permissions:

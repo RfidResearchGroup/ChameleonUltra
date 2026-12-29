@@ -6,6 +6,8 @@ on:
     types: [completed]
 
 permissions:
+  actions: read
+  contents: read
   pull-requests: write
 
 jobs:
@@ -14,6 +16,34 @@ jobs:
     if: github.event.workflow_run.event == 'pull_request'
     runs-on: ubuntu-latest
     steps:
+      # The default branch's copy of the script renders the report. The JSON comes from the
+      # PR's own build, and the script reads only numbers and plain names from it.
+      - name: Check out the default branch
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+          sparse-checkout: resource/tools
+      - name: Download the size reports
+        if: github.event.workflow_run.conclusion == 'success'
+        continue-on-error: true
+        uses: actions/download-artifact@v8
+        with:
+          pattern: size-*
+          path: size
+          run-id: ${{ github.event.workflow_run.id }}
+          github-token: ${{ github.token }}
+      - name: Render the size reports
+        if: github.event.workflow_run.conclusion == 'success'
+        continue-on-error: true
+        run: |
+          for dev in ultra lite; do
+            d="size/size-$dev"
+            if [ -f "$d/base.json" ]; then
+              python3 resource/tools/size_report.py compare "$d/base.json" "$d/head.json"
+            elif [ -f "$d/head.json" ]; then
+              python3 resource/tools/size_report.py show "$d/head.json"
+            fi
+          done > size-report.md
       - name: Add or update artifact links
         uses: actions/github-script@v9
         with:
@@ -68,6 +98,11 @@ jobs:
                 `- [macOS](${baseUrl}/client-macos.zip)`,
                 `- [Windows](${baseUrl}/client-windows.zip)`,
               );
+              const fs = require('fs');
+              const sizes = fs.existsSync('size-report.md') ? fs.readFileSync('size-report.md', 'utf8').trim() : '';
+              if (sizes) {
+                lines.push('', '## Flash and RAM', '', sizes);
+              }
             } else {
               lines.push(
                 `**Status:** ${run.conclusion ?? 'unknown'}`,
