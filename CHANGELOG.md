@@ -8,6 +8,7 @@ This project uses the changelog in accordance with [keepchangelog](http://keepac
  - Fix LF Viking reads failing when nothing disturbs the field (@mfcarroll)
  - Fix LF Viking reads sometimes reporting a wrong card number (@mfcarroll)
  - Fix LF reads disrupted by BLE advertising (@mfcarroll)
+ - Fix EM410x reads getting stuck after invalid Manchester intervals (@adrian-stepien)
  - Added Paradox LF support for reading, emulation, and T55xx cloning. Reads validate CRC before accepting a frame. T55xx writes verify the result with one read-back attempt. (@ryodeushii)
  - Fix slow boot and emulation start when woken by an LF or HF field (@mfcarroll)
  - Fix reset at boot when an interrupt arrives during the crypto RNG setup (@mfcarroll)
