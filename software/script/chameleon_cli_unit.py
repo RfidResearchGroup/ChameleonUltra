@@ -8033,33 +8033,15 @@ def indala_encode_raw(fc: int, cn: int) -> bytes:
     bits[50] = (cn >> 1) & 1
     bits[41] = cn & 1
 
-    # checksum (sum of specific cn bits)
-    chk = sum(
-        [
-            (cn >> 14) & 1,
-            (cn >> 12) & 1,
-            (cn >> 9) & 1,
-            (cn >> 8) & 1,
-            (cn >> 6) & 1,
-            (cn >> 5) & 1,
-            (cn >> 2) & 1,
-            cn & 1,
-        ]
-    )
-    if chk % 2 == 0:
-        bits[62], bits[63] = 1, 0
-    else:
-        bits[62], bits[63] = 0, 1
+    # Checksum: parity over these cn and fc bits, 01 when even and 10 when odd.
+    # There is no public specification. Like Proxmark, the rule is fitted to
+    # the genuine cards on record (RfidResearchGroup/proxmark3#3754).
+    odd = (bin(cn & 0x5365).count("1") + bin(fc & 0xEE).count("1")) & 1
+    bits[62], bits[63] = odd, odd ^ 1
 
-    # parity
-    p1, p2 = 1, 1
-    for i in range(33, 64):
-        if i % 2:
-            p1 ^= bits[i]
-        else:
-            p2 ^= bits[i]
-    bits[34] = p1
-    bits[38] = p2
+    # 26-bit Wiegand parity: even over the first 12 bits, odd over the last 12
+    bits[34] = bin((fc << 4) | (cn >> 12)).count("1") & 1
+    bits[38] = (bin(cn & 0x0FFF).count("1") & 1) ^ 1
 
     raw = bytearray(8)
     for i in range(64):
