@@ -809,10 +809,11 @@ void nfc_tag_14a_sense_switch(bool enable) {
     } else {
         if (!enable) {
             m_nfc_sense_state = NFC_SENSE_STATE_DISABLE;
-            tag_emulation_set_emulating(TAG_SENSE_HF, false);
             //Directly anti -initialization NFC peripherals can turn off NFC field induction
             // SDK inside us to call us nrfx_nfct_disable
             nrfx_nfct_uninit();
+            // Clear the flag only now: until the uninit, a field interrupt can set it again
+            tag_emulation_set_emulating(TAG_SENSE_HF, false);
         }
     }
 }

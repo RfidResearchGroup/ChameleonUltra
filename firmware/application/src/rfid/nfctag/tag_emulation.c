@@ -1,5 +1,6 @@
 #include "tag_emulation.h"
 
+#include "app_util_platform.h"
 #include "crc_utils.h"
 #include "fds_ids.h"
 #include "fds_util.h"
@@ -34,12 +35,15 @@ static volatile bool m_emulating_hf = false;
 static volatile bool m_emulating_lf = false;
 
 void tag_emulation_set_emulating(tag_sense_type_t band, bool emulating) {
+    // The main loop and the field interrupts both call this, so an interrupt must not run between the writes.
+    CRITICAL_REGION_ENTER();
     if (band == TAG_SENSE_HF) {
         m_emulating_hf = emulating;
     } else if (band == TAG_SENSE_LF) {
         m_emulating_lf = emulating;
     }
     g_is_tag_emulating = m_emulating_hf || m_emulating_lf;
+    CRITICAL_REGION_EXIT();
 }
 
 static tag_specific_type_t tag_specific_type_old2new_lf_values[][2] = {TAG_SPECIFIC_TYPE_OLD2NEW_LF_VALUES};
