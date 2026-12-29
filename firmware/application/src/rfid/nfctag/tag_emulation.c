@@ -37,12 +37,18 @@ static volatile bool m_emulating_lf = false;
 void tag_emulation_set_emulating(tag_sense_type_t band, bool emulating) {
     // The main loop and the field interrupts both call this, so an interrupt must not run between the writes.
     CRITICAL_REGION_ENTER();
+    const bool was_emulating = g_is_tag_emulating;
     if (band == TAG_SENSE_HF) {
         m_emulating_hf = emulating;
     } else if (band == TAG_SENSE_LF) {
         m_emulating_lf = emulating;
     }
     g_is_tag_emulating = m_emulating_hf || m_emulating_lf;
+    // Leave the LED alone if no band was emulating. A slot change in reader mode also calls this function, and the LED
+    // then shows the reader's own field.
+    if (was_emulating && !g_is_tag_emulating) {
+        TAG_FIELD_LED_OFF();
+    }
     CRITICAL_REGION_EXIT();
 }
 

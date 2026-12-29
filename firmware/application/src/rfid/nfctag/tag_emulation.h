@@ -16,6 +16,7 @@
 extern bool g_is_tag_emulating;
 // Records whether one band (TAG_SENSE_HF or TAG_SENSE_LF) is emulating. g_is_tag_emulating is true while either
 // band is, and sleep_timer_start() won't start the timer while it is.
+// Turns the field LED off when the last band stops emulating.
 void tag_emulation_set_emulating(tag_sense_type_t band, bool emulating);
 
 // Tag data buffer

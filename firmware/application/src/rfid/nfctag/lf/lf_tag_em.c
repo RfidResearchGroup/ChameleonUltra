@@ -46,11 +46,8 @@ const nrf_pwm_sequence_t *m_pwm_seq = NULL;
 
 static void lf_field_lost(void) {
     // Open the incident interruption, so that the next event can be in and out normally
-    tag_emulation_set_emulating(TAG_SENSE_LF, false);  // Reset the flag in the emulation
+    tag_emulation_set_emulating(TAG_SENSE_LF, false);  // Also turns the field LED off if HF isn't emulating
     m_is_lf_emulating = false;
-    if (!g_is_tag_emulating) {
-        TAG_FIELD_LED_OFF()  // Make sure the indicator light of the LF field status
-    }
     // Re-arm LPCOMP so the next field appearance triggers lpcomp_event_handler.
     NRF_LPCOMP->INTENSET = LPCOMP_INTENSET_UP_Msk;
     // call sleep_timer_start *after* clearing the LF flag
