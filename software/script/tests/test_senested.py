@@ -146,6 +146,22 @@ class TestSenested(unittest.TestCase):
         acquire.assert_called_once_with(bytes.fromhex("A396EFA4E24F"), 3, 0)
         self.assertEqual(key_map, {"A": {2: SECTORS[2][0]}, "B": {2: SECTORS[2][1]}})
 
+    def run_command(self, *argv):
+        """Returns the first sector and the end that on_exec() asks senested() for."""
+        empty = {"A": {}, "B": {}}
+        with mock.patch.object(self.unit, "senested", return_value=empty) as senested:
+            self.unit.on_exec(self.unit.args_parser().parse_args(argv))
+        return senested.call_args.args[1:]
+
+    def test_sector_range(self):
+        self.assertEqual(self.run_command(), (0, 16))
+        self.assertEqual(self.run_command("--starting-sector", "4"), (4, 16))
+        self.assertEqual(
+            self.run_command("--starting-sector", "20", "--sectors", "3"), (20, 23)
+        )
+        with self.assertRaises(cli.ArgsParserError):
+            self.run_command("--starting-sector", "16")
+
     def test_no_nonces(self):
         with mock.patch.object(
             FakeCmd, "mf1_static_encrypted_nested_acquire", return_value=None

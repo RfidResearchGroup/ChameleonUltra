@@ -2383,7 +2383,7 @@ class HFMFStaticEncryptedNested(ReaderRequiredUnit):
             "-s",
             type=int,
             metavar="<dec>",
-            help="Sector count (default: 16; --starting-sector + --sectors must not exceed the card's sector count: 16 for 1K, 40 for 4K)",
+            help="Sector count (default: up to sector 15, the end of a 1K card; --starting-sector + --sectors must not exceed the card's sector count: 16 for 1K, 40 for 4K)",
         )
         parser.add_argument(
             "--starting-sector",
@@ -2391,17 +2391,18 @@ class HFMFStaticEncryptedNested(ReaderRequiredUnit):
             metavar="<dec>",
             help="Start recovery from this sector",
         )
-        parser.set_defaults(sectors=16)
         parser.set_defaults(starting_sector=0)
         parser.set_defaults(key="A396EFA4E24F")
         return parser
 
     def on_exec(self, args: argparse.Namespace):
-        key_map = self.senested(
-            args.key,
-            args.starting_sector,
-            args.starting_sector + args.sectors,
-        )
+        if args.sectors is not None:
+            stopping_sector = args.starting_sector + args.sectors
+        elif args.starting_sector < 16:
+            stopping_sector = 16
+        else:
+            raise ArgsParserError("--starting-sector 16 or higher needs --sectors")
+        key_map = self.senested(args.key, args.starting_sector, stopping_sector)
         print_key_table(key_map)
 
     def senested(self, key, starting_sector, stopping_sector):

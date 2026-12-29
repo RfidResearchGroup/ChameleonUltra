@@ -7,6 +7,7 @@ This project uses the changelog in accordance with [keepchangelog](http://keepac
  - Fix `hf mf autopwn` losing the keys already found on a card without the backdoor key (@mfcarroll)
  - Fix `hf mf senested` and `hf mf autopwn` failing on a sector whose key A equals key B (@nieldk, @mfcarroll)
  - Fix `hf mf senested` and `hf mf autopwn` losing the keys already found when a sector fails, and failing on a card whose UID starts with 0 (@nieldk, @mfcarroll)
+ - Fix `hf mf senested --starting-sector` failing on a 1K card if `--sectors` isn't given (@mfcarroll)
  - Added a bot to reserve command IDs through issues and to check new PRs for conflicts (@GameTec-live)
  - Fix `MF1_ENC_NESTED_ACQUIRE` returning the wrong sectors if the starting sector isn't 0 (@Arteiimis)
  - Fix MIFARE Classic emulation refusing Key B authentication on sectors where Key B is readable, a v2.2 change that broke some readers. `hf mf econfig --enable_strict_key_b_auth` turns the strict check back on (@unkernet)
