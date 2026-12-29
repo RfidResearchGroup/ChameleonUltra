@@ -1,6 +1,7 @@
 #ifndef DATA_CMD_H
 #define DATA_CMD_H
 
+// Adding a command? Reserve its ID first, see "Command IDs" in CONTRIBUTING.md.
 
 // ******************************************************************
 //                      CMD for device

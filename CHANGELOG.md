@@ -4,9 +4,11 @@ This project uses the changelog in accordance with [keepchangelog](http://keepac
 
 ## [unreleased][unreleased]
  - Fixed 14A tag emulation being rejected as a clone by IronLogic CP-Z-2 (mod MF-I) firmware 7.28 readers: after their anti-clone probe (a 7-bit HALT with ZERO on, a REQA right after the SAK with ZERO off) the SELECT that comes with no anticollision now gets no reply, as with an original chip (@mishamyte)
+ - Added a bot to reserve command IDs through issues and to check new PRs for conflicts (@GameTec-live)
  - Fix MIFARE Classic emulation refusing Key B authentication on sectors where Key B is readable, a v2.2 change that broke some readers. `hf mf econfig --enable_strict_key_b_auth` turns the strict check back on (@unkernet)
  - Fix LF Viking reads failing when nothing disturbs the field (@mfcarroll)
  - Fix LF Viking reads sometimes reporting a wrong card number (@mfcarroll)
+ - Fix LF reads disrupted by BLE advertising (@mfcarroll)
  - Added Paradox LF support for reading, emulation, and T55xx cloning. Reads validate CRC before accepting a frame. T55xx writes verify the result with one read-back attempt. (@ryodeushii)
  - Fix slow boot and emulation start when woken by an LF or HF field (@mfcarroll)
  - Fix reset at boot when an interrupt arrives during the crypto RNG setup (@mfcarroll)
