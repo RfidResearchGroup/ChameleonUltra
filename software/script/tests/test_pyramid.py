@@ -318,10 +318,10 @@ class TestPyramidRawEmuFrame(unittest.TestCase):
             command_object(device).pyramid_set_emu_id(FIRMWARE_DEFAULT_FRAME)
 
     def test_command_ids(self):
-        # 5014 and 5015 are the Paradox commands; the Pyramid ones were free on main.
-        self.assertEqual(Command.PYRAMID_SET_EMU_ID, 5018)
-        self.assertEqual(Command.PYRAMID_GET_EMU_ID, 5019)
-        self.assertEqual(Command.PYRAMID_WRITE_TO_T55XX, 3037)
+        # Reserved for these commands in docs/command_ids.md.
+        self.assertEqual(Command.PYRAMID_SET_EMU_ID, 5044)
+        self.assertEqual(Command.PYRAMID_GET_EMU_ID, 5045)
+        self.assertEqual(Command.PYRAMID_WRITE_TO_T55XX, 3066)
 
 
 class TestPyramidCli(unittest.TestCase):
