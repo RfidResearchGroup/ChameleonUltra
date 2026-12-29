@@ -1,5 +1,6 @@
 #include "tag_emulation.h"
 
+#include "app_util_platform.h"
 #include "crc_utils.h"
 #include "fds_ids.h"
 #include "fds_util.h"
@@ -30,6 +31,26 @@ NRF_LOG_MODULE_REGISTER();
 
 // Is the logo in the analog card?
 bool g_is_tag_emulating = false;
+static volatile bool m_emulating_hf = false;
+static volatile bool m_emulating_lf = false;
+
+void tag_emulation_set_emulating(tag_sense_type_t band, bool emulating) {
+    // The main loop and the field interrupts both call this, so an interrupt must not run between the writes.
+    CRITICAL_REGION_ENTER();
+    const bool was_emulating = g_is_tag_emulating;
+    if (band == TAG_SENSE_HF) {
+        m_emulating_hf = emulating;
+    } else if (band == TAG_SENSE_LF) {
+        m_emulating_lf = emulating;
+    }
+    g_is_tag_emulating = m_emulating_hf || m_emulating_lf;
+    // Leave the LED alone if no band was emulating. A slot change in reader mode also calls this function, and the LED
+    // then shows the reader's own field.
+    if (was_emulating && !g_is_tag_emulating) {
+        TAG_FIELD_LED_OFF();
+    }
+    CRITICAL_REGION_EXIT();
+}
 
 static tag_specific_type_t tag_specific_type_old2new_lf_values[][2] = {TAG_SPECIFIC_TYPE_OLD2NEW_LF_VALUES};
 static tag_specific_type_t tag_specific_type_old2new_hf_values[][2] = {TAG_SPECIFIC_TYPE_OLD2NEW_HF_VALUES};
@@ -597,7 +618,8 @@ void tag_emulation_change_slot(uint8_t index, bool sense_disable) {
         tag_emulation_sense_end();
     }
     tag_emulation_save_data();      // Save the data of the current card, in case of there is a change
-    g_is_tag_emulating = false;     // Reset the emulating flag
+    tag_emulation_set_emulating(TAG_SENSE_HF, false);  // Reset the emulating flags
+    tag_emulation_set_emulating(TAG_SENSE_LF, false);
     tag_emulation_set_slot(index);  // Update the index of the activated card slot
     tag_emulation_load_data();      // Then reload the data of the card slot
     if (sense_disable) {

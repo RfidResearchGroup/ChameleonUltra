@@ -3,6 +3,8 @@ All notable changes to this project will be documented in this file.
 This project uses the changelog in accordance with [keepchangelog](http://keepachangelog.com/). Please use this to write notable changes, which is not the same as git commit log...
 
 ## [unreleased][unreleased]
+ - Fix sleeping while one band is still emulating after the other band's field goes (@mfcarroll)
+ - Fix the field LED staying on after deleting the slot data a reader is using (@mfcarroll)
  - Added a bot to reserve command IDs through issues and to check new PRs for conflicts (@GameTec-live)
  - Fix MIFARE Classic emulation refusing Key B authentication on sectors where Key B is readable, a v2.2 change that broke some readers. `hf mf econfig --enable_strict_key_b_auth` turns the strict check back on (@unkernet)
  - Fix LF Viking reads failing when nothing disturbs the field (@mfcarroll)
