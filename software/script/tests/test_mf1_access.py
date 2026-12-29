@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Host regression test for the production MIFARE Classic access decoder.
 
-Run from any directory with Python 3.9+ and GCC or Clang:
-    python3 firmware/tests/test_mf1_access.py --cc gcc --sanitize
+Run from the repository root with Python 3.9+ and GCC or Clang:
+    python3 software/script/tests/test_mf1_access.py --cc gcc --sanitize
 
 Only the decoder and its permission tables are extracted from nfc_mf1.c;
 no SDK, device, card image, UID or key is needed. This tests access decoding
@@ -18,6 +18,7 @@ import re
 import shlex
 import subprocess
 import tempfile
+from typing import Optional
 
 
 HARNESS = r"""
@@ -140,16 +141,16 @@ static trailer_t *m_tag_trailer_info = &trailer;
     return prelude + tables + "\n".join(definitions) + "\n" + decoder + HARNESS
 
 
-def main() -> None:
+def main(argv: Optional[list[str]] = None) -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--cc", default=os.environ.get("CC", "cc"))
     parser.add_argument("--sanitize", action="store_true", help="Enable address/undefined-behavior sanitizers")
     parser.add_argument(
         "--source", type=Path,
-        default=Path(__file__).resolve().parents[1] / "application/src/rfid/nfctag/hf/nfc_mf1.c",
+        default=Path(__file__).resolve().parents[3] / "firmware/application/src/rfid/nfctag/hf/nfc_mf1.c",
         help="Production source to test (also accepts an unpatched source for a negative control)",
     )
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
     test_source = make_test(args.source.read_text(encoding="utf-8"))
     with tempfile.TemporaryDirectory(prefix="mf1-access-test-") as temporary:
         directory = Path(temporary)
@@ -161,6 +162,10 @@ def main() -> None:
             command += ["-fsanitize=address,undefined", "-fno-sanitize-recover=all", "-fno-omit-frame-pointer"]
         subprocess.run(command + [str(source_path), "-o", str(binary_path)], check=True)
         subprocess.run([str(binary_path)], check=True)
+
+
+def test_mf1_access() -> None:
+    main(["--sanitize"])
 
 
 if __name__ == "__main__":
