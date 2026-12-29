@@ -2975,6 +2975,36 @@ static data_frame_tx_t *cmd_processor_hf14a_4_reader_apdu(uint16_t cmd, uint16_t
     /* A card that splits a long answer sets the chaining bit, 0x10 (PCB_CHAIN in
      * nfc_14a_4.c), in every block but the last. */
     while (resp_pcb & 0x10) {
+        /* S-block: the card may ask for more processing time with S(WTX)
+         * (PCB 0xF2/0xF3) before it answers — INITIALIZE UPDATE, DESFire
+         * auth and EMV crypto all do this. We must echo the WTX back and keep
+         * reading, the same way tcl_apdu_() (used by the EMV scan) does. */
+        if ((resp_pcb & 0xC0) != 0x00) {
+            if ((resp_pcb & 0xF0) == 0xF0) {
+                resp_chain_len -= dlen; /* drop the spuriously-stored WTXM byte */
+                uint8_t wtx_r[4];
+                wtx_r[0] = resp_pcb;    /* mirror the S(WTX) PCB */
+                wtx_r[1] = resp_buf[1] & 0x3F; /* echo the WTXM with the power level bits cleared */
+                crc_14a_append(wtx_r, 2);
+                resp_bits = 0;
+                pcd_14a_reader_timeout_set(600);
+                status = pcd_14a_reader_bytes_transfer(PCD_TRANSCEIVE,
+                                                       wtx_r, 4, resp_buf, &resp_bits, U8ARR_BIT_LEN(resp_buf));
+                pcd_14a_reader_timeout_set(DEF_COM_TIMEOUT);
+                if (status != STATUS_HF_TAG_OK || resp_bits < 24) break;
+                resp_bytes = resp_bits / 8;
+                crc_14a_calculate(resp_buf, resp_bytes - 2, crc_calc);
+                if (resp_buf[resp_bytes - 2] != crc_calc[0] || resp_buf[resp_bytes - 1] != crc_calc[1]) break;
+                resp_pcb = resp_buf[0];
+                dlen = resp_bytes - 3;
+                if (dlen > 0 && resp_chain_len + dlen < sizeof(resp_chain)) {
+                    memcpy(&resp_chain[resp_chain_len], &resp_buf[1], dlen);
+                    resp_chain_len += dlen;
+                }
+                continue; /* re-evaluate the loop with the new PCB */
+            }
+            break; /* other S-blocks (DESELECT etc.): stop */
+        }
         /* An R(ACK) asks the card for its next block. The R(ACK) carries that
          * block's number (the received block number, inverted). */
         uint8_t rack = 0xA2 | ((resp_pcb & 0x01) ^ 1);
