@@ -1684,28 +1684,16 @@ static data_frame_tx_t *cmd_processor_pyramid_set_emu_id(uint16_t cmd, uint16_t 
     if (length != LF_PYRAMID_TAG_ID_SIZE) {
         return data_frame_make(cmd, STATUS_PAR_ERR, 0, NULL);
     }
-    // Unlike the handlers above, this stores the frame in flash right away
-    // (see lf_tag_data_factory), so the record it goes to has to be a Pyramid one.
-    uint8_t slot = tag_emulation_get_slot();
     tag_slot_specific_type_t tag_types;
-    tag_emulation_get_specific_types_by_slot(slot, &tag_types);
+    tag_emulation_get_specific_types_by_slot(tag_emulation_get_slot(), &tag_types);
     if (tag_types.tag_lf != TAG_TYPE_FARPOINTE_PYRAMID) {
         return data_frame_make(cmd, STATUS_PAR_ERR, 0, NULL);
     }
     // The frame is taken as-is: no check on preamble, parity or CRC, so that
     // frames which are not the standard format can be emulated as well.
-    // It is stored from the tag buffer: flash only takes word-aligned data,
-    // and the payload of a received frame is not aligned.
     tag_data_buffer_t *buffer = get_buffer_by_tag_type(TAG_TYPE_FARPOINTE_PYRAMID);
     memcpy(buffer->buffer, data, LF_PYRAMID_TAG_ID_SIZE);
-    if (!lf_tag_data_factory(slot, TAG_TYPE_FARPOINTE_PYRAMID, buffer->buffer, LF_PYRAMID_TAG_ID_SIZE)) {
-        return data_frame_make(cmd, STATUS_FLASH_WRITE_FAIL, 0, NULL);
-    }
-    // The CRC is refreshed too, so that it matches the record just written and
-    // the next slot save does not write the same frame a second time.
-    if (!tag_emulation_load_by_buffer(TAG_TYPE_FARPOINTE_PYRAMID, true)) {
-        return data_frame_make(cmd, STATUS_CMD_ERR, 0, NULL);
-    }
+    tag_emulation_load_by_buffer(TAG_TYPE_FARPOINTE_PYRAMID, false);
     return data_frame_make(cmd, STATUS_SUCCESS, 0, NULL);
 }
 
