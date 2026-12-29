@@ -3,6 +3,9 @@ All notable changes to this project will be documented in this file.
 This project uses the changelog in accordance with [keepchangelog](http://keepachangelog.com/). Please use this to write notable changes, which is not the same as git commit log...
 
 ## [unreleased][unreleased]
+ - Fixed LF `econfig` commands (except Paradox and Indala) not showing the current emulated data when no card arguments are given, and print the data in one line after setting (@taichunmin)
+ - Fixed LF `econfig` commands (except Paradox and Indala) setting data on a slot of another LF type, they now show an error and leave the slot unchanged (@taichunmin)
+ - Fixed `lf ioprox write` failing when `--ver`, `--fc` or `--cn` is omitted (@taichunmin)
  - Added a bot to reserve command IDs through issues and to check new PRs for conflicts (@GameTec-live)
  - Fix MIFARE Classic emulation refusing Key B authentication on sectors where Key B is readable, a v2.2 change that broke some readers. `hf mf econfig --enable_strict_key_b_auth` turns the strict check back on (@unkernet)
  - Fix LF Viking reads failing when nothing disturbs the field (@mfcarroll)

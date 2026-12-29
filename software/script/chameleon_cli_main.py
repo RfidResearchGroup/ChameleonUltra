@@ -152,10 +152,10 @@ class ChameleonCLI:
             if error is not None:
                 raise error
 
-        except (
-            chameleon_utils.UnexpectedResponseError,
-            chameleon_utils.ArgsParserError,
-        ) as e:
+        except chameleon_utils.ArgsParserError as e:
+            args.print_help()
+            print(color_string((CY, str(e).strip())))
+        except chameleon_utils.UnexpectedResponseError as e:
             print(color_string((CR, str(e))))
         except Exception:
             print(f"CLI exception: {color_string((CR, traceback.format_exc()))}")
