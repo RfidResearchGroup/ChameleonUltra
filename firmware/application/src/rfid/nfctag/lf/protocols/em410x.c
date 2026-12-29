@@ -19,6 +19,7 @@
 #define EM_ELECTRA_EPILOGUE_SIZE (8)
 #define EM_DATA_SIZE_ELECTRA (EM_DATA_SIZE_BASE + EM_ELECTRA_EPILOGUE_SIZE)
 #define EM_DATA_SIZE_MAX (EM_DATA_SIZE_ELECTRA)
+#define EM_REPEAT_MAX_ERRORS (8)
 #define EM_T55XX_ELECTRA_BLOCK_COUNT (5)
 #define EM_ROW_COUNT (10)
 #define EM_COLUMN_COUNT (4)
@@ -289,8 +290,8 @@ static bool em410x_electra_decode_feed(em410x_codec *d, bool bit) {
         }
     }
 
-    // if we only saw the same frame twice, treat as standard EM410X
-    if (d->raw == d->epilogue) {
+    // if we only saw the same frame twice, treat as standard EM410X. The second frame can hold a few wrong bits.
+    if (__builtin_popcountll(d->raw ^ d->epilogue) <= EM_REPEAT_MAX_ERRORS) {
         return false;
     }
 
