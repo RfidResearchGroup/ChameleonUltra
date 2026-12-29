@@ -3,6 +3,7 @@ All notable changes to this project will be documented in this file.
 This project uses the changelog in accordance with [keepchangelog](http://keepachangelog.com/). Please use this to write notable changes, which is not the same as git commit log...
 
 ## [unreleased][unreleased]
+ - Fix `hf mf senested` and `hf mf autopwn` missing the keys of sectors 33 to 39 on a 4K card (@mfcarroll)
  - Update the CLI with this firmware: `hf mf autopwn` in the 2.3.0 CLI fails on FM11RF08S cards (@mfcarroll)
  - Fix `hf mf autopwn` losing the keys already found on a card without the backdoor key (@mfcarroll)
  - Fix `hf mf senested` and `hf mf autopwn` failing on a sector whose key A equals key B (@nieldk, @mfcarroll)

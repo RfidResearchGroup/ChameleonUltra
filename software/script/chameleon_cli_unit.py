@@ -2441,6 +2441,8 @@ class HFMFStaticEncryptedNested(ReaderRequiredUnit):
         check_speed = 1.95  # sec per 64 keys
 
         sector_name = str(sector).zfill(2)
+        # Sectors 32 to 39 of a 4K card have 16 blocks each
+        trailer = sector * 4 + 3 if sector < 32 else 128 + (sector - 32) * 16 + 15
 
         def write_dictionary(rec):
             execute_tool(
@@ -2491,7 +2493,7 @@ class HFMFStaticEncryptedNested(ReaderRequiredUnit):
         )
         for i in tqdm_if_exists(range(0, len(keys_bytes), 64)):
             data = self.cmd.mf1_check_keys_on_block(
-                sector * 4 + 3, 0x61, keys_bytes[i : i + 64]
+                trailer, 0x61, keys_bytes[i : i + 64]
             )
             if data:
                 key = data.hex().zfill(12)
@@ -2501,7 +2503,7 @@ class HFMFStaticEncryptedNested(ReaderRequiredUnit):
 
         if key and same_key:
             if not self.cmd.mf1_check_keys_on_block(
-                sector * 4 + 3, 0x60, [bytes.fromhex(key)]
+                trailer, 0x60, [bytes.fromhex(key)]
             ):
                 print("Key A differs from key B, checking key A's dictionary")
                 write_dictionary(rec_a)
@@ -2510,7 +2512,7 @@ class HFMFStaticEncryptedNested(ReaderRequiredUnit):
                 key = None
                 for i in tqdm_if_exists(range(0, len(keys_bytes), 64)):
                     data = self.cmd.mf1_check_keys_on_block(
-                        sector * 4 + 3, 0x60, keys_bytes[i : i + 64]
+                        trailer, 0x60, keys_bytes[i : i + 64]
                     )
                     if data:
                         key = data.hex().zfill(12)
@@ -2531,10 +2533,14 @@ class HFMFStaticEncryptedNested(ReaderRequiredUnit):
                     a_key_dic,
                 ],
             )
-            keys_bytes = []
-            for key in a_key.split("\n"):
-                keys_bytes.append(bytes.fromhex(key.strip()))
-            data = self.cmd.mf1_check_keys_on_block(sector * 4 + 3, 0x60, keys_bytes)
+            keys_bytes = [bytes.fromhex(line) for line in a_key.split()]
+            data = None
+            for i in range(0, len(keys_bytes), 64):
+                data = self.cmd.mf1_check_keys_on_block(
+                    trailer, 0x60, keys_bytes[i : i + 64]
+                )
+                if data:
+                    break
             if data:
                 key = data.hex().zfill(12)
                 print("Found A key", key)
@@ -2561,7 +2567,7 @@ class HFMFStaticEncryptedNested(ReaderRequiredUnit):
                 )
                 for i in tqdm_if_exists(range(0, len(keys_bytes), 64)):
                     data = self.cmd.mf1_check_keys_on_block(
-                        sector * 4 + 3, 0x60, keys_bytes[i : i + 64]
+                        trailer, 0x60, keys_bytes[i : i + 64]
                     )
                     if data:
                         key = data.hex().zfill(12)
