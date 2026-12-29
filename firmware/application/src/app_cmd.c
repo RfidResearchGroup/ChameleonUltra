@@ -2964,7 +2964,7 @@ static data_frame_tx_t *cmd_processor_hf14a_4_reader_apdu(uint16_t cmd, uint16_t
                 resp_chain_len -= dlen; /* drop the spuriously-stored WTXM byte */
                 uint8_t wtx_r[4];
                 wtx_r[0] = resp_pcb;    /* mirror the S(WTX) PCB */
-                wtx_r[1] = resp_buf[1]; /* echo the requested WTXM */
+                wtx_r[1] = resp_buf[1] & 0x3F; /* echo the WTXM with the power level bits cleared */
                 crc_14a_append(wtx_r, 2);
                 resp_bits = 0;
                 pcd_14a_reader_timeout_set(600);
