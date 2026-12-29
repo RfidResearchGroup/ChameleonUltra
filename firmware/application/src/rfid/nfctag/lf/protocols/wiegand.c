@@ -854,6 +854,15 @@ static const card_format_table_t formats[] = {
     {ACTPHID, pack_actprox, unpack_actprox, 36, {1, 0xFF, 0xFFFF, 0, 0x3FF}},    // HID ACTProx 36-bit
 };
 
+bool wiegand_format_supported(uint8_t format) {
+    for (int i = 0; i < ARRAY_SIZE(formats); i++) {
+        if (format == formats[i].format && formats[i].pack != NULL) {
+            return true;
+        }
+    }
+    return false;
+}
+
 uint64_t pack(wiegand_card_t *card) {
     for (int i = 0; i < ARRAY_SIZE(formats); i++) {
         if (card->format != formats[i].format) {
