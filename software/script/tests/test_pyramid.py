@@ -255,7 +255,7 @@ class TestPyramidEncode(unittest.TestCase):
             frame = pyramid_encode(35, facility, card)
             self.assertTrue(is_valid_frame(frame), frame.hex())
             self.assertTrue(pyramid_is_standard(frame))
-            self.assertEqual(pyramid_decode(frame)[0], 35)
+            self.assertEqual(pyramid_decode(frame), (35, facility, card))
             # Read the fields by hand: the format starts at bit 62, then an even
             # parity bit over the 17 facility bits, the card number, and an odd
             # parity bit over the last facility bit and the card number.

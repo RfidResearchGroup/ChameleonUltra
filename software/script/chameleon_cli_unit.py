@@ -8397,6 +8397,8 @@ def pyramid_decode(raw: bytes):
 
     if fmt_len == 26:
         return fmt_len, d2i(73, 8), d2i(81, 16)
+    elif fmt_len == 35:
+        return fmt_len, d2i(64, 17), d2i(81, 16)
     elif fmt_len == 45:
         return 42, d2i(53, 10), d2i(63, 32)
     else:
