@@ -17,6 +17,7 @@ This project uses the changelog in accordance with [keepchangelog](http://keepac
  - Fix LF raw captures (`lf sniff`) dropping most samples: the capture buffer was smaller than one ADC batch (@mfcarroll)
  - Fix reset when BLE bonds are deleted while connected (@mfcarroll)
  - Fixed ISO14443-4 (T=CL) tag emulation silently truncating any received command of 32+ bytes (e.g. an EMV GPO with a full PDOL): `nfc_tag_14a_unwrap_frame` returned the data-bit count as `uint8_t`, wrapping it mod 256 (@whitewhidow)
+ - Fix `hw factory_reset` not erasing leftover data in flash, which made `hw slot init` fail (@taichunmin)
  - Added `hw settings bleadv` to turn BLE advertising off for USB-only use (@naaraxi)
  - Fix the low-battery shutdown warning to require two consecutive 0% battery readings (@Sebastian-Schneider)
  - Fixed hf 14a APDU (6004) and EMV scan (6005) returning only the first block of a chained card response (@whitewhidow)
