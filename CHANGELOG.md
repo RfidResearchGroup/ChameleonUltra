@@ -4,6 +4,7 @@ This project uses the changelog in accordance with [keepchangelog](http://keepac
 
 ## [unreleased][unreleased]
  - Fix HID Prox copies to keep the card number of a card whose format is ambiguous (@mfcarroll)
+ - Fix HID Prox reads to confirm each card with a second identical frame (@mfcarroll)
  - Fix the CLI's HID Prox limits for Check Point, Optus, Smartpass and ACTProx (@mfcarroll)
  - Added a bot to reserve command IDs through issues and to check new PRs for conflicts (@GameTec-live)
  - Fix MIFARE Classic emulation refusing Key B authentication on sectors where Key B is readable, a v2.2 change that broke some readers. `hf mf econfig --enable_strict_key_b_auth` turns the strict check back on (@unkernet)
