@@ -86,5 +86,6 @@ typedef struct {
 
 extern bool wiegand_format_supported(uint8_t format);
 extern uint64_t pack(wiegand_card_t *card);
+extern bool wiegand_card_fits(const wiegand_card_t *card);
 extern wiegand_card_t *unpack(uint8_t format_hint, uint8_t length, uint64_t hi, uint64_t lo);
 extern wiegand_card_t *wiegand_card_alloc();
