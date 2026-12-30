@@ -348,7 +348,7 @@ int get_version_page_by_tag_type(tag_specific_type_t tag_type) {
 int get_signature_page_by_tag_type(tag_specific_type_t tag_type) {
     int version_page_off;
 
-    switch (m_tag_type) {
+    switch (tag_type) {
         case TAG_TYPE_MF0UL11:
             version_page_off = MF0UL11_PAGES + MF0ULx1_NUM_CTRS + PAGES_PER_VERSION;
             break;
