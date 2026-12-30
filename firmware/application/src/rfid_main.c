@@ -1,6 +1,7 @@
 #include <stdint.h>
 #include "rfid_main.h"
 #include "rgb_marquee.h"
+#include "settings.h"
 
 //The current mode of the device
 device_mode_t rfid_state = DEVICE_MODE_NONE;
@@ -99,6 +100,12 @@ void light_up_by_slot(void) {
 void apply_slot_change(uint8_t slot_now, uint8_t slot_new) {
     uint8_t color_now = get_color_by_slot(slot_now);
     uint8_t color_new = get_color_by_slot(slot_new);
+    if (settings_get_animation_config() == SettingsAnimationModeNone) {
+        rgb_marquee_stop();
+        set_slot_light_color(color_new);
+        light_up_by_slot();
+        return;
+    }
     rgb_marquee_slot_switch(slot_now, color_now, slot_new, color_new);
 }
 
