@@ -13,6 +13,7 @@
 #include "st25tb_reader.h"
 #include "nfcb_reader.h"
 #include "app_status.h"
+#include "bsp_wdt.h"
 #include <stdbool.h>
 #include <string.h>
 #define NRF_LOG_MODULE_NAME st25tb
@@ -146,7 +147,11 @@ uint16_t st25tb_reader_scan(uint8_t *out, uint16_t *out_len) {
     for (unsigned block = 0; known && block <= data_blocks && nfcb_spi_ok(); block++) {
         frame[0] = ST25TB_READ_BLOCK;
         frame[1] = block == data_blocks ? ST25TB_SYSTEM_BLOCK : (uint8_t)block;
+        bsp_wdt_feed();
+        /* One retry per block. */
         if (!nfcb_pcd_exchange(frame, 2, ST25TB_SHORT_IQ_SAMPLES, ST25TB_BLOCK_REPLY_BYTES,
+                block_reply) &&
+                !nfcb_pcd_exchange(frame, 2, ST25TB_SHORT_IQ_SAMPLES, ST25TB_BLOCK_REPLY_BYTES,
                 block_reply))
             break;
         memcpy(out + ST25TB_UID_BYTES + 3 + n * ST25TB_BLOCK_BYTES, block_reply, ST25TB_BLOCK_BYTES);

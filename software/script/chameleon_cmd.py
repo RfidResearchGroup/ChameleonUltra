@@ -143,14 +143,14 @@ class ChameleonCMD:
             resp.parsed = data
         return resp
 
-    @expect_response(Status.HF_TAG_OK)
+    @expect_response([Status.HF_TAG_OK, Status.HF_TAG_NO])
     def hf14b_scan(self):
         """
         ISO14443-B tags in the scanning field (REQB/WUPB -> ATQB).
 
         No native Type-B receiver on this hardware; the firmware bit-bangs
         the request and recovers the BPSK reply from the RC522's I/Q test
-        ADC in software, over a fixed ~2ms capture window.
+        ADC in software, over a fixed ~3ms capture window.
 
         :return:
         """
@@ -163,7 +163,7 @@ class ChameleonCMD:
             resp.parsed = {"atqb": atqb, "attrib": attrib}
         return resp
 
-    @expect_response(Status.HF_TAG_OK)
+    @expect_response([Status.HF_TAG_OK, Status.HF_TAG_NO])
     def st25tb_scan(self):
         """
         ST25TB tag in the scanning field: SELECT, UID, then a block dump

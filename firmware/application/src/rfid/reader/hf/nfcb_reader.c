@@ -31,10 +31,8 @@
 NRF_LOG_MODULE_REGISTER();
 
 #define NFCB_ATQB_BYTES 14u
-/* ChameleonUnleashed captures 8192 samples (8.2ms) for an ATQB; this is cut
- * to 2048 (~2ms) -- about 0.5ms of search margin past the ATQB response's
- * own ~1.5ms turnaround. Widen if real hardware needs more slack. */
-#define NFCB_ATQB_IQ_SAMPLES 2048u
+/* ~3ms: a late ATQB can end past 2ms. */
+#define NFCB_ATQB_IQ_SAMPLES 3072u
 /* st25tb_reader.c's GET_UID exchange (ST25TB_UID_IQ_SAMPLES) needs a longer
  * capture than a plain ATQB scan and rides the same buffers below -- size
  * them off the larger of the two, not just NFCB_ATQB_IQ_SAMPLES, or a UID
@@ -402,7 +400,7 @@ bool nfcb_pcd_exchange(const uint8_t *payload, size_t payload_len,
     xfer.length = length;
     xfer.samples = iq_samples;
     xfer.ran = false;
-    request_timeslot(15000u, xfer_window);  /* 15ms covers the largest capture here (NFCB_ATQB_IQ_SAMPLES, ~2ms) with margin */
+    request_timeslot(15000u, xfer_window);  /* 15ms covers the largest capture here (3072 samples, ~3ms) with margin */
     if (!xfer.ran) {
         NFCB_LOG("14b: exchange skipped spi_ok=%d", spi_ok);
         return false;

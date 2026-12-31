@@ -3,10 +3,10 @@
 #include <stddef.h>
 #include <stdint.h>
 
-/* Stage logging for 14b/ST25TB bring-up; build with -DNFCB_DEBUG=0 to drop
- * it. Each .c defines its own NRF_LOG_MODULE_NAME before using NFCB_LOG. */
+/* Stage logging for 14b/ST25TB bring-up; build with -DNFCB_DEBUG=1 to enable.
+ * Each .c defines its own NRF_LOG_MODULE_NAME before using NFCB_LOG. */
 #ifndef NFCB_DEBUG
-#define NFCB_DEBUG 1
+#define NFCB_DEBUG 0
 #endif
 #if NFCB_DEBUG
 #define NFCB_LOG(...) NRF_LOG_INFO(__VA_ARGS__)
