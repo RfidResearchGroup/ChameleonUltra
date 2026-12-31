@@ -33,6 +33,9 @@ T55XX_WRITE_FEATURE_PASSWORD_OPT_IN = 1 << 0
 
 # The payload's length in bits: the Manchester-decoded bits after the preamble of HID Prox's 96-bit frame
 HIDPROX_RAW_BITS = 44
+HIDPROX_RAW_UNSUPPORTED = (
+    "This firmware doesn't support HID Prox raw payloads. Update the firmware."
+)
 
 
 def parse_hidprox_raw(data: bytes):
@@ -884,10 +887,14 @@ class ChameleonCMD:
 
         :param format: the format to decode the payload under, or 0 for the first format that matches the payload.
         :return: (format, fc, cn, il, oem, bits, raw). format is 0 if no format matches the payload.
+                 bits is 0 if the firmware is too old to return the payload.
         """
-        resp = self.device.send_cmd_sync(
-            Command.HIDPROX_SCAN_RAW, struct.pack("!B", format)
-        )
+        data = struct.pack("!B", format)
+        try:
+            resp = self.device.send_cmd_sync(Command.HIDPROX_SCAN_RAW, data)
+        except chameleon_com.CMDInvalidException:
+            resp = self.device.send_cmd_sync(Command.HIDPROX_SCAN, data)
+            resp.data = resp.data[:13] + b"\x00"  # bit count 0
         if resp.status == Status.LF_TAG_OK:
             resp.parsed = parse_hidprox_raw(resp.data)
         return resp
@@ -911,7 +918,10 @@ class ChameleonCMD:
             struct.pack("!B6s", HIDPROX_RAW_BITS, raw.to_bytes(6, "big"))
             + self._t55xx_key_tail(password, current_password)
         )
-        return self.device.send_cmd_sync(Command.HIDPROX_RAW_WRITE_TO_T55XX, data)
+        try:
+            return self.device.send_cmd_sync(Command.HIDPROX_RAW_WRITE_TO_T55XX, data)
+        except chameleon_com.CMDInvalidException:
+            raise UnexpectedResponseError(HIDPROX_RAW_UNSUPPORTED)
 
     @expect_response(Status.LF_TAG_OK)
     def hidprox_write_to_t55xx(
@@ -1443,16 +1453,24 @@ class ChameleonCMD:
         :return:
         """
         data = struct.pack("!BB6s", format, HIDPROX_RAW_BITS, raw.to_bytes(6, "big"))
-        return self.device.send_cmd_sync(Command.HIDPROX_SET_EMU_RAW, data)
+        try:
+            return self.device.send_cmd_sync(Command.HIDPROX_SET_EMU_RAW, data)
+        except chameleon_com.CMDInvalidException:
+            raise UnexpectedResponseError(HIDPROX_RAW_UNSUPPORTED)
 
     @expect_response(Status.SUCCESS)
     def hidprox_get_emu_raw(self):
         """
         Get the HID Prox payload that the slot emulates, and the fields it decodes to.
 
-        :return: (format, fc, cn, il, oem, bits, raw). bits is 0 if the slot holds no payload.
+        :return: (format, fc, cn, il, oem, bits, raw). bits is 0 if the slot holds no payload,
+                 or if the firmware is too old to return it.
         """
-        resp = self.device.send_cmd_sync(Command.HIDPROX_GET_EMU_RAW)
+        try:
+            resp = self.device.send_cmd_sync(Command.HIDPROX_GET_EMU_RAW)
+        except chameleon_com.CMDInvalidException:
+            resp = self.device.send_cmd_sync(Command.HIDPROX_GET_EMU_ID)
+            resp.data = resp.data[:13] + b"\x00"  # bit count 0
         if resp.status == Status.SUCCESS:
             resp.parsed = parse_hidprox_raw(resp.data)
         return resp
