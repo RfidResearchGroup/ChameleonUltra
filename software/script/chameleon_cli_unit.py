@@ -10200,6 +10200,25 @@ class EMVLoad(EMVSlotLoadUnit):
         )
         return parser
 
+    def before_exec(self, args: argparse.Namespace):
+        if not DeviceRequiredUnit.before_exec(self, args):
+            return False
+
+        # The firmware can write the responses over the HF data of a slot of any type.
+        # --file is exempt because it sets the slot's type itself.
+        if args.clear or args.defaults or (args.cmd and args.resp):
+            slot_num = args.slot
+            if slot_num is None:
+                slot_num = SlotNumber.from_fw(self.cmd.get_active_slot())
+            slotinfo = self.cmd.get_slot_info()
+            if slotinfo[SlotNumber.to_fw(slot_num)]["hf"] != TagSpecificType.HF14A_4:
+                print(
+                    f"{color_string((CR, f'Slot {slot_num} not configured as HF14A_4'))}"
+                )
+                return False
+
+        return super().before_exec(args)
+
     def on_exec(self, args: argparse.Namespace):
         cmd = self.cmd
 
