@@ -39,7 +39,8 @@ typedef enum {
     TAG_TYPE_EM410X_32,
     TAG_TYPE_EM410X_64,
     TAG_TYPE_EM410X_ELECTRA,
-    // FDX-B
+    // The firmware reads FDX-B and writes it to a T5577, but doesn't emulate it yet
+    // TAG_TYPE_FDXB = 105 (reserved)
     // securakey
     // gallagher
     // PAC/Stanley
