@@ -10119,8 +10119,8 @@ class EMVScan(EMVSlotLoadUnit):
                 cmd.hf14a_4_clear_static_responses()
                 for c, r in pairs:
                     cmd.hf14a_4_add_static_response(c, r)  # use full cmd as match key
-                cmd.slot_data_config_save()
                 self.saved = True
+                cmd.slot_data_config_save()
                 print(
                     f" {CG}Slot {target_slot} ready. Run: hw slot change -s {args.slot} && hw mode -e{C0}"
                 )
@@ -10410,8 +10410,8 @@ class EMVLoad(EMVSlotLoadUnit):
             except Exception as e:
                 print(f" {CR}  Failed {name}: {e}{C0}")
 
-        cmd.slot_data_config_save()
         self.saved = True
+        cmd.slot_data_config_save()
         print(
             f"\n {CG}Done! Slot {target_slot} ready with {len(static_pairs)} response(s).{C0}"
         )

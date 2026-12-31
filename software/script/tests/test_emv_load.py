@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Host tests for `emv load` and `emv scan` with a fake device."""
 
+import json
 import socket
 import struct
 import sys
@@ -27,6 +28,8 @@ class FakeDevice(ChameleonCom):
         # A command that Ctrl-C interrupts. The device stays busy until wait_idle().
         self.interrupted = None
         self.busy = False
+        # A command whose first reply doesn't arrive.
+        self.lost = None
 
     def isOpen(self):
         return True
@@ -41,6 +44,9 @@ class FakeDevice(ChameleonCom):
         if cmd == self.interrupted:
             self.busy = True
             raise KeyboardInterrupt
+        if cmd == self.lost:
+            self.lost = None
+            raise TimeoutError(f"CMD {cmd} exec timeout")
         reply = b""
         if cmd == Command.GET_ACTIVE_SLOT:
             reply = bytes([self.active])
@@ -50,6 +56,12 @@ class FakeDevice(ChameleonCom):
             hf = [TagSpecificType.MIFARE_1024] * 8
             hf[0] = hf[2] = TagSpecificType.HF14A_4
             reply = b"".join(struct.pack("!HH", t, 0) for t in hf)
+        elif cmd == Command.GET_DEVICE_MODE:
+            reply = b"\x01"
+        elif cmd == Command.HF14A_4_EMV_SCAN:
+            # UID, ATQA, SAK, ATS, then one APDU and its response
+            reply = bytes.fromhex("0401020304 0400 20 020278 01 0200a4 02009000")
+            return Response(cmd, Status.HF_TAG_OK, reply)
         return Response(cmd, Status.SUCCESS, reply)
 
     def writes(self):
@@ -107,6 +119,20 @@ def test_ctrl_c_still_ends_the_cli_if_switching_back_fails(cli):
     cli.device_com.wait_idle = lambda: None
     with pytest.raises(KeyboardInterrupt):
         cli.exec_cmd("emv scan -s 2")
+
+
+@pytest.mark.parametrize("command", ["emv load -f {} -s 2", "emv scan -s 2"])
+def test_lost_save_reply_still_saves_after_switching_back(cli, tmp_path, command):
+    card = {"UID": "01020304", "ATQA": "0004", "SAK": "20", "ATS": "0278"}
+    path = tmp_path / "card.json"
+    path.write_text(json.dumps({"Card": {"Contactless": card}}))
+    cli.device_com.lost = Command.SLOT_DATA_CONFIG_SAVE
+    cli.exec_cmd(command.format(path))
+
+    writes = cli.device_com.writes()
+    assert [cmd for cmd, _ in writes].count(Command.SLOT_DATA_CONFIG_SAVE) == 2
+    assert writes[-2] == (Command.SET_ACTIVE_SLOT, b"\x00")
+    assert writes[-1][0] == Command.SLOT_DATA_CONFIG_SAVE
 
 
 @pytest.mark.parametrize("end", [{"response": object()}, {"is_timeout": True}])
