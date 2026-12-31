@@ -319,8 +319,8 @@ class TestPyramidRawEmuFrame(unittest.TestCase):
 
     def test_command_ids(self):
         # Reserved for these commands in docs/command_ids.md.
-        self.assertEqual(Command.PYRAMID_SET_EMU_ID, 5044)
-        self.assertEqual(Command.PYRAMID_GET_EMU_ID, 5045)
+        self.assertEqual(Command.PYRAMID_SET_EMU_ID, 5900)
+        self.assertEqual(Command.PYRAMID_GET_EMU_ID, 5901)
         self.assertEqual(Command.PYRAMID_WRITE_TO_T55XX, 3066)
 
 

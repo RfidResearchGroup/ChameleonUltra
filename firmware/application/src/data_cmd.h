@@ -233,8 +233,8 @@
 #define DATA_CMD_IDTECK_GET_EMU_ID              (5013)
 #define DATA_CMD_PARADOX_SET_EMU_ID             (5014)
 #define DATA_CMD_PARADOX_GET_EMU_ID             (5015)
-#define DATA_CMD_PYRAMID_SET_EMU_ID             (5044)
-#define DATA_CMD_PYRAMID_GET_EMU_ID             (5045)
+#define DATA_CMD_PYRAMID_SET_EMU_ID             (5900)
+#define DATA_CMD_PYRAMID_GET_EMU_ID             (5901)
 #define DATA_CMD_INDALA_SET_EMU_ID              (5016)
 #define DATA_CMD_INDALA_GET_EMU_ID              (5017)
 
