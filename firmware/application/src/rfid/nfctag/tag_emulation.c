@@ -251,6 +251,9 @@ static void load_data_by_tag_type(uint8_t slot, tag_specific_type_t tag_type) {
     } else if (sense_type == TAG_SENSE_LF) {
         // LF emulation would otherwise play the waveform it loaded last, from another slot or type
         lf_tag_data_clear();
+        // The buffer and its CRC would otherwise still describe that card. Setting the same card here wouldn't save it.
+        memset(buffer->buffer, 0, buffer->length);
+        *buffer->crc = 0;
     }
 }
 

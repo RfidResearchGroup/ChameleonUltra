@@ -283,15 +283,18 @@ static void lf_emulation_resume(bool was_emulating) {
     NRFX_IRQ_ENABLE(LPCOMP_IRQn);
 }
 
-/**@brief Forget the waveform, for a slot with no LF data. Stops emulation if it's running.
+/**@brief Forget the waveform and its tag type, for a slot with no LF data. Stops emulation if it's running. With no
+ * type loaded, the save callbacks don't save the buffer.
  */
 void lf_tag_data_clear(void) {
     if (m_lf_sense_state == LF_SENSE_STATE_ENABLE) {
         const bool was_emulating = lf_emulation_stop();
         m_pwm_seq = NULL;
+        m_tag_type = TAG_TYPE_UNDEFINED;
         lf_emulation_resume(was_emulating);
     } else {
         m_pwm_seq = NULL;
+        m_tag_type = TAG_TYPE_UNDEFINED;
     }
 }
 
