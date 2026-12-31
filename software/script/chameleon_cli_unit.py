@@ -7504,6 +7504,10 @@ class LFADCGenericRead(ReaderRequiredUnit):
 
 @hw_slot.command("list")
 class HWSlotList(DeviceRequiredUnit):
+    # The slot that was active before the listing, and the one that is active now
+    selected = None
+    current = None
+
     def args_parser(self) -> ArgumentParserNoExit:
         parser = ArgumentParserNoExit()
         parser.description = "Get information about slots"
@@ -7535,7 +7539,7 @@ class HWSlotList(DeviceRequiredUnit):
     def on_exec(self, args: argparse.Namespace):
         slotinfo = self.cmd.get_slot_info()
         selected = SlotNumber.from_fw(self.cmd.get_active_slot())
-        current = selected
+        self.selected = self.current = selected
         enabled = self.cmd.get_enabled_slots()
         maxnamelength = 0
 
@@ -7597,9 +7601,9 @@ class HWSlotList(DeviceRequiredUnit):
                 and hf_tag_type != TagSpecificType.UNDEFINED
                 and hf_unknown is None
             ):
-                if current != slot:
+                if self.current != slot:
+                    self.current = slot
                     self.cmd.set_active_slot(slot)
-                    current = slot
                 anti_coll_data = self.cmd.hf14a_get_anti_coll_data()
                 uid = anti_coll_data["uid"]
                 atqa = anti_coll_data["atqa"]
@@ -7689,9 +7693,9 @@ class HWSlotList(DeviceRequiredUnit):
                 and lf_tag_type != TagSpecificType.UNDEFINED
                 and lf_unknown is None
             ):
-                if current != slot:
+                if self.current != slot:
+                    self.current = slot
                     self.cmd.set_active_slot(slot)
-                    current = slot
                 if lf_tag_type == TagSpecificType.EM410X:
                     id = self.cmd.em410x_get_emu_id()
                     print(f"      {'ID:':40}{color_string((CY, id.hex().upper()))}")
@@ -7753,8 +7757,11 @@ class HWSlotList(DeviceRequiredUnit):
                     print(f"      {'Raw:':40}{color_string((CY, raw.hex().upper()))}")
                     print(f"      {'FC:':40}{color_string((CG, fc))}")
                     print(f"      {'Card:':40}{color_string((CG, cn))}")
-        if current != selected:
-            self.cmd.set_active_slot(selected)
+
+    def after_exec(self, args: argparse.Namespace):
+        if self.current != self.selected:
+            self.cmd.set_active_slot(self.selected)
+        return True
 
 
 @hw_slot.command("prng")
