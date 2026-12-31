@@ -579,7 +579,13 @@ static void check_wakeup_src(void) {
     if ((m_reset_source & NRF_POWER_RESETREAS_OFF_MASK) && m_static_button_wake &&
             nrfx_power_usbstatus_get() == NRFX_POWER_USB_STATE_DISCONNECTED) {
         NRF_LOG_INFO("WakeUp from static on button A");
-        g_is_static_wake = true;
+        // If a field started emulation before this check, its handler ran too early to end the static wake
+        CRITICAL_REGION_ENTER();
+        g_is_static_wake = !g_is_tag_emulating;
+        CRITICAL_REGION_EXIT();
+        if (!g_is_static_wake) {
+            light_up_by_slot();
+        }
         sleep_timer_start(SLEEP_DELAY_MS_IMMEDIATE);
     } else if (m_reset_source & NRF_POWER_RESETREAS_OFF_MASK) {
         NRF_LOG_INFO("WakeUp from button");
@@ -591,9 +597,11 @@ static void check_wakeup_src(void) {
         // tag_mode_enter(), called in main() before Bluetooth starts, samples the comparator and starts emulating if an
         // LF field is present. If an LF wake finds no field, treat it as static and keep the lights off. Sleep after
         // SLEEP_DELAY_MS_UNCONFIRMED_WAKE, because a reader that pulses its field may have been off at this check.
+        CRITICAL_REGION_ENTER();
         g_is_static_wake = (m_reset_source & NRF_POWER_RESETREAS_LPCOMP_MASK) &&
                            !(m_reset_source & NRF_POWER_RESETREAS_NFC_MASK) &&
-                           !(m_gpregret_val & RESET_ON_LF_FIELD_EXISTS_Msk) && !lf_field_seen();
+                           !(m_gpregret_val & RESET_ON_LF_FIELD_EXISTS_Msk) && !lf_field_seen() && !g_is_tag_emulating;
+        CRITICAL_REGION_EXIT();
 
         // wake up from hf field.
         if (m_reset_source & NRF_POWER_RESETREAS_NFC_MASK) {
