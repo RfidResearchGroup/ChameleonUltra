@@ -8569,7 +8569,7 @@ class HWBatteryInfo(DeviceRequiredUnit):
     def on_exec(self, args: argparse.Namespace):
         try:
             voltage, percentage, condition_code = self.cmd.get_battery_info_ex()
-        except UnexpectedResponseError:
+        except (UnexpectedResponseError, chameleon_com.CMDInvalidException):
             voltage, percentage = self.cmd.get_battery_info()
             condition_code = None
         condition = HWBatteryInfo.battery_condition(voltage, percentage)
