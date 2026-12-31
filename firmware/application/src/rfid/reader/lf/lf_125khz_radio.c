@@ -1,6 +1,7 @@
 #include "lf_125khz_radio.h"
 
 #include "lf_reader_data.h"
+#include "nrf_drv_clock.h"
 #include "nrf_gpio.h"
 #include "nrfx_clock.h"
 #include "nrfx_gpiote.h"
@@ -8,7 +9,6 @@
 #include "nrfx_pwm.h"
 #include "nrfx_saadc.h"
 #include "nrfx_timer.h"
-#include "nrf_soc.h"
 #include "rfid_main.h"
 
 static bool m_reader_inited = false;
@@ -159,10 +159,8 @@ void lf_125khz_radio_init(void) {
     if (!m_reader_inited) {
         // hold HFXO like lf_sense_enable() does for emulation, instead of using
         // rc oscillator, allowing a source using its own clock to be read
-        sd_clock_hfclk_request();
-        uint32_t hfclk_running = 0;
-        while (!hfclk_running) {
-            sd_clock_hfclk_is_running(&hfclk_running);
+        nrf_drv_clock_hfclk_request(NULL);
+        while (!nrf_drv_clock_hfclk_is_running()) {
         }
         pwm_init();
         pwm_timer_counter_init();
@@ -179,7 +177,7 @@ void lf_125khz_radio_uninit(void) {
         nrfx_ppi_channel_free(m_pwm_timer_count_ppi_channel);
         nrfx_timer_uninit(&m_pwm_timer_counter);
         nrfx_pwm_uninit(&m_pwm);
-        sd_clock_hfclk_release();
+        nrf_drv_clock_hfclk_release();
         m_reader_inited = false;
     }
 }
