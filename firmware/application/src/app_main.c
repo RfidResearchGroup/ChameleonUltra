@@ -565,7 +565,7 @@ static void check_wakeup_src(void) {
      * If the wakeup source is the first time to access the battery, then do nothing and go directly to hibernation
      *
      * Static discharge on the case can wake the device:
-     * - If the wake-up source appears to be button A alone, but button A is not still being pressed once the app loads, keep the lights off and hibernate again immediately
+     * - If the wake-up source appears to be button A alone, but button A is not still being pressed once the app loads, and there is no USB power, keep the lights off and hibernate again immediately
      * - If the wake-up source appears to be an LF field, but no field is present once the app loads, keep the lights off and hibernate after SLEEP_DELAY_MS_UNCONFIRMED_WAKE (in case the field pulses)
      *
      * Hint: The above; logic is the logic processed in the wake-up phase, the rest of the logic is converted to the runtime processing phase
@@ -575,7 +575,9 @@ static void check_wakeup_src(void) {
     uint8_t dir = slot > 3 ? 1 : 0;
     uint8_t color = get_color_by_slot(slot);
 
-    if ((m_reset_source & NRF_POWER_RESETREAS_OFF_MASK) && m_static_button_wake) {
+    // With USB power the device can't go back to sleep, so it takes the normal button wake and starts Bluetooth
+    if ((m_reset_source & NRF_POWER_RESETREAS_OFF_MASK) && m_static_button_wake &&
+            nrfx_power_usbstatus_get() == NRFX_POWER_USB_STATE_DISCONNECTED) {
         NRF_LOG_INFO("WakeUp from static on button A");
         g_is_static_wake = true;
         sleep_timer_start(SLEEP_DELAY_MS_IMMEDIATE);
