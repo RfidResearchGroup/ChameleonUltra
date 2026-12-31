@@ -12556,6 +12556,7 @@ class HFSeosELoad(SlotIndexArgsAndGoUnit, HF14AAntiCollArgsUnit, DeviceRequiredU
             and change_requested is False
         ):
             print(color_string((CR, "Error: No changes were requested.")))
+            return
 
         seos_data = self.cmd.seos_read_emu_data()
 

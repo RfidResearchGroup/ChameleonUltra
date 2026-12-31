@@ -144,6 +144,23 @@ class TestSeosEmulatorData(unittest.TestCase):
         self.assertIn("Data: AABB", output)
         self.assertIn("Diversifier: 0304", output)
 
+    def test_eload_without_changes_sends_no_write(self):
+        # FakeDevice raises KeyError for a command that isn't listed, such as SEOS_WRITE_EMU_DATA
+        anti_coll = bytes.fromhex("04010203040400200100")
+        unit = chameleon_cli_unit.HFSeosELoad()
+        unit._device_cmd = FakeSlotCMD(
+            FakeDevice(
+                {
+                    Command.HF14A_GET_ANTI_COLL_DATA: (Status.SUCCESS, anti_coll),
+                    Command.SEOS_READ_EMU_DATA: (Status.SUCCESS, SEOS_EMU_DATA),
+                }
+            )
+        )
+
+        output = run_unit(unit, **vars(unit.args_parser().parse_args([])))
+
+        self.assertIn("No changes were requested", output)
+
 
 class NoTagCMD(ChameleonCMD):
     """A reader with no ISO14443-A tag in its field."""
