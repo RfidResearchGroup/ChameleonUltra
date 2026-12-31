@@ -47,9 +47,10 @@ const nrf_pwm_sequence_t *m_pwm_seq = NULL;
 static nrf_pwm_clk_t m_pwm_clk = NRF_PWM_CLK_125kHz;
 
 // pwm_handler() checks the field between bursts. Each check pauses the signal and restarts the frame.
-// Bursts last about 500 ms. That keeps the pauses rare, and the device still notices a reader leave within 500 ms.
+// Bursts last about 500 ms, or 10 frames if that's longer. That keeps the pauses rare, and the device still notices a
+// reader leave within one burst.
 #define LF_TAG_BURST_TARGET_MS 500
-#define LF_TAG_BURST_MIN_FRAMES 2
+#define LF_TAG_BURST_MIN_FRAMES 10
 #define LF_TAG_BURST_MAX_FRAMES 255
 static uint16_t m_frames_per_burst = LF_TAG_BURST_MIN_FRAMES;
 
