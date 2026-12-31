@@ -390,7 +390,7 @@ class CustomNestedCompleter(NestedCompleter):
 
     @classmethod
     def from_clitree(cls, node):
-        options = {}
+        options: dict[str, Completer] = {}
         meta_dict = {}
 
         for child_node in node.children:
