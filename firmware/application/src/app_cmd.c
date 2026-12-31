@@ -1017,6 +1017,22 @@ static data_frame_tx_t *cmd_processor_paradox_write_to_t55xx(uint16_t cmd, uint1
     return data_frame_make(cmd, status, 0, NULL);
 }
 
+static data_frame_tx_t *cmd_processor_pyramid_write_to_t55xx(uint16_t cmd, uint16_t status, uint16_t length, uint8_t *data) {
+    typedef struct {
+        uint8_t card_data[LF_PYRAMID_TAG_ID_SIZE];  // the 128-bit frame
+        uint8_t new_key[4];
+        uint8_t old_keys[4];
+    } PACKED payload_t;
+    payload_t *payload = (payload_t *)data;
+    uint8_t old_key_count;
+    bool use_passwd;
+    if (!parse_t55xx_write_keys(data, length, offsetof(payload_t, old_keys), &old_key_count, &use_passwd)) {
+        return data_frame_make(cmd, STATUS_PAR_ERR, 0, NULL);
+    }
+    status = write_pyramid_to_t55xx(payload->card_data, payload->new_key, payload->old_keys, old_key_count, use_passwd);
+    return data_frame_make(cmd, status, 0, NULL);
+}
+
 static data_frame_tx_t *cmd_processor_ioprox_write_to_t55xx(uint16_t cmd, uint16_t status, uint16_t length, uint8_t *data) {
     typedef struct {
         uint8_t card_data[16];  // ioprox_codec_t->data layout: version, facility code, card number, raw8
@@ -1662,6 +1678,33 @@ static data_frame_tx_t *cmd_processor_jablotron_get_emu_id(uint16_t cmd, uint16_
     }
     tag_data_buffer_t *buffer = get_buffer_by_tag_type(TAG_TYPE_JABLOTRON);
     return data_frame_make(cmd, STATUS_SUCCESS, LF_JABLOTRON_TAG_ID_SIZE, buffer->buffer);
+}
+
+static data_frame_tx_t *cmd_processor_pyramid_set_emu_id(uint16_t cmd, uint16_t status, uint16_t length, uint8_t *data) {
+    if (length != LF_PYRAMID_TAG_ID_SIZE) {
+        return data_frame_make(cmd, STATUS_PAR_ERR, 0, NULL);
+    }
+    tag_slot_specific_type_t tag_types;
+    tag_emulation_get_specific_types_by_slot(tag_emulation_get_slot(), &tag_types);
+    if (tag_types.tag_lf != TAG_TYPE_FARPOINTE_PYRAMID) {
+        return data_frame_make(cmd, STATUS_PAR_ERR, 0, NULL);
+    }
+    // The frame is taken as-is: no check on preamble, parity or CRC, so that
+    // frames which are not the standard format can be emulated as well.
+    tag_data_buffer_t *buffer = get_buffer_by_tag_type(TAG_TYPE_FARPOINTE_PYRAMID);
+    memcpy(buffer->buffer, data, LF_PYRAMID_TAG_ID_SIZE);
+    tag_emulation_load_by_buffer(TAG_TYPE_FARPOINTE_PYRAMID, false);
+    return data_frame_make(cmd, STATUS_SUCCESS, 0, NULL);
+}
+
+static data_frame_tx_t *cmd_processor_pyramid_get_emu_id(uint16_t cmd, uint16_t status, uint16_t length, uint8_t *data) {
+    tag_slot_specific_type_t tag_types;
+    tag_emulation_get_specific_types_by_slot(tag_emulation_get_slot(), &tag_types);
+    if (tag_types.tag_lf != TAG_TYPE_FARPOINTE_PYRAMID) {
+        return data_frame_make(cmd, STATUS_PAR_ERR, 0, data);  // no data in slot, don't send garbage
+    }
+    tag_data_buffer_t *buffer = get_buffer_by_tag_type(TAG_TYPE_FARPOINTE_PYRAMID);
+    return data_frame_make(cmd, STATUS_SUCCESS, LF_PYRAMID_TAG_ID_SIZE, buffer->buffer);
 }
 
 static data_frame_tx_t *cmd_processor_indala_set_emu_id(uint16_t cmd, uint16_t status, uint16_t length, uint8_t *data) {
@@ -3525,6 +3568,7 @@ static cmd_data_map_t m_data_cmd_map[] = {
     {    DATA_CMD_PARADOX_SCAN,                 before_lf_reader_run,        cmd_processor_paradox_scan,                  after_lf_reader_run    },
     {    DATA_CMD_PARADOX_WRITE_TO_T55XX,       before_lf_reader_run,        cmd_processor_paradox_write_to_t55xx,        after_lf_reader_run    },
     {    DATA_CMD_PYRAMID_SCAN,                 before_lf_reader_run,        cmd_processor_pyramid_scan,                  after_lf_reader_run    },
+    {    DATA_CMD_PYRAMID_WRITE_TO_T55XX,       before_lf_reader_run,        cmd_processor_pyramid_write_to_t55xx,        after_lf_reader_run    },
     {    DATA_CMD_IDTECK_WRITE_TO_T55XX,        before_lf_reader_run,        cmd_processor_idteck_write_to_t55xx,         after_lf_reader_run    },
     {    DATA_CMD_INDALA_SCAN,                  before_lf_reader_run,        cmd_processor_indala_scan,                   after_lf_reader_run    },
     {    DATA_CMD_INDALA_WRITE_TO_T55XX,        before_lf_reader_run,        cmd_processor_indala_write_to_t55xx,         after_lf_reader_run    },
@@ -3608,6 +3652,8 @@ static cmd_data_map_t m_data_cmd_map[] = {
     {    DATA_CMD_PARADOX_GET_EMU_ID,             NULL,                      cmd_processor_paradox_get_emu_id,             NULL                   },
     {    DATA_CMD_IDTECK_SET_EMU_ID,              NULL,                      cmd_processor_idteck_set_emu_id,             NULL                   },
     {    DATA_CMD_IDTECK_GET_EMU_ID,              NULL,                      cmd_processor_idteck_get_emu_id,             NULL                   },
+    {    DATA_CMD_PYRAMID_SET_EMU_ID,             NULL,                      cmd_processor_pyramid_set_emu_id,            NULL                   },
+    {    DATA_CMD_PYRAMID_GET_EMU_ID,             NULL,                      cmd_processor_pyramid_get_emu_id,            NULL                   },
 
     {    DATA_CMD_SEOS_READ_EMU_DATA,             NULL,                      cmd_processor_seos_read_emu_data,            NULL                   },
     {    DATA_CMD_SEOS_WRITE_EMU_DATA,            NULL,                      cmd_processor_seos_write_emu_data,           NULL                   },

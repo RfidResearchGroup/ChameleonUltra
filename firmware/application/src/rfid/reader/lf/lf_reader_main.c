@@ -285,6 +285,18 @@ uint8_t write_paradox_to_t55xx(uint8_t *data, uint8_t *new_passwd, uint8_t *old_
 }
 
 /**
+ * Write a Pyramid frame to t55xx (FSK2a RF/50, 128-bit frame).
+ *
+ * T5577 provides no write acknowledgement; caller must read the tag back.
+ */
+uint8_t write_pyramid_to_t55xx(uint8_t *data, uint8_t *new_passwd, uint8_t *old_passwds, uint8_t old_passwd_count, bool use_passwd) {
+    uint32_t blks[PYRAMID_T55XX_BLOCK_COUNT] = {0x00};
+    uint8_t blk_count = pyramid_t55xx_writer(data, blks);
+    if (blk_count == 0) return STATUS_PAR_ERR;
+    return write_t55xx(blks, blk_count, new_passwd, old_passwds, old_passwd_count, use_passwd);
+}
+
+/**
  * Set the LF card scanning timeout value (in milliseconds).
  */
 void set_scan_tag_timeout(uint32_t ms) { g_timeout_readem_ms = ms; }
