@@ -4,16 +4,20 @@
 
 #include "bsp_delay.h"
 #include "fds_util.h"
+#include "nrf_clock.h"
 #include "nrf_gpio.h"
+#include "nrf_sdh.h"
 #include "nrf_soc.h"
 #include "nrfx_lpcomp.h"
 #include "nrfx_pwm.h"
 #include "protocols/em410x.h"
 #include "protocols/hidprox.h"
 #include "protocols/idteck.h"
+#include "protocols/indala.h"
 #include "protocols/ioprox.h"
 #include "protocols/jablotron.h"
 #include "protocols/pac.h"
+#include "protocols/paradox.h"
 #include "protocols/pyramid.h"
 #include "protocols/viking.h"
 #include "syssleep.h"
@@ -73,6 +77,10 @@ bool is_lf_field_exists(void) {
 static void lpcomp_event_handler(nrf_lpcomp_event_t event) {
     // Only when the lf-frequency emulation is not launched, and the analog card is started
     if (m_is_lf_emulating || event != NRF_LPCOMP_EVENT_UP) {
+        return;
+    }
+    // No tag data loaded yet (a new slot before its default data is written)
+    if (m_pwm_seq == NULL) {
         return;
     }
 
@@ -139,7 +147,8 @@ static void pwm_init(void) {
     // Base clock depends on the currently-loaded tag type. Legacy ASK/FSK
     // protocols (EM410x, HID, ioProx, Viking, PAC) use 125kHz base so that
     // their hardcoded counter_top values (8-64 range) produce the correct
-    // absolute timing. PSK1 protocols need finer resolution for the 16us
+    // absolute timing. Paradox uses the same FSK2a timing as HID Prox.
+    // PSK1 protocols need finer resolution for the 16us
     // subcarrier period, so pwm_init uses 1MHz base with counter_top=16.
     // See tag_base_type.h IS_PSK1_TYPE for the list of qualifying types.
     cfg.base_clock = IS_PSK1_TYPE(m_tag_type) ? NRF_PWM_CLK_1MHz : NRF_PWM_CLK_125kHz;
@@ -150,6 +159,45 @@ static void pwm_init(void) {
     nrfx_err_t err_code = nrfx_pwm_init(&m_broadcast, &cfg, pwm_handler);
     APP_ERROR_CHECK(err_code);
 }
+
+// HFXO started without the SoftDevice: a field wake-up emulates before the SoftDevice is enabled
+static bool m_hfclk_direct = false;
+
+static void hfclk_request(void) {
+    if (nrf_sdh_is_enabled()) {
+        sd_clock_hfclk_request();
+        uint32_t hfclk_running = 0;
+        while (!hfclk_running) {
+            sd_clock_hfclk_is_running(&hfclk_running);
+        }
+    } else {
+        nrf_clock_task_trigger(NRF_CLOCK_TASK_HFCLKSTART);
+        while (!nrf_clock_hf_is_running(NRF_CLOCK_HFCLK_HIGH_ACCURACY)) {
+        }
+        m_hfclk_direct = true;
+    }
+}
+
+static void hfclk_release(void) {
+    if (m_hfclk_direct) {
+        m_hfclk_direct = false;
+        nrf_clock_task_trigger(NRF_CLOCK_TASK_HFCLKSTOP);
+    } else {
+        sd_clock_hfclk_release();
+    }
+}
+
+// The SoftDevice now owns the clock: move the direct request to it so it keeps HFXO running
+static void lf_sdh_state_handler(nrf_sdh_state_evt_t state, void *p_context) {
+    if (state == NRF_SDH_EVT_STATE_ENABLED && m_hfclk_direct) {
+        m_hfclk_direct = false;
+        sd_clock_hfclk_request();
+    }
+}
+
+NRF_SDH_STATE_OBSERVER(m_lf_sdh_state_observer, 0) = {
+    .handler = lf_sdh_state_handler,
+};
 
 static void lf_sense_enable(void) {
     // PWM bit timing divides HFCLK by a fixed ratio. On HFINT (64 MHz RC,
@@ -167,11 +215,7 @@ static void lf_sense_enable(void) {
     // Paired release in lf_sense_disable(). SD reference-counts HFXO requests,
     // so this coexists with BLE. Both functions run from thread context
     // (tag_mode_enter/tag_emulation_sense_end) where SVCs are safe.
-    sd_clock_hfclk_request();
-    uint32_t hfclk_running = 0;
-    while (!hfclk_running) {
-        sd_clock_hfclk_is_running(&hfclk_running);
-    }
+    hfclk_request();
 
     lpcomp_init();
     pwm_init();  // use precise hardware pwm to broadcast card id
@@ -185,7 +229,7 @@ static void lf_sense_disable(void) {
     nrfx_lpcomp_uninit();
     m_pwm_seq = NULL;
     m_is_lf_emulating = false;
-    sd_clock_hfclk_release();
+    hfclk_release();
 }
 
 static enum {
@@ -253,6 +297,15 @@ int lf_tag_data_loadcb(tag_specific_type_t type, tag_data_buffer_t *buffer) {
         return LF_IOPROX_TAG_ID_SIZE;
     }
 
+    if (type == TAG_TYPE_PARADOX && buffer->length >= LF_PARADOX_TAG_ID_SIZE) {
+        m_tag_type = type;
+        void *codec = paradox.alloc();
+        m_pwm_seq = paradox.modulator(codec, buffer->buffer);
+        paradox.free(codec);
+        NRF_LOG_INFO("load lf paradox data finish.");
+        return LF_PARADOX_TAG_ID_SIZE;
+    }
+
     if (type == TAG_TYPE_VIKING && buffer->length >= LF_VIKING_TAG_ID_SIZE) {
         m_tag_type = type;
         void *codec = viking.alloc();
@@ -298,6 +351,15 @@ int lf_tag_data_loadcb(tag_specific_type_t type, tag_data_buffer_t *buffer) {
         return LF_PYRAMID_TAG_ID_SIZE;
     }
 
+    if (type == TAG_TYPE_INDALA && buffer->length >= LF_INDALA_TAG_ID_SIZE) {
+        m_tag_type = type;
+        void *codec = indala.alloc();
+        m_pwm_seq = indala.modulator(codec, buffer->buffer);
+        indala.free(codec);
+        NRF_LOG_INFO("load lf indala data finish.");
+        return LF_INDALA_TAG_ID_SIZE;
+    }
+
     NRF_LOG_ERROR("no valid data exists in buffer for tag type: %d.", type);
     return 0;
 }
@@ -339,6 +401,11 @@ int lf_tag_ioprox_data_savecb(tag_specific_type_t type, tag_data_buffer_t *buffe
     // Make sure to load this tag before allowing saving
     // Just save the original card package directly
     return m_tag_type == TAG_TYPE_IOPROX ? LF_IOPROX_TAG_ID_SIZE : 0;
+}
+
+/** @brief Paradox data save callback. */
+int lf_tag_paradox_data_savecb(tag_specific_type_t type, tag_data_buffer_t *buffer) {
+    return m_tag_type == TAG_TYPE_PARADOX ? LF_PARADOX_TAG_ID_SIZE : 0;
 }
 
 /** @brief Id card deposit card number before callback
@@ -411,6 +478,14 @@ bool lf_tag_ioprox_data_factory(uint8_t slot, tag_specific_type_t tag_type) {
     return lf_tag_data_factory(slot, tag_type, tag_id, sizeof(tag_id));
 }
 
+/** @brief Paradox default data. */
+bool lf_tag_paradox_data_factory(uint8_t slot, tag_specific_type_t tag_type) {
+    static const uint8_t tag_id[LF_PARADOX_TAG_ID_SIZE] = {
+        0x00, 0x00, 0x40, 0x00, 0x7A, 0xF0
+    };
+    return lf_tag_data_factory(slot, tag_type, (uint8_t *)tag_id, sizeof(tag_id));
+}
+
 /** @brief Id card deposit card number before callback
  * @param slot      Card slot number
  * @param tag_type  Refined tag type
@@ -468,5 +543,15 @@ bool lf_tag_pyramid_data_factory(uint8_t slot, tag_specific_type_t tag_type) {
         0x00, 0x01, 0x01, 0x4A, 0x3E, 0x01, 0x01, 0x01,
         0x01, 0x01, 0x01, 0x4A, 0xE3, 0x5E, 0x7F, 0x4F,
     };
+    return lf_tag_data_factory(slot, tag_type, tag_id, sizeof(tag_id));
+}
+
+int lf_tag_indala_data_savecb(tag_specific_type_t type, tag_data_buffer_t *buffer) {
+    return m_tag_type == TAG_TYPE_INDALA ? LF_INDALA_TAG_ID_SIZE : 0;
+}
+
+/** @brief Indala default frame: 26-bit format, FC 123, card 1337. */
+bool lf_tag_indala_data_factory(uint8_t slot, tag_specific_type_t tag_type) {
+    uint8_t tag_id[8] = {0xA0, 0x00, 0x00, 0x00, 0x8F, 0x49, 0xD2, 0xA1};
     return lf_tag_data_factory(slot, tag_type, tag_id, sizeof(tag_id));
 }

@@ -20,6 +20,20 @@ Heres a bit of info and a few guidelines to get you started:
     - Formatting matters. Mostly. While pixelpeeping and exact rules are annoying and unnescesary, format your code in a readable and logical way. [Ruff](https://docs.astral.sh/ruff/) is used to enforce various formatting rules. You may install the Ruff vscode extension or use the CLI to format before opening a PR.
     - Avoid extra packages. Almost everyone knows the "meme" of the javascript ["is-even"](https://www.npmjs.com/package/is-even) package. While it is encouraged and makes sense to use packages where appropriate, just installing packages for the hell of it even if its a 2 liner is not sensible.
 
+## Command IDs
+
+New firmware commands need an ID that no other PR or fork uses. Claim yours before you start:
+
+1. Open a [command ID reservation](https://github.com/RfidResearchGroup/ChameleonUltra/issues/new?template=command_id.yml). A bot records it in [docs/command_ids.md](docs/command_ids.md) and closes the issue. If an ID is taken, it suggests a free one.
+2. Open your PR from the same GitHub account. The bot checks the IDs it adds to `data_cmd.h`, and releases your reservation once the PR is merged or closed.
+
+Reservations expire after 30 days unless you have an open PR that uses them. The bot is the only one that should edit `docs/command_ids.json` and `docs/command_ids.md`.
+
+Maintainers control reservations with labels on the issue:
+
+- `command id: approved` approves a request for more than 5 IDs.
+- `command id: permanent` keeps a reservation from expiring, for example for a fork. Such a reservation is only released when a PR that uses it is merged. Removing the label starts a new 30 day period.
+
 ## Feature freeze and review cycle
 
 Pull requests are reviewed in batches so maintainers and testers can focus on a manageable set of changes. The `feature freeze` label marks the PRs in the current batch. This does not mean that you can not make new Pull requests or contributions.
