@@ -7479,6 +7479,9 @@ class LFT55xxClone(T55xxPasswordArgsUnit, ReaderRequiredUnit):
         return self.add_password_arg(parser)
 
     def on_exec(self, args: argparse.Namespace):
+        # ioProx takes --raw8. Without this check, its --raw would be ignored and a default card written.
+        if args.raw is not None and args.type != "pyramid":
+            raise ArgsParserError("--raw is for pyramid. Use --raw8 for ioprox")
         # Clone requires LF writer — only available on Chameleon Ultra (not Lite)
         if self.cmd.get_device_model() != 0:
             print(" - Error: LF clone requires Chameleon Ultra. Lite has no LF writer.")

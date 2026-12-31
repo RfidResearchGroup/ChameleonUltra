@@ -491,6 +491,14 @@ class TestPyramidCli(unittest.TestCase):
         with self.assertRaises(ArgsParserError):
             run_cli(LFT55xxClone, ["--type", "pyramid"], FakeChameleon(frame))
 
+    def test_clone_refuses_raw_for_other_types(self):
+        # Ignoring it would write a default ioProx card and report success.
+        device = FakeChameleon(FIRMWARE_DEFAULT_FRAME)
+        argv = ["--type", "ioprox", "--raw", "007854E03A5D65AB"]
+        with self.assertRaisesRegex(ArgsParserError, "--raw8"):
+            run_cli(LFT55xxClone, argv, device)
+        self.assertEqual(writes_of(device), [])
+
     def test_econfig_warns_when_the_slot_is_not_pyramid(self):
         device = FakeChameleon(FIRMWARE_DEFAULT_FRAME, lf_type=TagSpecificType.EM410X)
         out = run_cli(LFPyramidEconfig, [], device)
