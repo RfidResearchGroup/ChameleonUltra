@@ -136,7 +136,7 @@ def test_lost_save_reply_still_saves_after_switching_back(cli, tmp_path, command
 
 
 @pytest.mark.parametrize("end", [{"response": object()}, {"is_timeout": True}])
-def test_wait_idle_waits_for_reply_or_timeout(end):
+def test_wait_idle_waits_for_reply_or_timeout(end, capsys):
     com = ChameleonCom()
     com.transport_type = TransportType.SOCKET
     task = {"response": None, "is_timeout": False}
@@ -146,3 +146,4 @@ def test_wait_idle_waits_for_reply_or_timeout(end):
         start = time.monotonic()
         com.wait_idle()
         assert time.monotonic() - start >= 0.09
+    assert capsys.readouterr().out.count("Waiting for the device") == 1

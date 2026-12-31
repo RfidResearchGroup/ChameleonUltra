@@ -477,6 +477,7 @@ class ChameleonCom:
 
         :return:
         """
+        notified = False
         while self.isOpen():
             tasks = list(self.wait_response_map.values())
             if self.send_data_queue.empty() and not any(
@@ -486,6 +487,9 @@ class ChameleonCom:
                 for task in tasks
             ):
                 return
+            if not notified:
+                print("Waiting for the device to finish the last command...")
+                notified = True
             time.sleep(0.01)
 
     def send_cmd_sync(
