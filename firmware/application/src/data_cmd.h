@@ -128,6 +128,8 @@
 #define DATA_CMD_PYRAMID_SCAN                   (3021)
 #define DATA_CMD_PARADOX_SCAN                   (3022)
 #define DATA_CMD_PARADOX_WRITE_TO_T55XX         (3023)
+#define DATA_CMD_FDXB_SCAN                      (3024)
+#define DATA_CMD_FDXB_WRITE_TO_T55XX            (3025)
 // Provisional ID: 3035 and 3036 are claimed by an open PR.
 #define DATA_CMD_LF_T55XX_WRITE_FEATURES        (3028)
 

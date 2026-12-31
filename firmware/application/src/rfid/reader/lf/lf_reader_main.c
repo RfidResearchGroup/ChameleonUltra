@@ -7,6 +7,7 @@
 #include "lf_125khz_radio.h"
 #include "lf_reader_data.h"
 #include "protocols/em410x.h"
+#include "protocols/fdxb.h"
 #include "protocols/hidprox.h"
 #include "protocols/idteck.h"
 #include "protocols/indala.h"
@@ -132,6 +133,18 @@ uint8_t scan_jablotron(uint8_t *uid) {
  */
 uint8_t scan_pyramid(uint8_t *data) {
     if (pyramid_read(data, g_timeout_readem_ms)) {
+        return STATUS_LF_TAG_OK;
+    }
+    return STATUS_LF_TAG_NO_FOUND;
+}
+
+/**
+ * Search FDX-B animal tag
+ *
+ * @param data: output, the 13 bytes of frame data (see protocols/fdxb.h)
+ */
+uint8_t scan_fdxb(uint8_t *data) {
+    if (fdxb_read(data, g_timeout_readem_ms)) {
         return STATUS_LF_TAG_OK;
     }
     return STATUS_LF_TAG_NO_FOUND;
@@ -281,6 +294,18 @@ uint8_t write_paradox_to_t55xx(uint8_t *data, uint8_t *new_passwd, uint8_t *old_
     uint32_t blks[PARADOX_T55XX_BLOCK_COUNT] = {0x00};
     uint8_t blk_count = paradox_t55xx_writer(data, blks);
     if (blk_count == 0) return STATUS_PAR_ERR;
+    return write_t55xx(blks, blk_count, new_passwd, old_passwds, old_passwd_count, use_passwd);
+}
+
+/**
+ * Write FDX-B frame data to t55xx (Diphase RF/32, 128-bit frame).
+ */
+uint8_t write_fdxb_to_t55xx(uint8_t *data, uint8_t *new_passwd, uint8_t *old_passwds, uint8_t old_passwd_count, bool use_passwd) {
+    uint32_t blks[FDXB_T55XX_BLOCK_COUNT] = {0x00};
+    uint8_t blk_count = fdxb_t55xx_writer(data, blks);
+    if (blk_count == 0) {
+        return STATUS_PAR_ERR;
+    }
     return write_t55xx(blks, blk_count, new_passwd, old_passwds, old_passwd_count, use_passwd);
 }
 

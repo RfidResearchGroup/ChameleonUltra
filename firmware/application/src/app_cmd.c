@@ -19,6 +19,7 @@
 #include "bsp_wdt.h"
 #include "lf_reader_generic.h"
 #include "lf_em4x05_data.h"
+#include "protocols/fdxb.h"
 #include "rc522.h"
 #include "mf1_crapto1.h"
 #include "parity.h"
@@ -1195,6 +1196,31 @@ static data_frame_tx_t *cmd_processor_indala_write_to_t55xx(uint16_t cmd, uint16
     }
 
     status = write_indala_to_t55xx(payload->id, payload->new_key, payload->old_keys, old_key_count, use_passwd);
+    return data_frame_make(cmd, status, 0, NULL);
+}
+
+static data_frame_tx_t *cmd_processor_fdxb_scan(uint16_t cmd, uint16_t status, uint16_t length, uint8_t *data) {
+    uint8_t card_buffer[FDXB_DATA_SIZE] = {0x00};
+    status = scan_fdxb(card_buffer);
+    if (status != STATUS_LF_TAG_OK) {
+        return data_frame_make(cmd, status, 0, NULL);
+    }
+    return data_frame_make(cmd, STATUS_LF_TAG_OK, sizeof(card_buffer), card_buffer);
+}
+
+static data_frame_tx_t *cmd_processor_fdxb_write_to_t55xx(uint16_t cmd, uint16_t status, uint16_t length, uint8_t *data) {
+    typedef struct {
+        uint8_t frame_data[FDXB_DATA_SIZE];
+        uint8_t new_key[4];
+        uint8_t old_keys[4];
+    } PACKED payload_t;
+    payload_t *payload = (payload_t *)data;
+    uint8_t old_key_count;
+    bool use_passwd;
+    if (!parse_t55xx_write_keys(data, length, offsetof(payload_t, old_keys), &old_key_count, &use_passwd)) {
+        return data_frame_make(cmd, STATUS_PAR_ERR, 0, NULL);
+    }
+    status = write_fdxb_to_t55xx(payload->frame_data, payload->new_key, payload->old_keys, old_key_count, use_passwd);
     return data_frame_make(cmd, status, 0, NULL);
 }
 
@@ -3525,6 +3551,8 @@ static cmd_data_map_t m_data_cmd_map[] = {
     {    DATA_CMD_PARADOX_SCAN,                 before_lf_reader_run,        cmd_processor_paradox_scan,                  after_lf_reader_run    },
     {    DATA_CMD_PARADOX_WRITE_TO_T55XX,       before_lf_reader_run,        cmd_processor_paradox_write_to_t55xx,        after_lf_reader_run    },
     {    DATA_CMD_PYRAMID_SCAN,                 before_lf_reader_run,        cmd_processor_pyramid_scan,                  after_lf_reader_run    },
+    {    DATA_CMD_FDXB_SCAN,                    before_lf_reader_run,        cmd_processor_fdxb_scan,                     after_lf_reader_run    },
+    {    DATA_CMD_FDXB_WRITE_TO_T55XX,          before_lf_reader_run,        cmd_processor_fdxb_write_to_t55xx,           after_lf_reader_run    },
     {    DATA_CMD_IDTECK_WRITE_TO_T55XX,        before_lf_reader_run,        cmd_processor_idteck_write_to_t55xx,         after_lf_reader_run    },
     {    DATA_CMD_INDALA_SCAN,                  before_lf_reader_run,        cmd_processor_indala_scan,                   after_lf_reader_run    },
     {    DATA_CMD_INDALA_WRITE_TO_T55XX,        before_lf_reader_run,        cmd_processor_indala_write_to_t55xx,         after_lf_reader_run    },

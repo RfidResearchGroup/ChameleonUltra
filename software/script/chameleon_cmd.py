@@ -1133,6 +1133,48 @@ class ChameleonCMD:
             resp.parsed = resp.data[:5]
         return resp
 
+    def fdxb_scan_response(self):
+        """
+        Read an FDX-B animal tag (134.2 kHz) and return the response as it is,
+        for callers that handle "no tag found" themselves.
+
+        :return: response; parsed is the 13 bytes of frame data when a tag was read
+        """
+        resp = self.device.send_cmd_sync(Command.FDXB_SCAN)
+        if resp.status == Status.LF_TAG_OK:
+            resp.parsed = resp.data[:13]
+        return resp
+
+    @expect_response(Status.LF_TAG_OK)
+    def fdxb_scan(self):
+        """
+        Read an FDX-B animal tag (134.2 kHz).
+
+        :return: the 13 bytes of frame data, in the order they are sent: 8 bytes
+                 of identification code, 2 bytes of CRC, 3 bytes of trailer
+        """
+        return self.fdxb_scan_response()
+
+    @expect_response(Status.LF_TAG_OK)
+    def fdxb_write_to_t55xx(
+        self,
+        frame_data: bytes,
+        password: Union[bytes, None] = None,
+        current_password: Union[bytes, None] = None,
+    ):
+        """
+        Write an FDX-B frame to a T55xx tag.
+
+        :param frame_data: the 13 bytes of frame data, as fdxb_scan() returns them
+        :param password: 4-byte T55xx password to set; None (default) sets no password
+        :param current_password: 4-byte password the tag is protected with now, if known
+        :return:
+        """
+        if len(frame_data) != 13:
+            raise ValueError("The FDX-B frame data length must equal 13")
+        data = frame_data + self._t55xx_key_tail(password, current_password)
+        return self.device.send_cmd_sync(Command.FDXB_WRITE_TO_T55XX, data)
+
     @expect_response(Status.LF_TAG_OK)
     def pyramid_scan(self):
         """
