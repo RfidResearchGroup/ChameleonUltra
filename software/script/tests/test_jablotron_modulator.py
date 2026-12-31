@@ -268,5 +268,9 @@ def main():
     print("\nAll assertions passed.")
 
 
+def test_roundtrip():
+    main()
+
+
 if __name__ == "__main__":
     main()
