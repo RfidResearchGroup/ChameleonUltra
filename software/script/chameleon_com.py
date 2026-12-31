@@ -471,6 +471,23 @@ class ChameleonCom:
             task["callback"] = callback
         self.send_data_queue.put(task)
 
+    def wait_idle(self):
+        """
+            Wait until each command sent has its reply or has timed out.
+
+        :return:
+        """
+        while self.isOpen():
+            tasks = list(self.wait_response_map.values())
+            if self.send_data_queue.empty() and not any(
+                "callback" not in task
+                and task["response"] is None
+                and not task.get("is_timeout")
+                for task in tasks
+            ):
+                return
+            time.sleep(0.01)
+
     def send_cmd_sync(
         self,
         cmd: int,

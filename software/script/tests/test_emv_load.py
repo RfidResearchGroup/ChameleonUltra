@@ -1,8 +1,11 @@
 #!/usr/bin/env python3
 """Host tests for `emv load` and `emv scan` with a fake device."""
 
+import socket
 import struct
 import sys
+import threading
+import time
 from pathlib import Path
 
 import pytest  # pyrefly: ignore
@@ -10,22 +13,34 @@ import pytest  # pyrefly: ignore
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from chameleon_cli_main import ChameleonCLI
-from chameleon_com import Response
+from chameleon_com import ChameleonCom, Response, TransportType
 from chameleon_enum import Command, Status, TagSpecificType
 
 
-class FakeDevice:
+class FakeDevice(ChameleonCom):
     """Slot 1 is active. Slots 1 and 3 are HF14A_4, the others MIFARE Classic."""
 
     def __init__(self):
+        super().__init__()
         self.active = 0
         self.sent = []
+        # A command that Ctrl-C interrupts. The device stays busy until wait_idle().
+        self.interrupted = None
+        self.busy = False
 
     def isOpen(self):
         return True
 
-    def send_cmd_sync(self, cmd, data=None, status=0, timeout=3):
+    def wait_idle(self):
+        self.busy = False
+
+    def send_cmd_sync(self, cmd, data=b"", status=0, timeout=3):
+        if self.busy:
+            raise TimeoutError(f"CMD {cmd} exec timeout")
         self.sent.append((cmd, data))
+        if cmd == self.interrupted:
+            self.busy = True
+            raise KeyboardInterrupt
         reply = b""
         if cmd == Command.GET_ACTIVE_SLOT:
             reply = bytes([self.active])
@@ -77,3 +92,31 @@ def test_load_writes_to_hf14a_4_slot(cli, options):
     assert writes[0] == (Command.SET_ACTIVE_SLOT, b"\x02")
     assert writes[-1] == (Command.SET_ACTIVE_SLOT, b"\x00")
     assert {cmd for cmd, _ in writes[1:-1]} == {Command.HF14A_4_STATIC_RESP}
+
+
+def test_ctrl_c_during_scan_switches_back(cli):
+    cli.device_com.interrupted = Command.HF14A_4_EMV_SCAN
+    with pytest.raises(KeyboardInterrupt):
+        cli.exec_cmd("emv scan -s 2")
+
+    assert cli.device_com.writes()[-1] == (Command.SET_ACTIVE_SLOT, b"\x00")
+
+
+def test_ctrl_c_still_ends_the_cli_if_switching_back_fails(cli):
+    cli.device_com.interrupted = Command.HF14A_4_EMV_SCAN
+    cli.device_com.wait_idle = lambda: None
+    with pytest.raises(KeyboardInterrupt):
+        cli.exec_cmd("emv scan -s 2")
+
+
+@pytest.mark.parametrize("end", [{"response": object()}, {"is_timeout": True}])
+def test_wait_idle_waits_for_reply_or_timeout(end):
+    com = ChameleonCom()
+    com.transport_type = TransportType.SOCKET
+    task = {"response": None, "is_timeout": False}
+    com.wait_response_map[Command.HF14A_4_EMV_SCAN] = task
+    with socket.socket() as com.transport:
+        threading.Timer(0.1, task.update, [end]).start()
+        start = time.monotonic()
+        com.wait_idle()
+        assert time.monotonic() - start >= 0.09

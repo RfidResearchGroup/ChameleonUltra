@@ -146,11 +146,13 @@ class ChameleonCLI:
             error = None
             try:
                 unit.on_exec(args_parse_result)
-            except Exception as e:
+            except (Exception, KeyboardInterrupt) as e:
                 error = e
-            unit.after_exec(args_parse_result)
-            if error is not None:
-                raise error
+            try:
+                unit.after_exec(args_parse_result)
+            finally:
+                if error is not None:
+                    raise error
 
         except (
             chameleon_utils.UnexpectedResponseError,

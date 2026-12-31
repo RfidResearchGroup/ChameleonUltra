@@ -298,6 +298,8 @@ class SlotIndexArgsAndGoUnit(SlotIndexArgsUnit):
 
     def after_exec(self, args: argparse.Namespace):
         if self.prev_slot_num != self.slot_num:
+            # After Ctrl-C the device can still be busy. It drops commands that arrive meanwhile.
+            self.device_com.wait_idle()
             self.cmd.set_active_slot(self.prev_slot_num)
 
 
