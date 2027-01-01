@@ -638,6 +638,21 @@ static void check_wakeup_src(void) {
     }
 }
 
+/**@brief Switch from one slot to another on a button event, and show the new slot on the LEDs
+ */
+static void switch_slot(uint8_t slot_now, uint8_t slot_new) {
+    // Update status only if the new card slot switch is valid
+    tag_emulation_change_slot(slot_new, true); // Tell the analog card module that we need to switch card slots
+    // Turn off the LEDs in case we were showing the battery status
+    rgb_marquee_stop();
+    uint32_t *led_pins = hw_get_led_array();
+    for (int i = 0; i < RGB_LIST_NUM; i++) {
+        nrf_gpio_pin_clear(led_pins[i]);
+    }
+    // Go back to the color corresponding to the field enablement type
+    apply_slot_change(slot_now, slot_new);
+}
+
 /**@brief change slot
  */
 static void cycle_slot(bool dec) {
@@ -650,16 +665,18 @@ static void cycle_slot(bool dec) {
     } else {
         slot_new = tag_emulation_slot_find_next(slot_now);
     }
-    // Update status only if the new card slot switch is valid
-    tag_emulation_change_slot(slot_new, true); // Tell the analog card module that we need to switch card slots
-    // Turn off the LEDs in case we were showing the battery status
-    rgb_marquee_stop();
-    uint32_t *led_pins = hw_get_led_array();
-    for (int i = 0; i < RGB_LIST_NUM; i++) {
-        nrf_gpio_pin_clear(led_pins[i]);
-    }
-    // Go back to the color corresponding to the field enablement type
-    apply_slot_change(slot_now, slot_new);
+    switch_slot(slot_now, slot_new);
+}
+
+STATIC_ASSERT(SettingsButtonSelectSlotLast - SettingsButtonSelectSlotFirst + 1 == TAG_MAX_SLOT_NUM);
+
+/**@brief Select one given slot. Like cycling, this never lands on a disabled slot:
+ *        the current slot is kept and shown again instead.
+ */
+static void select_slot(uint8_t slot) {
+    uint8_t slot_now = tag_emulation_get_slot();
+    bool enabled = is_slot_enabled(slot, TAG_SENSE_HF) || is_slot_enabled(slot, TAG_SENSE_LF);
+    switch_slot(slot_now, enabled ? slot : slot_now);
 }
 
 static void battery_status_display_restore_slot(void) {
@@ -1037,6 +1054,9 @@ static void run_button_function_by_settings(settings_button_function_t sbf) {
             break;
         case SettingsButtonCycleSlotDec:
             cycle_slot(true);
+            break;
+        case SettingsButtonSelectSlotFirst ... SettingsButtonSelectSlotLast:
+            select_slot(sbf - SettingsButtonSelectSlotFirst);
             break;
 
 #if defined(PROJECT_CHAMELEON_ULTRA)

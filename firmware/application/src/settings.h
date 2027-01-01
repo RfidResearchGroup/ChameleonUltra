@@ -35,6 +35,11 @@ typedef enum {
     SettingsButtonShowBattery = 4U,
     // Toggle NFC field generator on/off (Ultra only, must be in reader mode)
     SettingsButtonNfcFieldGenerator = 5U,
+    // 6 and 7 are free for future functions.
+    // Always select one given card slot: 8 selects slot 1, ... 15 selects slot 8.
+    // 15 is the largest value the 4-bit button fields of settings_data_t can hold.
+    SettingsButtonSelectSlotFirst = 8U,
+    SettingsButtonSelectSlotLast = 15U,
 } settings_button_function_t;
 
 typedef struct ALIGN_U32 {
