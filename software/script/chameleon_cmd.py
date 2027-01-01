@@ -1184,6 +1184,72 @@ class ChameleonCMD:
         data = id_bytes + self._t55xx_key_tail(password, current_password)
         return self.device.send_cmd_sync(Command.IDTECK_WRITE_TO_T55XX, data)
 
+    # T55xx downlink coding modes for lf_t55xx_read_block's dl_mode, PM3-style numbering.
+    T55XX_DL_FIXED = 0
+    T55XX_DL_LEADING_LONG = 1  # long leading reference
+    T55XX_DL_LEADING_ZERO = 2  # leading zero
+    T55XX_DL_1_OF_4 = 3
+
+    @expect_response(Status.LF_TAG_OK)
+    def lf_t55xx_read_block(
+        self,
+        block: int,
+        page1: bool = False,
+        password: Union[bytes, None] = None,
+        rf_n: int = 32,
+        mode: int = 0,
+        modulation: int = 0,
+        downlink: bool = True,
+        max_items: int = 320,
+        dl_mode: int = T55XX_DL_FIXED,
+    ):
+        """
+        Capture a T55xx block (firmware DATA_CMD_LF_T55XX_READ = 3017).
+
+        :param block: block number (0-7 for page 0, 0-3 for page 1)
+        :param page1: True to target page 1, False (default) for page 0
+        :param password: 4-byte password; None (default) sends an open (unauthenticated) read
+        :param rf_n: bitrate divisor RF/n used to classify Manchester/biphase cell widths (demod only)
+        :param mode: 0 = demodulated bits (default), 1 = raw edge-interval bytes.
+                     mode 2 (SAADC envelope amplitude) is reserved in the wire format but not
+                     implemented by the firmware yet and will be rejected with STATUS_PAR_ERR.
+        :param modulation: 0 = Manchester (default), 1 = biphase/diphase -- mode 0 only
+        :param downlink: True (default) to send the addressed read downlink first; False to
+                         just capture the free-running stream from a tag already answering
+        :param max_items: cap on bits (mode 0) or interval bytes (mode 1) returned, <= 320
+        :param dl_mode: downlink encoding -- T55XX_DL_FIXED (default), _LEADING_LONG,
+                        _LEADING_ZERO or _1_OF_4, for tags that don't answer the default encoding
+        :return: resp.parsed = list[int] of 0/1 bits (mode 0) or bytes of raw intervals (mode 1)
+        """
+        if password is not None and len(password) != 4:
+            raise ValueError("password must be exactly 4 bytes")
+        data = struct.pack(
+            "!BBB4sBBBBHB",
+            block,
+            1 if page1 else 0,
+            1 if password is not None else 0,
+            password if password is not None else b"\x00\x00\x00\x00",
+            rf_n,
+            mode,
+            modulation,
+            1 if downlink else 0,
+            max_items,
+            dl_mode,
+        )
+        resp = self.device.send_cmd_sync(Command.LF_T55XX_READ, data)
+        if resp.status == Status.LF_TAG_OK:
+            (count,) = struct.unpack("!H", resp.data[:2])
+            payload = resp.data[2:]
+            if mode == 1:
+                resp.parsed = payload[:count]
+            else:
+                bits = []
+                for i in range(count):
+                    byte = payload[i >> 3]
+                    bits.append((byte >> (7 - (i & 7))) & 1)
+                resp.parsed = bits
+        return resp
+
     @expect_response(Status.LF_TAG_OK)
     def adc_generic_read(self):
         """

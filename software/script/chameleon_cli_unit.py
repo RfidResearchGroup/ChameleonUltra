@@ -1081,6 +1081,7 @@ lf_indala = lf.subgroup("indala", "Indala commands")
 lf_generic = lf.subgroup("generic", "Generic commands")
 lf_idteck = lf.subgroup("idteck", "IDTECK commands")
 lf_pyramid = lf.subgroup("pyramid", "Farpointe/Pyramid commands")
+lf_t55xx = lf.subgroup("t55xx", "Raw T55xx block commands")
 
 
 @root.command("clear")
@@ -6569,6 +6570,104 @@ class LFEM410xWriteT55xx(LFEMIdArgsUnit, T55xxPasswordArgsUnit, ReaderRequiredUn
         id_bytes = bytes.fromhex(id_hex)
         self.cmd.em410x_write_to_t55xx(id_bytes, **self.t55xx_keys(args))
         print(f" - EM410x ID write done: {id_hex}")
+
+
+@lf_t55xx.command("read")
+class LFT55xxRead(ReaderRequiredUnit):
+    def args_parser(self) -> ArgumentParserNoExit:
+        parser = ArgumentParserNoExit()
+        parser.description = (
+            "Capture a T55xx block -- demodulated bits by default, or raw edge "
+            "intervals with --raw. Mirrors PM3's 'lf t55xx read'."
+        )
+        parser.add_argument(
+            "-b",
+            "--block",
+            type=int,
+            required=True,
+            metavar="<dec>",
+            help="Block number (0-7 for page 0, 0-3 for page 1)",
+        )
+        parser.add_argument(
+            "-1",
+            "--page1",
+            action="store_true",
+            help="Target page 1 instead of page 0",
+        )
+        parser.add_argument(
+            "--pwd",
+            type=str,
+            required=False,
+            metavar="<hex>",
+            help="8-hex-digit password, if the tag is password-protected",
+        )
+        parser.add_argument(
+            "--rf",
+            type=int,
+            default=32,
+            metavar="<dec>",
+            help="Bitrate divisor RF/n used to classify cell widths (default: 32)",
+        )
+        parser.add_argument(
+            "--raw",
+            action="store_true",
+            help="Return raw edge-interval bytes instead of demodulated bits",
+        )
+        parser.add_argument(
+            "--biphase",
+            action="store_true",
+            help="Demodulate as biphase/diphase instead of Manchester (ignored with --raw)",
+        )
+        parser.add_argument(
+            "--no-downlink",
+            action="store_true",
+            help="Skip the read downlink and just capture the tag's free-running stream",
+        )
+        parser.add_argument(
+            "--dl-mode",
+            type=int,
+            choices=[0, 1, 2, 3],
+            default=0,
+            metavar="<0-3>",
+            help="Downlink encoding for tags that ignore the default one: "
+            "0 fixed (default), 1 long leading reference, 2 leading zero, 3 1-of-4",
+        )
+        return parser
+
+    def on_exec(self, args: argparse.Namespace):
+        password = None
+        if args.pwd is not None:
+            if not re.match(r"^[a-fA-F0-9]{8}$", args.pwd):
+                raise ArgsParserError("--pwd must be exactly 8 hex characters")
+            password = bytes.fromhex(args.pwd)
+
+        resp = self.cmd.lf_t55xx_read_block(
+            block=args.block,
+            page1=args.page1,
+            password=password,
+            rf_n=args.rf,
+            mode=1 if args.raw else 0,
+            modulation=1 if args.biphase else 0,
+            downlink=not args.no_downlink,
+            dl_mode=args.dl_mode,
+        )
+
+        if args.raw:
+            intervals = resp.parsed
+            print(f" - {len(intervals)} raw interval byte(s):")
+            print(f"   {bytes(intervals).hex()}")
+            return
+
+        bits = resp.parsed
+        print(f" - {len(bits)} demodulated bit(s):")
+        bitstr = "".join(str(b) for b in bits)
+        print(f"   {bitstr}")
+        if len(bits) >= 32:
+            for word_bits in (bits[i:i + 32] for i in range(0, len(bits) - 31, 32)):
+                word = 0
+                for b in word_bits:
+                    word = (word << 1) | b
+                print(f"   {word:08X}")
 
 
 @lf_hid_prox.command("read")
