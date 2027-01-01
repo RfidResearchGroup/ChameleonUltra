@@ -1057,6 +1057,7 @@ hw_settings = hw.subgroup("settings", "Chameleon settings commands")
 
 hf = root.subgroup("hf", "High Frequency commands")
 hf_14a = hf.subgroup("14a", "ISO14443-a commands")
+hf_14b = hf.subgroup("14b", "ISO14443-b commands")
 hf_mf = hf.subgroup("mf", "MIFARE Classic commands")
 hf_mfu = hf.subgroup("mfu", "MIFARE Ultralight / NTAG commands")
 hf_des = hf.subgroup("des", "MIFARE DESFire commands")
@@ -1465,6 +1466,103 @@ class HF14AInfo(ReaderRequiredUnit):
         scan = HF14AScan()
         scan.device_com = self.device_com
         scan.scan(deep=True)
+
+
+# max frame size, by the ATQB Protocol_Info[1] bits 4-7 (FSCI/FSDI code)
+_HF14B_MAX_FRAME = {0: 16, 1: 24, 2: 32, 3: 40, 4: 48, 5: 64, 6: 96, 7: 128, 8: 256}
+
+# ST25TB product code -> model name
+_ST25TB_EXACT_MODEL = {
+    0x1b: "ST25TB512-AC",
+    0x33: "ST25TB512-AT",
+    0x3f: "ST25TB02K",
+    0x1f: "ST25TB04K",
+}
+_ST25TB_LEGACY_MODEL = {
+    0: "SRI4K(s)",
+    3: "SRIX4K",
+    4: "SRIX512",
+    6: "SRI512",
+    7: "SRI4K",
+    12: "SRT512",
+    15: "SRI2K",
+}
+
+
+def _decode_atqb(atqb, attrib=None):
+    """ISO14443-3 Type B ATQB field breakdown. atqb includes its 2 CRC_B bytes.
+    attrib is the MBLI|CID byte of the ATTRIB answer, or None if there was none."""
+    print(f"- ATQB : {atqb.hex().upper()}")
+    if len(atqb) != 14 or atqb[0] != 0x50:
+        print(f"  {CR}unexpected ATQB shape, not decoding further{C0}")
+        return
+    pupi, app_data, proto = atqb[1:5], atqb[5:9], atqb[9:12]
+    print(f"  PUPI     : {pupi.hex().upper()}")
+    print(f"  App.Data : {app_data.hex().upper()}")
+    print(f"  Protocol : {proto.hex().upper()}")
+    bit_rate, max_proto, fo = proto[0], proto[1], proto[2]
+    to_pcd = [r for bit, r in ((0x10, 212), (0x20, 424), (0x40, 847)) if bit_rate & bit]
+    to_picc = [r for bit, r in ((0x01, 212), (0x02, 424), (0x04, 847)) if bit_rate & bit]
+    print("  Bit rate PICC->PCD : " + "/".join(str(r) for r in [106] + to_pcd) + " kbit/s")
+    print("  Bit rate PCD->PICC : " + "/".join(str(r) for r in [106] + to_picc) + " kbit/s")
+    max_frame = _HF14B_MAX_FRAME.get((max_proto >> 4) & 0x0F, "RFU")
+    iso14443_4 = bool(max_proto & 0x01)
+    print(f"  Max frame : {max_frame} bytes   ISO14443-4 : {'yes' if iso14443_4 else 'no'}")
+    fwi = (fo >> 4) & 0x0F
+    fwt = 302 * (1 << fwi)  # ~ (256*16/fc) * 2^FWI, in us
+    print(f"  FWI : {fwi} (FWT~{fwt/1000:.1f} ms)")
+    if attrib is not None:
+        mbli = (attrib >> 4) & 0x0F
+        mbl = f"{max_frame * (1 << (mbli - 1))} bytes" if mbli and isinstance(max_frame, int) \
+            else "chained frames not supported"
+        print(f"  ATTRIB   : MBLI {mbli} ({mbl})   CID {attrib & 0x0F}")
+    elif iso14443_4:
+        print("  ATTRIB   : no answer")
+
+
+def _st25tb_model_name(product_code):
+    return (_ST25TB_EXACT_MODEL.get(product_code)
+            or _ST25TB_LEGACY_MODEL.get(product_code >> 2))
+
+
+def _print_st25tb(resp):
+    uid = resp["uid"]
+    print(f"- UID     : {uid.hex().upper()}")
+    model = _st25tb_model_name(uid[2]) if len(uid) > 2 else None
+    chip_line = f"- Chip ID : 0x{resp['chip_id']:02X}"
+    print(f"{chip_line}  {CY}{model}{C0}" if model else chip_line)
+    if not resp["known"]:
+        print(f"  {CY}unrecognized ST25TB product, no block dump{C0}")
+        return
+    blocks = resp["blocks"]
+    total = resp["total"]
+    for i, block in enumerate(blocks):
+        label = "Sys" if i == len(blocks) - 1 and len(blocks) == total else f"{i:02d} "
+        print(f"  Block {label} : {block.hex().upper()}")
+    if len(blocks) < total:
+        print(f"  {CR}stopped after {len(blocks)} of {total} blocks{C0}")
+
+
+@hf_14b.command("scan")
+class HF14BScan(ReaderRequiredUnit):
+    def args_parser(self) -> ArgumentParserNoExit:
+        parser = ArgumentParserNoExit()
+        parser.description = (
+            "Scan for an ISO14443-B tag (ATQB), then an ST25TB tag (UID and "
+            "block dump of known products). Read-only."
+        )
+        return parser
+
+    def on_exec(self, args: argparse.Namespace):
+        resp = self.cmd.hf14b_scan()
+        if resp is not None:
+            _decode_atqb(resp["atqb"], resp.get("attrib"))
+            return
+        resp = self.cmd.st25tb_scan()
+        if resp is not None:
+            _print_st25tb(resp)
+            return
+        print("ISO14443-B / ST25TB Tag no found")
 
 
 @hf_mf.command("nested")
