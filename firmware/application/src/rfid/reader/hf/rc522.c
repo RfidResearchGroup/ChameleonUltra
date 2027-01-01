@@ -288,11 +288,6 @@ uint8_t pcd_14a_reader_bytes_transfer(uint8_t Command, uint8_t *pIn, uint8_t InL
 
     write_register_single(CommandReg,       PCD_IDLE);      //  Flushbuffer clearing the internal FIFO read and writing pointer and ErRreg's Bufferovfl logo position is cleared
     clear_register_mask(ComIrqReg,      0x80);          //  When Set1 is cleared, the shielding position of commonricqreg is clear zero
-    /* Clear all pending IRQ flags (write-1-to-clear). Without this, a stale
-     * RxIRq left by the previous receive makes the wait-loop below exit
-     * instantly with an empty FIFO, so the next transceive always looks
-     * like "no response". Same fix as tcl_apdu_ in app_cmd.c. */
-    write_register_single(ComIrqReg,    0x7F);
     set_register_mask(FIFOLevelReg,     0x80);          //  Write an empty order
 
     write_register_buffer(FIFODataReg, pIn, InLenByte); // Write data into FIFODATA
@@ -530,11 +525,6 @@ uint8_t pcd_14a_reader_bytes_transfer_flags(uint8_t Command, uint8_t *pIn, uint8
 
     write_register_single(CommandReg,       PCD_IDLE);      //  Flushbuffer clearing the internal FIFO read and writing pointer and ErRreg's Bufferovfl logo position is cleared
     clear_register_mask(ComIrqReg,      0x80);          //  When Set1 is cleared, the shielding position of commonricqreg is clear zero
-    /* Clear all pending IRQ flags (write-1-to-clear). Without this, a stale
-     * RxIRq left by the previous receive makes the wait-loop below exit
-     * instantly with an empty FIFO, so the next transceive always looks
-     * like "no response". Same fix as tcl_apdu_ in app_cmd.c. */
-    write_register_single(ComIrqReg,    0x7F);
     set_register_mask(FIFOLevelReg,     0x80);          //  Write an empty order
 
     write_register_buffer(FIFODataReg, pIn, InLenByte); // Write data into FIFODATA
@@ -682,6 +672,38 @@ uint8_t pcd_14a_reader_fast_select(picc_14a_tag_t *tag) {
         }
     }
     return STATUS_HF_TAG_OK;
+}
+
+// SFGT = 4096/fc * 2^SFGI, plus the tolerance 384/fc * 2^SFGI: 331 us * 2^SFGI, rounded up
+#define ATS_SFGT_UNIT_US    331
+// Longest wait is 678 ms. The client gives a raw command 1 s more than its response
+// timeout, and SFGI 12 to 14 would take 1.4 s to 5.4 s.
+#define ATS_SFGI_MAX_WAIT   11
+
+/**
+* @brief  : Wait the start-up frame guard time (SFGT) that a card asks for in TB(1) of its ATS.
+*           A card may ignore a block sent before this time is over (ISO 14443-4).
+* @param  : ats: ATS, without CRC
+* @param  : ats_len: number of bytes in ats
+*/
+static void pcd_14a_reader_sfgt_wait(const uint8_t *ats, uint16_t ats_len) {
+    // TL | T0 | TA(1) if T0 & 0x10 | TB(1) if T0 & 0x20 | ...
+    if (ats_len < 2 || !(ats[1] & 0x20)) {
+        return;
+    }
+    uint8_t tb1_index = (ats[1] & 0x10) ? 3 : 2;
+    if (ats_len <= tb1_index) {
+        return;
+    }
+    uint8_t sfgi = ats[tb1_index] & 0x0F;
+    if (sfgi == 0 || sfgi == 15) {  // 0: no guard time needed, 15: RFU, to be read as 0
+        return;
+    }
+    if (sfgi > ATS_SFGI_MAX_WAIT) {
+        NRF_LOG_INFO("SFGI %d is too long, waiting as for %d", sfgi, ATS_SFGI_MAX_WAIT);
+        sfgi = ATS_SFGI_MAX_WAIT;
+    }
+    bsp_delay_us((uint32_t)ATS_SFGT_UNIT_US << sfgi);
 }
 
 /**
@@ -834,6 +856,7 @@ uint8_t pcd_14a_reader_scan_once(picc_14a_tag_t *tag) {
                 NRF_LOG_INFO("Invalid ATS! First byte doesn't match received length");
                 // return STATUS_HF_ERR_ATS;
             }
+            pcd_14a_reader_sfgt_wait(tag->ats, tag->ats_len);
         }
         /*
         * FIXME: If there is an issue here, it will cause the label to lose its selected state.
@@ -1611,20 +1634,6 @@ uint8_t pcd_14a_reader_raw_cmd(bool openRFField,  bool waitResp, bool appendCrc,
 
     // Is there any data that needs to be sent
     if (szDataSendBits) {
-        /* Settle RC522 stale post-receive state before transmitting
-         * (same recipe as cmd_processor_hf14a_4_emv_scan): idle the chip,
-         * wait for it, clear ALL IRQ flags, flush FIFO, clear StartSend.
-         * Without this, the transceive exits instantly on a stale RxIRq
-         * left by the previous receive and looks like "no response". */
-        bsp_delay_ms(5);
-        write_register_single(CommandReg, PCD_IDLE);
-        {
-            uint16_t _w = 0;
-            while ((read_register_single(CommandReg) & 0x0F) != PCD_IDLE && _w++ < 1000);
-        }
-        write_register_single(ComIrqReg, 0x7F);
-        set_register_mask(FIFOLevelReg, 0x80);
-        clear_register_mask(BitFramingReg, 0x80);
         // If there is no need to receive data, the data receiving cache needs to be empty, otherwise a specified timeout value needs to be set
         // Caching old timeout values
         uint16_t oldWaitRespTimeout = g_com_timeout_ms;
