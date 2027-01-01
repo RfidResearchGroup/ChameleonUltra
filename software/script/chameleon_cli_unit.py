@@ -6670,6 +6670,64 @@ class LFT55xxRead(ReaderRequiredUnit):
                 print(f"   {word:08X}")
 
 
+@lf_t55xx.command("write")
+class LFT55xxWrite(ReaderRequiredUnit):
+    def args_parser(self) -> ArgumentParserNoExit:
+        parser = ArgumentParserNoExit()
+        parser.description = (
+            "Write a raw 32-bit word to a T55xx block -- no card-format encoding, "
+            "unlike the per-protocol '... write-to-t55xx' commands. Mirrors PM3's "
+            "'lf t55xx write'."
+        )
+        parser.add_argument(
+            "-b",
+            "--block",
+            type=int,
+            required=True,
+            metavar="<dec>",
+            help="Block number (0-7 for page 0, 0-3 for page 1)",
+        )
+        parser.add_argument(
+            "-d",
+            "--data",
+            type=str,
+            required=True,
+            metavar="<hex>",
+            help="32-bit data word to write, 8 hex characters",
+        )
+        parser.add_argument(
+            "-1",
+            "--page1",
+            action="store_true",
+            help="Target page 1 instead of page 0",
+        )
+        parser.add_argument(
+            "--pwd",
+            type=str,
+            required=False,
+            metavar="<hex>",
+            help="8-hex-digit password to write with; default: open write (no password)",
+        )
+        return parser
+
+    def on_exec(self, args: argparse.Namespace):
+        if not re.match(r"^[a-fA-F0-9]{8}$", args.data):
+            raise ArgsParserError("--data must be exactly 8 hex characters")
+        word = int(args.data, 16)
+
+        password = None
+        if args.pwd is not None:
+            if not re.match(r"^[a-fA-F0-9]{8}$", args.pwd):
+                raise ArgsParserError("--pwd must be exactly 8 hex characters")
+            password = bytes.fromhex(args.pwd)
+
+        self.cmd.lf_t55xx_write_block(
+            block=args.block, word=word, page1=args.page1, password=password
+        )
+        page_str = "page 1" if args.page1 else "page 0"
+        print(f" - T55xx block {args.block} ({page_str}) write done: {args.data.upper()}")
+
+
 @lf_hid_prox.command("read")
 class LFHIDProxRead(LFHIDIdReadArgsUnit, ReaderRequiredUnit):
     def args_parser(self) -> ArgumentParserNoExit:

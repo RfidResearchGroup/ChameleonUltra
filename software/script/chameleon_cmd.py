@@ -1251,6 +1251,39 @@ class ChameleonCMD:
         return resp
 
     @expect_response(Status.LF_TAG_OK)
+    def lf_t55xx_write_block(
+        self,
+        block: int,
+        word: int,
+        page1: bool = False,
+        password: Union[bytes, None] = None,
+    ):
+        """
+        Write a raw 32-bit word to a T55xx block (firmware DATA_CMD_LF_T55XX_WRITE = 3016).
+
+        Unlike the per-protocol *_write_to_t55xx helpers above, this writes exactly the
+        word given -- no card-format encoding, no automatic password key-tail. Pairs with
+        lf_t55xx_read_block() for a raw read/modify/write round trip (e.g. dump/restore).
+
+        :param block: block number (0-7 for page 0, 0-3 for page 1)
+        :param word: 32-bit data word to write
+        :param page1: True to target page 1, False (default) for page 0
+        :param password: 4-byte password to write with; None (default) for an open write
+        :return:
+        """
+        if password is not None and len(password) != 4:
+            raise ValueError("password must be exactly 4 bytes")
+        data = struct.pack(
+            "!B4sB4sB",
+            block,
+            struct.pack("!I", word & 0xFFFFFFFF),
+            1 if password is not None else 0,
+            password if password is not None else b"\x00\x00\x00\x00",
+            1 if page1 else 0,
+        )
+        return self.device.send_cmd_sync(Command.LF_T55XX_WRITE, data)
+
+    @expect_response(Status.LF_TAG_OK)
     def adc_generic_read(self):
         """
         Read the ADC when the field is on.
