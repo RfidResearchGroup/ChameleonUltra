@@ -9,6 +9,7 @@
 #include "data_cmd.h"
 #include "app_cmd.h"
 #include "app_status.h"
+#include "battery_health.h"
 #include "tag_persistence.h"
 #include "nrf_pwr_mgmt.h"
 #include "settings.h"
@@ -137,8 +138,13 @@ static data_frame_tx_t *cmd_processor_save_settings(uint16_t cmd, uint16_t statu
 }
 
 static data_frame_tx_t *cmd_processor_reset_settings(uint16_t cmd, uint16_t status, uint16_t length, uint8_t *data) {
+    bool ble_advertising_was_enabled = settings_get_ble_advertising_enable();
     settings_init_config();
     status = settings_save_config();
+    // The reset turns BLE advertising back on: start it now rather than at the next wake.
+    if (!ble_advertising_was_enabled) {
+        advertising_start(false);
+    }
     return data_frame_make(cmd, status, 0, NULL);
 }
 
@@ -175,6 +181,20 @@ static data_frame_tx_t *cmd_processor_get_battery_info(uint16_t cmd, uint16_t st
     } PACKED payload;
     payload.voltage = U16HTONS(batt_lvl_in_milli_volts);
     payload.percent = percentage_batt_lvl;
+    return data_frame_make(cmd, STATUS_SUCCESS, sizeof(payload), (uint8_t *)&payload);
+}
+
+static data_frame_tx_t *cmd_processor_get_battery_info_ex(uint16_t cmd, uint16_t status, uint16_t length, uint8_t *data) {
+    struct {
+        uint16_t voltage;
+        uint8_t percent;
+        uint8_t condition;
+    } PACKED payload;
+    // The condition field is a compact hint derived from estimated remaining capacity.
+    payload.voltage = U16HTONS(batt_lvl_in_milli_volts);
+    payload.percent = percentage_batt_lvl;
+    payload.condition = battery_health_to_code(
+        battery_health_from_measurement(batt_lvl_in_milli_volts, percentage_batt_lvl));
     return data_frame_make(cmd, STATUS_SUCCESS, sizeof(payload), (uint8_t *)&payload);
 }
 
@@ -233,6 +253,61 @@ static data_frame_tx_t *cmd_processor_set_ble_pairing_enable(uint16_t cmd, uint1
         return data_frame_make(cmd, STATUS_PAR_ERR, 0, NULL);
     }
     settings_set_ble_pairing_enable(data[0]);
+    return data_frame_make(cmd, STATUS_SUCCESS, 0, NULL);
+}
+
+static data_frame_tx_t *cmd_processor_get_ble_advertising_enable(uint16_t cmd, uint16_t status, uint16_t length, uint8_t *data) {
+    uint8_t is_enable = settings_get_ble_advertising_enable();
+    return data_frame_make(cmd, STATUS_SUCCESS, 1, &is_enable);
+}
+
+static data_frame_tx_t *cmd_processor_set_ble_advertising_enable(uint16_t cmd, uint16_t status, uint16_t length, uint8_t *data) {
+    if (length != 1 || data[0] > 1) {
+        return data_frame_make(cmd, STATUS_PAR_ERR, 0, NULL);
+    }
+    // This setting can only be changed over USB, so a BLE client can't turn off
+    // the radio it is connected through (and lock itself out).
+    if (!is_usb_working()) {
+        return data_frame_make(cmd, STATUS_DEVICE_MODE_ERROR, 0, NULL);
+    }
+    // Nothing to do if unchanged. Starting advertising again while it is already
+    // running would fail in the SoftDevice and trip APP_ERROR_CHECK.
+    if (data[0] == settings_get_ble_advertising_enable()) {
+        return data_frame_make(cmd, STATUS_SUCCESS, 0, NULL);
+    }
+    settings_set_ble_advertising_enable(data[0]);
+    // Apply the change immediately so it takes effect without a reboot.
+    if (data[0]) {
+        advertising_start(false);
+    } else {
+        advertising_stop();
+        // Tear down any active link so disabling really means USB-only.
+        ble_disconnect();
+    }
+    return data_frame_make(cmd, STATUS_SUCCESS, 0, NULL);
+}
+
+static data_frame_tx_t *cmd_processor_get_long_press_threshold(uint16_t cmd, uint16_t status, uint16_t length, uint8_t *data) {
+    // Ignore unused parameters
+    (void)status;
+    (void)length;
+    (void)data;
+
+    uint16_t duration = settings_get_long_press_threshold();
+    uint8_t resp_data[2];
+    // Pack as big-endian (network byte order)
+    resp_data[0] = (uint8_t)(duration >> 8);
+    resp_data[1] = (uint8_t)(duration & 0xFF);
+    return data_frame_make(cmd, STATUS_SUCCESS, sizeof(resp_data), resp_data);
+}
+
+static data_frame_tx_t *cmd_processor_set_long_press_threshold(uint16_t cmd, uint16_t status, uint16_t length, uint8_t *data) {
+    if (length != 2) { // Check for 2 bytes
+        return data_frame_make(cmd, STATUS_PAR_ERR, 0, NULL);
+    }
+    // Unpack uint16_t from data (assuming big-endian/network byte order)
+    uint16_t duration = ((uint16_t)data[0] << 8) | data[1];
+    settings_set_long_press_threshold(duration);
     return data_frame_make(cmd, STATUS_SUCCESS, 0, NULL);
 }
 
@@ -516,6 +591,127 @@ static data_frame_tx_t *cmd_processor_mf1_write_one_block(uint16_t cmd, uint16_t
     return data_frame_make(cmd, status, 0, NULL);
 }
 
+#define MF0_ULC_READ_MAX_PAGES 48
+
+static data_frame_tx_t *cmd_processor_mf0_ulc_auth(uint16_t cmd, uint16_t status, uint16_t length, uint8_t *data) {
+    typedef struct {
+        uint8_t key[16];
+    } PACKED payload_t;
+    if (length != sizeof(payload_t)) {
+        return data_frame_make(cmd, STATUS_PAR_ERR, 0, NULL);
+    }
+
+    payload_t *payload = (payload_t *)data;
+    picc_14a_tag_t taginfo;
+    status = pcd_14a_reader_scan_auto(&taginfo);
+    if (status != STATUS_HF_TAG_OK) {
+        return data_frame_make(cmd, status, 0, NULL);
+    }
+    status = pcd_14a_reader_mf0_ulc_auth(payload->key);
+    return data_frame_make(cmd, status, 0, NULL);
+}
+
+static data_frame_tx_t *cmd_processor_mf0_ulc_read(uint16_t cmd, uint16_t status, uint16_t length, uint8_t *data) {
+    typedef struct {
+        uint8_t key[16];
+        uint8_t page;
+        uint8_t count;
+    } PACKED payload_t;
+    if (length != sizeof(payload_t)) {
+        return data_frame_make(cmd, STATUS_PAR_ERR, 0, NULL);
+    }
+
+    payload_t *payload = (payload_t *)data;
+    if (payload->count == 0 || payload->count > MF0_ULC_READ_MAX_PAGES) {
+        return data_frame_make(cmd, STATUS_PAR_ERR, 0, NULL);
+    }
+
+    picc_14a_tag_t taginfo;
+    status = pcd_14a_reader_scan_auto(&taginfo);
+    if (status != STATUS_HF_TAG_OK) {
+        return data_frame_make(cmd, status, 0, NULL);
+    }
+    status = pcd_14a_reader_mf0_ulc_auth(payload->key);
+    if (status != STATUS_HF_TAG_OK) {
+        return data_frame_make(cmd, status, 0, NULL);
+    }
+
+    uint8_t out[MF0_ULC_READ_MAX_PAGES * 4];
+    uint16_t out_len = 0;
+    for (uint8_t i = 0; i < payload->count;) {
+        uint8_t block[16];
+        status = pcd_14a_reader_mf1_read(payload->page + i, block);
+        if (status != STATUS_HF_TAG_OK) {
+            break;
+        }
+        uint8_t take = ((payload->count - i) < 4) ? (payload->count - i) : 4;
+        memcpy(&out[out_len], block, (size_t)take * 4);
+        out_len += (uint16_t)take * 4;
+        i += take;
+    }
+    if (out_len == 0) {
+        return data_frame_make(cmd, status, 0, NULL);
+    }
+    return data_frame_make(cmd, STATUS_HF_TAG_OK, out_len, out);
+}
+
+static data_frame_tx_t *cmd_processor_mf0_ulc_write(uint16_t cmd, uint16_t status, uint16_t length, uint8_t *data) {
+    typedef struct {
+        uint8_t key[16];
+        uint8_t page;
+        uint8_t page_data[4];
+    } PACKED payload_t;
+    if (length != sizeof(payload_t)) {
+        return data_frame_make(cmd, STATUS_PAR_ERR, 0, NULL);
+    }
+
+    payload_t *payload = (payload_t *)data;
+    picc_14a_tag_t taginfo;
+    status = pcd_14a_reader_scan_auto(&taginfo);
+    if (status != STATUS_HF_TAG_OK) {
+        return data_frame_make(cmd, status, 0, NULL);
+    }
+    status = pcd_14a_reader_mf0_ulc_auth(payload->key);
+    if (status != STATUS_HF_TAG_OK) {
+        return data_frame_make(cmd, status, 0, NULL);
+    }
+    status = pcd_14a_reader_mf0_ult_write_page(payload->page, payload->page_data);
+    return data_frame_make(cmd, status, 0, NULL);
+}
+
+static data_frame_tx_t *cmd_processor_mf0_ulc_set_key(uint16_t cmd, uint16_t status, uint16_t length, uint8_t *data) {
+    typedef struct {
+        uint8_t old_key[16];
+        uint8_t new_key[16];
+    } PACKED payload_t;
+    if (length != sizeof(payload_t)) {
+        return data_frame_make(cmd, STATUS_PAR_ERR, 0, NULL);
+    }
+
+    payload_t *payload = (payload_t *)data;
+    picc_14a_tag_t taginfo;
+    status = pcd_14a_reader_scan_auto(&taginfo);
+    if (status != STATUS_HF_TAG_OK) {
+        return data_frame_make(cmd, status, 0, NULL);
+    }
+    status = pcd_14a_reader_mf0_ulc_auth(payload->old_key);
+    if (status != STATUS_HF_TAG_OK) {
+        return data_frame_make(cmd, status, 0, NULL);
+    }
+
+    uint8_t card[16];
+    for (int i = 0; i < 8; i++) card[i] = payload->new_key[7 - i];
+    for (int i = 0; i < 8; i++) card[8 + i] = payload->new_key[15 - i];
+
+    for (uint8_t i = 0; i < 4; i++) {
+        status = pcd_14a_reader_mf0_ult_write_page(0x2C + i, &card[i * 4]);
+        if (status != STATUS_HF_TAG_OK) {
+            return data_frame_make(cmd, status, 0, NULL);
+        }
+    }
+    return data_frame_make(cmd, STATUS_HF_TAG_OK, 0, NULL);
+}
+
 #if defined(PROJECT_CHAMELEON_ULTRA)
 
 static data_frame_tx_t *cmd_processor_hf14a_set_field_on(uint16_t cmd, uint16_t status, uint16_t length, uint8_t *data) {
@@ -682,6 +878,41 @@ static data_frame_tx_t *cmd_processor_em410x_scan(uint16_t cmd, uint16_t status,
     return data_frame_make(cmd, STATUS_LF_TAG_OK, 2 + id_size, card_buffer);
 }
 
+/**
+ * Parse the tail shared by every *_WRITE_TO_T55XX request: the new key at old_keys_offset - 4,
+ * one or more 4-byte old keys, then an optional flags byte.
+ * Keys are 4 bytes each, so a remainder of exactly 1 after them is the flags byte.
+ * Without it the tag gets no password: clients that predate the byte always sent a
+ * key the user never chose, so a key alone is not a request for password mode.
+ * The old keys are tried either way, so tags locked by earlier firmware stay rewritable.
+ */
+static bool parse_t55xx_write_keys(const uint8_t *data, uint16_t length, uint16_t old_keys_offset, uint8_t *old_key_count, bool *use_passwd) {
+    if (length < old_keys_offset + 4) {
+        return false;
+    }
+    uint16_t keys_len = length - old_keys_offset;
+    *use_passwd = false;
+    if (keys_len % 4 == 1) {
+        uint8_t flags = data[length - 1];
+        if (flags == T55XX_WRITE_FLAG_SET_PASSWORD) {
+            *use_passwd = true;
+        } else if (flags != T55XX_WRITE_FLAG_NO_PASSWORD) {
+            return false;
+        }
+        keys_len -= 1;
+    }
+    if (keys_len % 4 != 0 || keys_len / 4 > UINT8_MAX) {
+        return false;
+    }
+    *old_key_count = keys_len / 4;
+    return true;
+}
+
+static data_frame_tx_t *cmd_processor_lf_t55xx_write_features(uint16_t cmd, uint16_t status, uint16_t length, uint8_t *data) {
+    uint8_t features = T55XX_WRITE_FEATURE_PASSWORD_OPT_IN;
+    return data_frame_make(cmd, STATUS_SUCCESS, sizeof(features), &features);
+}
+
 static data_frame_tx_t *cmd_processor_em410x_write_to_t55xx(uint16_t cmd, uint16_t status, uint16_t length, uint8_t *data) {
     typedef struct {
         uint8_t id[5];
@@ -689,11 +920,13 @@ static data_frame_tx_t *cmd_processor_em410x_write_to_t55xx(uint16_t cmd, uint16
         uint8_t old_keys[4]; // we can have more than one... struct just to compute offsets with min 1 key
     } PACKED payload_t;
     payload_t *payload = (payload_t *)data;
-    if (length < sizeof(payload_t) || (length - offsetof(payload_t, old_keys)) % sizeof(payload->old_keys) != 0) {
+    uint8_t old_key_count;
+    bool use_passwd;
+    if (!parse_t55xx_write_keys(data, length, offsetof(payload_t, old_keys), &old_key_count, &use_passwd)) {
         return data_frame_make(cmd, STATUS_PAR_ERR, 0, NULL);
     }
 
-    status = write_em410x_to_t55xx(payload->id, payload->new_key, payload->old_keys, (length - offsetof(payload_t, old_keys)) / sizeof(payload->old_keys));
+    status = write_em410x_to_t55xx(payload->id, payload->new_key, payload->old_keys, old_key_count, use_passwd);
     return data_frame_make(cmd, status, 0, NULL);
 }
 
@@ -704,22 +937,26 @@ static data_frame_tx_t *cmd_processor_em410x_electra_write_to_t55xx(uint16_t cmd
         uint8_t old_keys[4]; // we can have more than one... struct just to compute offsets with min 1 key
     } PACKED payload_t;
     payload_t *payload = (payload_t *)data;
-    if (length < sizeof(payload_t) || (length - offsetof(payload_t, old_keys)) % sizeof(payload->old_keys) != 0) {
+    uint8_t old_key_count;
+    bool use_passwd;
+    if (!parse_t55xx_write_keys(data, length, offsetof(payload_t, old_keys), &old_key_count, &use_passwd)) {
         return data_frame_make(cmd, STATUS_PAR_ERR, 0, NULL);
     }
 
-    status = write_em410x_electra_to_t55xx(payload->id, payload->new_key, payload->old_keys, (length - offsetof(payload_t, old_keys)) / sizeof(payload->old_keys));
+    status = write_em410x_electra_to_t55xx(payload->id, payload->new_key, payload->old_keys, old_key_count, use_passwd);
     return data_frame_make(cmd, status, 0, NULL);
 }
 
 static data_frame_tx_t *cmd_processor_hidprox_write_to_t55xx(uint16_t cmd, uint16_t status, uint16_t length, uint8_t *data) {
     typedef struct {
         uint8_t id[13];
-        uint8_t old_key[4];
-        uint8_t new_keys[4]; // we can have more than one... struct just to compute offsets with min 1 key
+        uint8_t new_key[4];
+        uint8_t old_keys[4]; // we can have more than one... struct just to compute offsets with min 1 key
     } PACKED payload_t;
     payload_t *payload = (payload_t *)data;
-    if (length < sizeof(payload_t) || (length - offsetof(payload_t, new_keys)) % sizeof(payload->new_keys) != 0) {
+    uint8_t old_key_count;
+    bool use_passwd;
+    if (!parse_t55xx_write_keys(data, length, offsetof(payload_t, old_keys), &old_key_count, &use_passwd)) {
         return data_frame_make(cmd, STATUS_PAR_ERR, 0, NULL);
     }
 
@@ -729,7 +966,7 @@ static data_frame_tx_t *cmd_processor_hidprox_write_to_t55xx(uint16_t cmd, uint1
     cn = (cn << 32) | (bytes_to_num(payload->id + 6, 4));
     uint32_t il = payload->id[10];
     uint32_t oem = bytes_to_num(payload->id + 11, 2);
-    status = write_hidprox_to_t55xx(format, fc, cn, il, oem, payload->old_key, payload->new_keys, (length - offsetof(payload_t, new_keys)) / sizeof(payload->new_keys));
+    status = write_hidprox_to_t55xx(format, fc, cn, il, oem, payload->new_key, payload->old_keys, old_key_count, use_passwd);
     return data_frame_make(cmd, status, 0, NULL);
 }
 
@@ -753,6 +990,33 @@ static data_frame_tx_t *cmd_processor_ioprox_scan(uint16_t cmd, uint16_t status,
     return data_frame_make(cmd, STATUS_LF_TAG_OK, sizeof(card_data), card_data);
 }
 
+static data_frame_tx_t *cmd_processor_paradox_scan(uint16_t cmd, uint16_t status, uint16_t length, uint8_t *data) {
+    uint8_t card_data[LF_PARADOX_TAG_ID_SIZE] = {0};
+    status = scan_paradox(card_data);
+    if (status != STATUS_LF_TAG_OK) {
+        return data_frame_make(cmd, status, 0, NULL);
+    }
+    return data_frame_make(cmd, STATUS_LF_TAG_OK, sizeof(card_data), card_data);
+}
+
+static data_frame_tx_t *cmd_processor_paradox_write_to_t55xx(uint16_t cmd, uint16_t status, uint16_t length, uint8_t *data) {
+    typedef struct {
+        uint8_t card_data[LF_PARADOX_TAG_ID_SIZE];
+        uint8_t new_key[4];
+        uint8_t old_keys[4];
+    } PACKED payload_t;
+    payload_t *payload = (payload_t *)data;
+
+    uint8_t old_key_count;
+    bool use_passwd;
+    if (!parse_t55xx_write_keys(data, length, offsetof(payload_t, old_keys), &old_key_count, &use_passwd)) {
+        return data_frame_make(cmd, STATUS_PAR_ERR, 0, NULL);
+    }
+
+    status = write_paradox_to_t55xx(payload->card_data, payload->new_key, payload->old_keys, old_key_count, use_passwd);
+    return data_frame_make(cmd, status, 0, NULL);
+}
+
 static data_frame_tx_t *cmd_processor_ioprox_write_to_t55xx(uint16_t cmd, uint16_t status, uint16_t length, uint8_t *data) {
     typedef struct {
         uint8_t card_data[16];  // ioprox_codec_t->data layout: version, facility code, card number, raw8
@@ -762,20 +1026,19 @@ static data_frame_tx_t *cmd_processor_ioprox_write_to_t55xx(uint16_t cmd, uint16
 
     payload_t *payload = (payload_t *)data;
 
-    // Validate packet length
-    if (length < sizeof(payload_t) ||
-            (length - offsetof(payload_t, old_keys)) % sizeof(payload->old_keys) != 0) {
+    uint8_t old_key_count;
+    bool use_passwd;
+    if (!parse_t55xx_write_keys(data, length, offsetof(payload_t, old_keys), &old_key_count, &use_passwd)) {
         return data_frame_make(cmd, STATUS_PAR_ERR, 0, NULL);
     }
-
-    uint8_t old_cnt = (length - offsetof(payload_t, old_keys)) / sizeof(payload->old_keys);
 
     // Pass card_data (including raw8 at index 4-11) directly to the T55xx writer.
     status = write_ioprox_to_t55xx(
                  payload->card_data,
                  payload->new_key,
                  payload->old_keys,
-                 old_cnt
+                 old_key_count,
+                 use_passwd
              );
 
     return data_frame_make(cmd, status, 0, NULL);
@@ -848,11 +1111,13 @@ static data_frame_tx_t *cmd_processor_viking_write_to_t55xx(uint16_t cmd, uint16
         uint8_t old_keys[4]; // we can have more than one... struct just to compute offsets with min 1 key
     } PACKED payload_t;
     payload_t *payload = (payload_t *)data;
-    if (length < sizeof(payload_t) || (length - offsetof(payload_t, old_keys)) % sizeof(payload->old_keys) != 0) {
+    uint8_t old_key_count;
+    bool use_passwd;
+    if (!parse_t55xx_write_keys(data, length, offsetof(payload_t, old_keys), &old_key_count, &use_passwd)) {
         return data_frame_make(cmd, STATUS_PAR_ERR, 0, NULL);
     }
 
-    status = write_viking_to_t55xx(payload->id, payload->new_key, payload->old_keys, (length - offsetof(payload_t, old_keys)) / sizeof(payload->old_keys));
+    status = write_viking_to_t55xx(payload->id, payload->new_key, payload->old_keys, old_key_count, use_passwd);
     return data_frame_make(cmd, status, 0, NULL);
 }
 
@@ -864,10 +1129,12 @@ static data_frame_tx_t *cmd_processor_pac_write_to_t55xx(uint16_t cmd, uint16_t 
         uint8_t old_keys[4];
     } PACKED payload_t;
     payload_t *payload = (payload_t *)data;
-    if (length < sizeof(payload_t) || (length - offsetof(payload_t, old_keys)) % sizeof(payload->old_keys) != 0) {
+    uint8_t old_key_count;
+    bool use_passwd;
+    if (!parse_t55xx_write_keys(data, length, offsetof(payload_t, old_keys), &old_key_count, &use_passwd)) {
         return data_frame_make(cmd, STATUS_PAR_ERR, 0, NULL);
     }
-    status = write_pac_to_t55xx(payload->id, payload->new_key, payload->old_keys, (length - offsetof(payload_t, old_keys)) / sizeof(payload->old_keys));
+    status = write_pac_to_t55xx(payload->id, payload->new_key, payload->old_keys, old_key_count, use_passwd);
     return data_frame_make(cmd, status, 0, NULL);
 }
 
@@ -880,6 +1147,15 @@ static data_frame_tx_t *cmd_processor_jablotron_scan(uint16_t cmd, uint16_t stat
     return data_frame_make(cmd, STATUS_LF_TAG_OK, sizeof(card_buffer), card_buffer);
 }
 
+static data_frame_tx_t *cmd_processor_pyramid_scan(uint16_t cmd, uint16_t status, uint16_t length, uint8_t *data) {
+    uint8_t card_data[16] = {0};  // raw 128-bit Pyramid frame
+    status = scan_pyramid(card_data);
+    if (status != STATUS_LF_TAG_OK) {
+        return data_frame_make(cmd, status, 0, NULL);
+    }
+    return data_frame_make(cmd, STATUS_LF_TAG_OK, sizeof(card_data), card_data);
+}
+
 static data_frame_tx_t *cmd_processor_jablotron_write_to_t55xx(uint16_t cmd, uint16_t status, uint16_t length, uint8_t *data) {
     typedef struct {
         uint8_t id[5];
@@ -887,10 +1163,38 @@ static data_frame_tx_t *cmd_processor_jablotron_write_to_t55xx(uint16_t cmd, uin
         uint8_t old_keys[4];
     } PACKED payload_t;
     payload_t *payload = (payload_t *)data;
-    if (length < sizeof(payload_t) || (length - offsetof(payload_t, old_keys)) % sizeof(payload->old_keys) != 0) {
+    uint8_t old_key_count;
+    bool use_passwd;
+    if (!parse_t55xx_write_keys(data, length, offsetof(payload_t, old_keys), &old_key_count, &use_passwd)) {
         return data_frame_make(cmd, STATUS_PAR_ERR, 0, NULL);
     }
-    status = write_jablotron_to_t55xx(payload->id, payload->new_key, payload->old_keys, (length - offsetof(payload_t, old_keys)) / sizeof(payload->old_keys));
+    status = write_jablotron_to_t55xx(payload->id, payload->new_key, payload->old_keys, old_key_count, use_passwd);
+    return data_frame_make(cmd, status, 0, NULL);
+}
+
+static data_frame_tx_t *cmd_processor_indala_scan(uint16_t cmd, uint16_t status, uint16_t length, uint8_t *data) {
+    uint8_t card_buffer[LF_INDALA_TAG_ID_SIZE] = {0x00};
+    status = scan_indala(card_buffer);
+    if (status != STATUS_LF_TAG_OK) {
+        return data_frame_make(cmd, status, 0, NULL);
+    }
+    return data_frame_make(cmd, STATUS_LF_TAG_OK, sizeof(card_buffer), card_buffer);
+}
+
+static data_frame_tx_t *cmd_processor_indala_write_to_t55xx(uint16_t cmd, uint16_t status, uint16_t length, uint8_t *data) {
+    typedef struct {
+        uint8_t id[LF_INDALA_TAG_ID_SIZE];
+        uint8_t new_key[4];
+        uint8_t old_keys[4]; // we can have more than one... struct just to compute offsets with min 1 key
+    } PACKED payload_t;
+    payload_t *payload = (payload_t *)data;
+    uint8_t old_key_count;
+    bool use_passwd;
+    if (!parse_t55xx_write_keys(data, length, offsetof(payload_t, old_keys), &old_key_count, &use_passwd)) {
+        return data_frame_make(cmd, STATUS_PAR_ERR, 0, NULL);
+    }
+
+    status = write_indala_to_t55xx(payload->id, payload->new_key, payload->old_keys, old_key_count, use_passwd);
     return data_frame_make(cmd, status, 0, NULL);
 }
 
@@ -923,6 +1227,7 @@ static data_frame_tx_t *cmd_processor_lf_t55xx_write(uint16_t cmd, uint16_t stat
     status = lf_t55xx_write_block(p->block, word, passwd, use_pwd, page1);
     return data_frame_make(cmd, status, 0, NULL);
 }
+
 
 #define GENERIC_READ_LEN 800
 #define GENERIC_READ_TIMEOUT_MS 500
@@ -1258,13 +1563,13 @@ static data_frame_tx_t *cmd_processor_idteck_write_to_t55xx(uint16_t cmd, uint16
 
     payload_t *payload = (payload_t *)data;
 
-    if (length < sizeof(payload_t) ||
-        (length - offsetof(payload_t, old_keys)) % sizeof(payload->old_keys) != 0) {
+    uint8_t old_key_count;
+    bool use_passwd;
+    if (!parse_t55xx_write_keys(data, length, offsetof(payload_t, old_keys), &old_key_count, &use_passwd)) {
         return data_frame_make(cmd, STATUS_PAR_ERR, 0, NULL);
     }
 
-    uint8_t old_cnt = (length - offsetof(payload_t, old_keys)) / sizeof(payload->old_keys);
-    status = write_idteck_to_t55xx(payload->card_data, payload->new_key, payload->old_keys, old_cnt);
+    status = write_idteck_to_t55xx(payload->card_data, payload->new_key, payload->old_keys, old_key_count, use_passwd);
     return data_frame_make(cmd, status, 0, NULL);
 }
 #endif
@@ -1277,6 +1582,26 @@ static data_frame_tx_t *cmd_processor_ioprox_get_emu_id(uint16_t cmd, uint16_t s
     }
     tag_data_buffer_t *buffer = get_buffer_by_tag_type(TAG_TYPE_IOPROX);
     return data_frame_make(cmd, STATUS_SUCCESS, LF_IOPROX_TAG_ID_SIZE, buffer->buffer);
+}
+
+static data_frame_tx_t *cmd_processor_paradox_set_emu_id(uint16_t cmd, uint16_t status, uint16_t length, uint8_t *data) {
+    if (length != LF_PARADOX_TAG_ID_SIZE) {
+        return data_frame_make(cmd, STATUS_PAR_ERR, 0, NULL);
+    }
+    tag_data_buffer_t *buffer = get_buffer_by_tag_type(TAG_TYPE_PARADOX);
+    memcpy(buffer->buffer, data, LF_PARADOX_TAG_ID_SIZE);
+    tag_emulation_load_by_buffer(TAG_TYPE_PARADOX, false);
+    return data_frame_make(cmd, STATUS_SUCCESS, 0, NULL);
+}
+
+static data_frame_tx_t *cmd_processor_paradox_get_emu_id(uint16_t cmd, uint16_t status, uint16_t length, uint8_t *data) {
+    tag_slot_specific_type_t tag_types;
+    tag_emulation_get_specific_types_by_slot(tag_emulation_get_slot(), &tag_types);
+    if (tag_types.tag_lf != TAG_TYPE_PARADOX) {
+        return data_frame_make(cmd, STATUS_PAR_ERR, 0, data);
+    }
+    tag_data_buffer_t *buffer = get_buffer_by_tag_type(TAG_TYPE_PARADOX);
+    return data_frame_make(cmd, STATUS_SUCCESS, LF_PARADOX_TAG_ID_SIZE, buffer->buffer);
 }
 
 static data_frame_tx_t *cmd_processor_viking_set_emu_id(uint16_t cmd, uint16_t status, uint16_t length, uint8_t *data) {
@@ -1337,6 +1662,26 @@ static data_frame_tx_t *cmd_processor_jablotron_get_emu_id(uint16_t cmd, uint16_
     }
     tag_data_buffer_t *buffer = get_buffer_by_tag_type(TAG_TYPE_JABLOTRON);
     return data_frame_make(cmd, STATUS_SUCCESS, LF_JABLOTRON_TAG_ID_SIZE, buffer->buffer);
+}
+
+static data_frame_tx_t *cmd_processor_indala_set_emu_id(uint16_t cmd, uint16_t status, uint16_t length, uint8_t *data) {
+    if (length != LF_INDALA_TAG_ID_SIZE) {
+        return data_frame_make(cmd, STATUS_PAR_ERR, 0, NULL);
+    }
+    tag_data_buffer_t *buffer = get_buffer_by_tag_type(TAG_TYPE_INDALA);
+    memcpy(buffer->buffer, data, LF_INDALA_TAG_ID_SIZE);
+    tag_emulation_load_by_buffer(TAG_TYPE_INDALA, false);
+    return data_frame_make(cmd, STATUS_SUCCESS, 0, NULL);
+}
+
+static data_frame_tx_t *cmd_processor_indala_get_emu_id(uint16_t cmd, uint16_t status, uint16_t length, uint8_t *data) {
+    tag_slot_specific_type_t tag_types;
+    tag_emulation_get_specific_types_by_slot(tag_emulation_get_slot(), &tag_types);
+    if (tag_types.tag_lf != TAG_TYPE_INDALA) {
+        return data_frame_make(cmd, STATUS_PAR_ERR, 0, NULL);
+    }
+    tag_data_buffer_t *buffer = get_buffer_by_tag_type(TAG_TYPE_INDALA);
+    return data_frame_make(cmd, STATUS_SUCCESS, LF_INDALA_TAG_ID_SIZE, buffer->buffer);
 }
 
 static nfc_tag_14a_coll_res_reference_t *get_coll_res_data(bool write) {
@@ -1790,6 +2135,19 @@ static data_frame_tx_t *cmd_processor_mf1_set_prng_type(uint16_t cmd, uint16_t s
     return data_frame_make(cmd, STATUS_SUCCESS, 1, &data[0]);  // echo back the set value
 }
 
+static data_frame_tx_t *cmd_processor_mf1_get_strict_key_b_auth(uint16_t cmd, uint16_t status, uint16_t length, uint8_t *data) {
+    uint8_t enable = nfc_tag_mf1_is_strict_key_b_auth();
+    return data_frame_make(cmd, STATUS_SUCCESS, 1, &enable);
+}
+
+static data_frame_tx_t *cmd_processor_mf1_set_strict_key_b_auth(uint16_t cmd, uint16_t status, uint16_t length, uint8_t *data) {
+    if (length != 1 || data[0] > 1) {
+        return data_frame_make(cmd, STATUS_PAR_ERR, 0, NULL);
+    }
+    nfc_tag_mf1_set_strict_key_b_auth(data[0]);
+    return data_frame_make(cmd, STATUS_SUCCESS, 1, &data[0]);
+}
+
 static data_frame_tx_t *cmd_processor_mf1_get_gen1a_mode(uint16_t cmd, uint16_t status, uint16_t length, uint8_t *data) {
     uint8_t mode = nfc_tag_mf1_is_gen1a_magic_mode();
     return data_frame_make(cmd, STATUS_SUCCESS, 1, &mode);
@@ -1917,6 +2275,26 @@ static data_frame_tx_t *before_reader_run(uint16_t cmd, uint16_t status, uint16_
  * before reader run, reset reader and on antenna,
  * we must to wait some time, to init picc(power).
  */
+// BLE advertising drops the 125 kHz field for ~1.6 ms per event, which corrupts LF reads and writes.
+// Pause it for the whole LF command; nothing is paused while a client is connected.
+static bool m_lf_adv_paused = false;
+
+static data_frame_tx_t *before_lf_reader_run(uint16_t cmd, uint16_t status, uint16_t length, uint8_t *data) {
+    data_frame_tx_t *ret = before_reader_run(cmd, status, length, data);
+    if (ret == NULL) {
+        m_lf_adv_paused = advertising_pause();
+    }
+    return ret;
+}
+
+static data_frame_tx_t *after_lf_reader_run(uint16_t cmd, uint16_t status, uint16_t length, uint8_t *data) {
+    if (m_lf_adv_paused) {
+        m_lf_adv_paused = false;
+        advertising_resume();
+    }
+    return NULL;
+}
+
 static data_frame_tx_t *before_hf_reader_run(uint16_t cmd, uint16_t status, uint16_t length, uint8_t *data) {
     data_frame_tx_t *ret = before_reader_run(cmd, status, length, data);
     if (ret == NULL) {
@@ -2602,18 +2980,19 @@ static data_frame_tx_t *cmd_processor_hf14a_4_reader_apdu(uint16_t cmd, uint16_t
     }
 
     /* Copy data portion (strip PCB + CRC), then handle chaining */
-    uint8_t blk_num = 0;
     uint8_t resp_pcb = resp_buf[0];
     uint8_t dlen = resp_bytes - 3; /* subtract PCB(1) + CRC(2) */
     if (dlen > 0 && resp_chain_len + dlen < sizeof(resp_chain)) {
         memcpy(&resp_chain[resp_chain_len], &resp_buf[1], dlen);
         resp_chain_len += dlen;
     }
-    blk_num ^= 1;
 
-    /* ISO14443-4 chaining: PCB bit5 (0x20) set means more blocks follow */
-    while (resp_pcb & 0x20) {
-        uint8_t rack = 0xA2 | (resp_pcb & 0x01); /* R(ACK) block_num matches received I-block */
+    /* A card that splits a long answer sets the chaining bit, 0x10 (PCB_CHAIN in
+     * nfc_14a_4.c), in every block but the last. */
+    while (resp_pcb & 0x10) {
+        /* An R(ACK) asks the card for its next block. The R(ACK) carries that
+         * block's number (the received block number, inverted). */
+        uint8_t rack = 0xA2 | ((resp_pcb & 0x01) ^ 1);
         uint8_t rack_frame[3];
         rack_frame[0] = rack;
         crc_14a_append(rack_frame, 1);
@@ -2632,7 +3011,6 @@ static data_frame_tx_t *cmd_processor_hf14a_4_reader_apdu(uint16_t cmd, uint16_t
             memcpy(&resp_chain[resp_chain_len], &resp_buf[1], dlen);
             resp_chain_len += dlen;
         }
-        blk_num ^= 1;
     }
 
     return data_frame_make(cmd, STATUS_HF_TAG_OK, resp_chain_len, resp_chain);
@@ -2669,7 +3047,6 @@ static bool tcl_apdu_(
     crc_14a_calculate(rbuf, rb - 2u, crc);
     if (rbuf[rb - 2] != crc[0] || rbuf[rb - 1] != crc[1]) return false;
 
-    *blk_p ^= 1;
     uint8_t  resp_pcb  = rbuf[0];
     uint16_t chain_len = 0;
     uint8_t  dlen      = (uint8_t)(rb - 3u);
@@ -2681,7 +3058,9 @@ static bool tcl_apdu_(
     /* Handle card-side chaining ---------------------------------------- */
     uint16_t chain_rbits = 0;   /* hoisted: used in both WTX and R(ACK) paths */
     uint8_t  chain_st    = STATUS_HF_TAG_OK;
-    while (resp_pcb & 0x20u) {
+    /* A card that splits a long answer sets the chaining bit, 0x10 (PCB_CHAIN in
+     * nfc_14a_4.c), in every block but the last. */
+    while (resp_pcb & 0x10u) {
         if ((resp_pcb & 0xC0u) != 0x00u) {
             /* S-block: handle S(WTX), reject others.
              * Some Visa/MC cards send WTX (PCB=0xF2) before their FCI,
@@ -2713,9 +3092,10 @@ static bool tcl_apdu_(
             break; /* other S-blocks (DESELECT etc.): stop */
         }
 
-        /* R(ACK) block_num must match the received I-block's block_num */
+        /* An R(ACK) asks the card for its next block. The R(ACK) carries that
+         * block's number (the received block number, inverted). */
         uint8_t rf[3];
-        rf[0] = 0xA2u | (resp_pcb & 0x01u);
+        rf[0] = 0xA2u | ((resp_pcb & 0x01u) ^ 1u);
         crc_14a_append(rf, 1);
 
         /* Use bytes_transfer for chain R(ACK) — clear stale RxIRq first */
@@ -2738,6 +3118,9 @@ static bool tcl_apdu_(
         }
     }
 
+    /* The next command's block number is the last received block number, inverted.
+     * A chained answer changes the block number once per block, not once per command. */
+    if ((resp_pcb & 0xC0u) == 0x00u) *blk_p = (resp_pcb & 0x01u) ^ 1u;
     *rdata_ptr = chain_buf;
     *rlen_ptr  = chain_len;
     return chain_len > 0u;
@@ -3096,6 +3479,7 @@ static cmd_data_map_t m_data_cmd_map[] = {
     {    DATA_CMD_GET_ENABLED_SLOTS,            NULL,                        cmd_processor_get_enabled_slots,             NULL                   },
     {    DATA_CMD_DELETE_SLOT_SENSE_TYPE,       NULL,                        cmd_processor_delete_slot_sense_type,        NULL                   },
     {    DATA_CMD_GET_BATTERY_INFO,             NULL,                        cmd_processor_get_battery_info,              NULL                   },
+    {    DATA_CMD_GET_BATTERY_INFO_EX,          NULL,                        cmd_processor_get_battery_info_ex,           NULL                   },
     {    DATA_CMD_GET_BUTTON_PRESS_CONFIG,      NULL,                        cmd_processor_get_button_press_config,       NULL                   },
     {    DATA_CMD_SET_BUTTON_PRESS_CONFIG,      NULL,                        cmd_processor_set_button_press_config,       NULL                   },
     {    DATA_CMD_GET_LONG_BUTTON_PRESS_CONFIG, NULL,                        cmd_processor_get_long_button_press_config,  NULL                   },
@@ -3110,7 +3494,11 @@ static cmd_data_map_t m_data_cmd_map[] = {
     {    DATA_CMD_SET_BLE_PAIRING_ENABLE,       NULL,                        cmd_processor_set_ble_pairing_enable,        NULL                   },
     {    DATA_CMD_GET_SLEEP_TIMEOUT,            NULL,                        cmd_processor_get_sleep_timeout,             NULL                   },
     {    DATA_CMD_SET_SLEEP_TIMEOUT,            NULL,                        cmd_processor_set_sleep_timeout,             NULL                   },
+    {    DATA_CMD_GET_BLE_ADVERTISING_ENABLE,   NULL,                        cmd_processor_get_ble_advertising_enable,    NULL                   },
+    {    DATA_CMD_SET_BLE_ADVERTISING_ENABLE,   NULL,                        cmd_processor_set_ble_advertising_enable,    NULL                   },
     {    DATA_CMD_GET_ALL_SLOT_NICKS,           NULL,                        cmd_processor_get_all_slot_nicks,            NULL                   },
+    {    DATA_CMD_GET_LONG_PRESS_THRESHOLD,     NULL,                        cmd_processor_get_long_press_threshold,      NULL                   },
+    {    DATA_CMD_SET_LONG_PRESS_THRESHOLD,     NULL,                        cmd_processor_set_long_press_threshold,      NULL                   },
 
 #if defined(PROJECT_CHAMELEON_ULTRA)
 
@@ -3126,28 +3514,38 @@ static cmd_data_map_t m_data_cmd_map[] = {
     {    DATA_CMD_MF1_AUTH_ONE_KEY_BLOCK,       before_hf_reader_run,        cmd_processor_mf1_auth_one_key_block,        after_hf_reader_run    },
     {    DATA_CMD_MF1_READ_ONE_BLOCK,           before_hf_reader_run,        cmd_processor_mf1_read_one_block,            after_hf_reader_run    },
     {    DATA_CMD_MF1_WRITE_ONE_BLOCK,          before_hf_reader_run,        cmd_processor_mf1_write_one_block,           after_hf_reader_run    },
+    {    DATA_CMD_MF0_ULC_AUTH,                 before_hf_reader_run,        cmd_processor_mf0_ulc_auth,                  after_hf_reader_run    },
+    {    DATA_CMD_MF0_ULC_READ,                 before_hf_reader_run,        cmd_processor_mf0_ulc_read,                  after_hf_reader_run    },
+    {    DATA_CMD_MF0_ULC_WRITE,                before_hf_reader_run,        cmd_processor_mf0_ulc_write,                 after_hf_reader_run    },
+    {    DATA_CMD_MF0_ULC_SET_KEY,              before_hf_reader_run,        cmd_processor_mf0_ulc_set_key,               after_hf_reader_run    },
     {    DATA_CMD_HF14A_RAW,                    before_reader_run,           cmd_processor_hf14a_raw,                     NULL                   },
     {    DATA_CMD_MF1_MANIPULATE_VALUE_BLOCK,   before_hf_reader_run,        cmd_processor_mf1_manipulate_value_block,    after_hf_reader_run    },
     {    DATA_CMD_MF1_CHECK_KEYS_OF_SECTORS,    before_hf_reader_run,        cmd_processor_mf1_check_keys_of_sectors,     after_hf_reader_run    },
     {    DATA_CMD_MF1_HARDNESTED_ACQUIRE,       before_hf_reader_run,        cmd_processor_mf1_hardnested_nonces_acquire, after_hf_reader_run    },
     {    DATA_CMD_MF1_CHECK_KEYS_ON_BLOCK,      before_hf_reader_run,        cmd_processor_mf1_check_keys_on_block,       after_hf_reader_run    },
 
-    {    DATA_CMD_EM410X_SCAN,                  before_reader_run,           cmd_processor_em410x_scan,                   NULL                   },
-    {    DATA_CMD_EM410X_WRITE_TO_T55XX,        before_reader_run,           cmd_processor_em410x_write_to_t55xx,         NULL                   },
-    {    DATA_CMD_EM410X_ELECTRA_WRITE_TO_T55XX, before_reader_run,           cmd_processor_em410x_electra_write_to_t55xx, NULL                   },
-    {    DATA_CMD_HIDPROX_SCAN,                 before_reader_run,           cmd_processor_hidprox_scan,                  NULL                   },
-    {    DATA_CMD_HIDPROX_WRITE_TO_T55XX,       before_reader_run,           cmd_processor_hidprox_write_to_t55xx,        NULL                   },
-    {    DATA_CMD_VIKING_SCAN,                  before_reader_run,           cmd_processor_viking_scan,                   NULL                   },
-    {    DATA_CMD_VIKING_WRITE_TO_T55XX,        before_reader_run,           cmd_processor_viking_write_to_t55xx,         NULL                   },
-    {    DATA_CMD_IOPROX_SCAN,                  before_reader_run,           cmd_processor_ioprox_scan,                   NULL                   },
-    {    DATA_CMD_IOPROX_WRITE_TO_T55XX,        before_reader_run,           cmd_processor_ioprox_write_to_t55xx,         NULL                   },
-    {    DATA_CMD_PAC_SCAN,                     before_reader_run,           cmd_processor_pac_scan,                      NULL                   },
-    {    DATA_CMD_PAC_WRITE_TO_T55XX,           before_reader_run,           cmd_processor_pac_write_to_t55xx,            NULL                   },
-    {    DATA_CMD_JABLOTRON_SCAN,               before_reader_run,           cmd_processor_jablotron_scan,                NULL                   },
-    {    DATA_CMD_JABLOTRON_WRITE_TO_T55XX,     before_reader_run,           cmd_processor_jablotron_write_to_t55xx,      NULL                   },
-    {    DATA_CMD_IDTECK_WRITE_TO_T55XX,        before_reader_run,           cmd_processor_idteck_write_to_t55xx,         NULL                   },
-    {    DATA_CMD_LF_T55XX_WRITE,               before_reader_run,           cmd_processor_lf_t55xx_write,                NULL                   },
-    {    DATA_CMD_ADC_GENERIC_READ,             before_reader_run,           cmd_processor_generic_read,                  NULL                   },
+    {    DATA_CMD_EM410X_SCAN,                  before_lf_reader_run,        cmd_processor_em410x_scan,                   after_lf_reader_run    },
+    {    DATA_CMD_EM410X_WRITE_TO_T55XX,        before_lf_reader_run,        cmd_processor_em410x_write_to_t55xx,         after_lf_reader_run    },
+    {    DATA_CMD_EM410X_ELECTRA_WRITE_TO_T55XX, before_lf_reader_run,        cmd_processor_em410x_electra_write_to_t55xx, after_lf_reader_run    },
+    {    DATA_CMD_HIDPROX_SCAN,                 before_lf_reader_run,        cmd_processor_hidprox_scan,                  after_lf_reader_run    },
+    {    DATA_CMD_HIDPROX_WRITE_TO_T55XX,       before_lf_reader_run,        cmd_processor_hidprox_write_to_t55xx,        after_lf_reader_run    },
+    {    DATA_CMD_VIKING_SCAN,                  before_lf_reader_run,        cmd_processor_viking_scan,                   after_lf_reader_run    },
+    {    DATA_CMD_VIKING_WRITE_TO_T55XX,        before_lf_reader_run,        cmd_processor_viking_write_to_t55xx,         after_lf_reader_run    },
+    {    DATA_CMD_IOPROX_SCAN,                  before_lf_reader_run,        cmd_processor_ioprox_scan,                   after_lf_reader_run    },
+    {    DATA_CMD_IOPROX_WRITE_TO_T55XX,        before_lf_reader_run,        cmd_processor_ioprox_write_to_t55xx,         after_lf_reader_run    },
+    {    DATA_CMD_PAC_SCAN,                     before_lf_reader_run,        cmd_processor_pac_scan,                      after_lf_reader_run    },
+    {    DATA_CMD_PAC_WRITE_TO_T55XX,           before_lf_reader_run,        cmd_processor_pac_write_to_t55xx,            after_lf_reader_run    },
+    {    DATA_CMD_JABLOTRON_SCAN,               before_lf_reader_run,        cmd_processor_jablotron_scan,                after_lf_reader_run    },
+    {    DATA_CMD_JABLOTRON_WRITE_TO_T55XX,     before_lf_reader_run,        cmd_processor_jablotron_write_to_t55xx,      after_lf_reader_run    },
+    {    DATA_CMD_PARADOX_SCAN,                 before_lf_reader_run,        cmd_processor_paradox_scan,                  after_lf_reader_run    },
+    {    DATA_CMD_PARADOX_WRITE_TO_T55XX,       before_lf_reader_run,        cmd_processor_paradox_write_to_t55xx,        after_lf_reader_run    },
+    {    DATA_CMD_PYRAMID_SCAN,                 before_lf_reader_run,        cmd_processor_pyramid_scan,                  after_lf_reader_run    },
+    {    DATA_CMD_IDTECK_WRITE_TO_T55XX,        before_lf_reader_run,        cmd_processor_idteck_write_to_t55xx,         after_lf_reader_run    },
+    {    DATA_CMD_INDALA_SCAN,                  before_lf_reader_run,        cmd_processor_indala_scan,                   after_lf_reader_run    },
+    {    DATA_CMD_INDALA_WRITE_TO_T55XX,        before_lf_reader_run,        cmd_processor_indala_write_to_t55xx,         after_lf_reader_run    },
+    {    DATA_CMD_LF_T55XX_WRITE,               before_lf_reader_run,        cmd_processor_lf_t55xx_write,                after_lf_reader_run    },
+    {    DATA_CMD_LF_T55XX_WRITE_FEATURES,      NULL,                        cmd_processor_lf_t55xx_write_features,       NULL                   },
+    {    DATA_CMD_ADC_GENERIC_READ,             before_lf_reader_run,        cmd_processor_generic_read,                  after_lf_reader_run    },
 
     {    DATA_CMD_HF14A_SET_FIELD_ON,           before_reader_run,           cmd_processor_hf14a_set_field_on,            NULL                   },
     {    DATA_CMD_HF14A_SET_FIELD_OFF,          before_reader_run,           cmd_processor_hf14a_set_field_off,           NULL                   },
@@ -3157,8 +3555,8 @@ static cmd_data_map_t m_data_cmd_map[] = {
 
     {    DATA_CMD_IOPROX_DECODE_RAW,            NULL,                        cmd_processor_ioprox_decode_raw,             NULL                   },
     {    DATA_CMD_IOPROX_COMPOSE_ID,            NULL,                        cmd_processor_ioprox_compose_id,             NULL                   },
-    {    DATA_CMD_EM4X05_SCAN,                  before_reader_run,           cmd_processor_em4x05_scan,                   NULL                   },
-    {    DATA_CMD_LF_SNIFF,                     before_reader_run,           cmd_processor_lf_sniff,                      NULL                   },
+    {    DATA_CMD_EM4X05_SCAN,                  before_lf_reader_run,        cmd_processor_em4x05_scan,                   after_lf_reader_run    },
+    {    DATA_CMD_LF_SNIFF,                     before_lf_reader_run,        cmd_processor_lf_sniff,                      after_lf_reader_run    },
     {    DATA_CMD_HF14A_SNIFF,                  NULL,                        cmd_processor_hf14a_sniff,                   NULL                   },
     {    DATA_CMD_HF14A_AUTH_TRACE,             before_hf_reader_run,        cmd_processor_hf14a_auth_trace,              after_hf_reader_run    },
 
@@ -3176,6 +3574,8 @@ static cmd_data_map_t m_data_cmd_map[] = {
     {    DATA_CMD_MF1_GET_EMULATOR_CONFIG,      NULL,                        cmd_processor_mf1_get_emulator_config,       NULL                   },
     {    DATA_CMD_MF1_GET_PRNG_TYPE,            NULL,                        cmd_processor_mf1_get_prng_type,             NULL                   },
     {    DATA_CMD_MF1_SET_PRNG_TYPE,            NULL,                        cmd_processor_mf1_set_prng_type,             NULL                   },
+    {    DATA_CMD_MF1_GET_STRICT_KEY_B_AUTH,    NULL,                        cmd_processor_mf1_get_strict_key_b_auth,     NULL                   },
+    {    DATA_CMD_MF1_SET_STRICT_KEY_B_AUTH,    NULL,                        cmd_processor_mf1_set_strict_key_b_auth,     NULL                   },
     {    DATA_CMD_MF1_GET_GEN1A_MODE,           NULL,                        cmd_processor_mf1_get_gen1a_mode,            NULL                   },
     {    DATA_CMD_MF1_SET_GEN1A_MODE,           NULL,                        cmd_processor_mf1_set_gen1a_mode,            NULL                   },
     {    DATA_CMD_MF1_GET_GEN2_MODE,            NULL,                        cmd_processor_mf1_get_gen2_mode,             NULL                   },
@@ -3219,12 +3619,16 @@ static cmd_data_map_t m_data_cmd_map[] = {
     {    DATA_CMD_PAC_GET_EMU_ID,                 NULL,                      cmd_processor_pac_get_emu_id,                NULL                   },
     {    DATA_CMD_JABLOTRON_SET_EMU_ID,           NULL,                      cmd_processor_jablotron_set_emu_id,          NULL                   },
     {    DATA_CMD_JABLOTRON_GET_EMU_ID,           NULL,                      cmd_processor_jablotron_get_emu_id,          NULL                   },
+    {    DATA_CMD_PARADOX_SET_EMU_ID,             NULL,                      cmd_processor_paradox_set_emu_id,             NULL                   },
+    {    DATA_CMD_PARADOX_GET_EMU_ID,             NULL,                      cmd_processor_paradox_get_emu_id,             NULL                   },
     {    DATA_CMD_IDTECK_SET_EMU_ID,              NULL,                      cmd_processor_idteck_set_emu_id,             NULL                   },
     {    DATA_CMD_IDTECK_GET_EMU_ID,              NULL,                      cmd_processor_idteck_get_emu_id,             NULL                   },
 
     {    DATA_CMD_SEOS_READ_EMU_DATA,             NULL,                      cmd_processor_seos_read_emu_data,            NULL                   },
     {    DATA_CMD_SEOS_WRITE_EMU_DATA,            NULL,                      cmd_processor_seos_write_emu_data,           NULL                   },
     {    DATA_CMD_SEOS_WRITE_EMU_KEYS,            NULL,                      cmd_processor_seos_write_emu_keys,           NULL                   },
+    {    DATA_CMD_INDALA_SET_EMU_ID,              NULL,                      cmd_processor_indala_set_emu_id,             NULL                   },
+    {    DATA_CMD_INDALA_GET_EMU_ID,              NULL,                      cmd_processor_indala_get_emu_id,             NULL                   },
 
     /* ISO14443-4 T=CL emulation */
 #if defined(PROJECT_CHAMELEON_ULTRA)

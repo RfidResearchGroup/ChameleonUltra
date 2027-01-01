@@ -39,6 +39,7 @@ class Command(enum.IntEnum):
     DELETE_SLOT_SENSE_TYPE = 1024
 
     GET_BATTERY_INFO = 1025
+    GET_BATTERY_INFO_EX = 1043
 
     GET_BUTTON_PRESS_CONFIG = 1026
     SET_BUTTON_PRESS_CONFIG = 1027
@@ -60,6 +61,11 @@ class Command(enum.IntEnum):
     GET_SLEEP_TIMEOUT = 1039
     SET_SLEEP_TIMEOUT = 1040
 
+    GET_LONG_PRESS_THRESHOLD = 1041
+    SET_LONG_PRESS_THRESHOLD = 1042
+    GET_BLE_ADVERTISING_ENABLE = 1044
+    SET_BLE_ADVERTISING_ENABLE = 1045
+
     HF14A_SCAN = 2000
     MF1_DETECT_SUPPORT = 2001
     MF1_DETECT_PRNG = 2002
@@ -71,6 +77,10 @@ class Command(enum.IntEnum):
     MF1_READ_ONE_BLOCK = 2008
     MF1_WRITE_ONE_BLOCK = 2009
     HF14A_RAW = 2010
+    MF0_ULC_AUTH = 2018
+    MF0_ULC_READ = 2019
+    MF0_ULC_WRITE = 2021
+    MF0_ULC_SET_KEY = 2022
     HF14A_SCAN_KEEP = 2016
     HF14A_AUTH_TRACE = 2017
     MF1_MANIPULATE_VALUE_BLOCK = 2011
@@ -100,6 +110,10 @@ class Command(enum.IntEnum):
     IDTECK_WRITE_TO_T55XX = 3018
     JABLOTRON_SCAN = 3019
     JABLOTRON_WRITE_TO_T55XX = 3020
+    PYRAMID_SCAN = 3021
+    PARADOX_SCAN = 3022
+    PARADOX_WRITE_TO_T55XX = 3023
+    LF_T55XX_WRITE_FEATURES = 3028  # provisional ID
 
     MF1_WRITE_EMU_BLOCK_DATA = 4000
     HF14A_SET_ANTI_COLL_DATA = 4001
@@ -154,6 +168,9 @@ class Command(enum.IntEnum):
     SEOS_WRITE_EMU_DATA = 4043
     SEOS_WRITE_EMU_KEYS = 4044
 
+    MF1_GET_STRICT_KEY_B_AUTH = 4045
+    MF1_SET_STRICT_KEY_B_AUTH = 4046
+
     # ISO14443-4 T=CL emulation
     HF14A_4_APDU_RECV = 6000
     HF14A_4_APDU_SEND = 6001
@@ -176,6 +193,12 @@ class Command(enum.IntEnum):
     JABLOTRON_GET_EMU_ID = 5011
     IDTECK_SET_EMU_ID = 5012
     IDTECK_GET_EMU_ID = 5013
+    PARADOX_SET_EMU_ID = 5014
+    PARADOX_GET_EMU_ID = 5015
+    INDALA_SET_EMU_ID = 5016
+    INDALA_GET_EMU_ID = 5017
+    INDALA_SCAN = 3026
+    INDALA_WRITE_TO_T55XX = 3027
     EM4X05_SCAN = 3030
     EM4X05_READSNIFF = 3032
     LF_SNIFF = 3031
@@ -322,11 +345,12 @@ class TagSpecificType(enum.IntEnum):
     # FSK Tag-Talk-First      200
     HIDProx = 200
     ioProx = 201
+    Pyramid = 202
     # AWID
-    # Paradox
+    Paradox = 203
 
     # PSK Tag-Talk-First      300
-    # Indala
+    Indala = 300
     # Keri
     # NexWatch
     IDTECK = 310
@@ -409,6 +433,10 @@ class TagSpecificType(enum.IntEnum):
             return "HIDProx"
         elif self == TagSpecificType.ioProx:
             return "ioProx"
+        elif self == TagSpecificType.Paradox:
+            return "Paradox"
+        elif self == TagSpecificType.Pyramid:
+            return "Farpointe/Pyramid"
         elif self == TagSpecificType.PAC:
             return "PAC/Stanley"
         elif self == TagSpecificType.Viking:
@@ -417,6 +445,8 @@ class TagSpecificType(enum.IntEnum):
             return "Jablotron"
         elif self == TagSpecificType.IDTECK:
             return "IDTECK"
+        elif self == TagSpecificType.Indala:
+            return "Indala"
         elif self == TagSpecificType.MIFARE_Mini:
             return "Mifare Mini"
         elif self == TagSpecificType.MIFARE_1024:
@@ -625,6 +655,15 @@ class MfcValueBlockOperator(enum.IntEnum):
     DECREMENT = 0xC0
     INCREMENT = 0xC1
     RESTORE = 0xC2
+
+
+@enum.unique
+class BatteryHealth(enum.IntEnum):
+    CRITICAL = 0
+    LOW = 1
+    FAIR = 2
+    GOOD = 3
+    EXCELLENT = 4
 
 
 @enum.unique

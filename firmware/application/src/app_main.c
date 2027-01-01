@@ -13,7 +13,10 @@
 #include "nrf_drv_gpiote.h"
 #include "nrf_drv_rng.h"
 #include "nfc_mf1.h"         // for nfc_tag_mf1_prng_seed
+#include "nrf_clock.h"
 #include "nrf_power.h"
+#include "nrf_rng.h"
+#include "nrf_sdh.h"
 #include "nrf_pwr_mgmt.h"
 #include "nrfx_nfct.h"
 #include "nrfx_power.h"
@@ -32,6 +35,7 @@ NRF_LOG_MODULE_REGISTER();
 #include "bsp_time.h"
 #include "bsp_wdt.h"
 #include "dataframe.h"
+#include "battery_health.h"
 #include "fds_util.h"
 #include "hex_utils.h"
 #include "rfid_main.h"
@@ -48,6 +52,7 @@ NRF_LOG_MODULE_REGISTER();
 
 // Defining soft timers
 APP_TIMER_DEF(m_button_check_timer); // Timer for button debounce
+#define BATTERY_STATUS_DISPLAY_DURATION_MS  5000U
 
 static uint32_t m_last_btn_press = 0;
 
@@ -60,6 +65,16 @@ static bool m_is_b_btn_release = false;
 static bool m_is_a_btn_release = false;
 
 static bool m_system_off_processing = false;
+static bool m_battery_status_display_active = false;
+static uint32_t m_battery_status_display_started_at = 0;
+static uint8_t m_battery_status_display_leds = 0;
+extern bool g_usb_led_marquee_enable;
+
+static void battery_status_display_restore_slot(void);
+static void battery_status_display_stop(void);
+static bool battery_status_display_cancel_on_button(void);
+static void battery_status_display_on_button_cancel(void);
+static void play_power_on_animation(uint8_t slot, uint8_t dir, uint8_t color);
 
 // NFC field generator state
 volatile bool m_is_field_on = false;
@@ -69,7 +84,13 @@ static uint32_t m_reset_source;
 static uint32_t m_gpregret_val;
 
 #define GPREGRET_CLEAR_VALUE_DEFAULT (0xFFFFFFFFUL)
-#define RESET_ON_LF_FIELD_EXISTS_Msk (1UL)
+
+// Bit 1 not 0, because the bootloader clears bit 0 as part of BOOTLOADER_SKIP_CRC
+#define RESET_ON_LF_FIELD_EXISTS_Msk (2UL)
+
+// SDK BOOTLOADER_DFU_SKIP_CRC: skip CRC on the next boot
+// Without this set it only skips CRC for a wake caused by a button press
+#define BOOTLOADER_SKIP_CRC          (0xA9UL)
 
 extern bool g_is_low_battery_shutdown;
 
@@ -230,7 +251,7 @@ static void timer_button_event_handle(void *arg) {
         uint32_t now = app_timer_cnt_get();
         uint32_t ticks = app_timer_cnt_diff_compute(now, m_last_btn_press);
 
-        bool is_long_press = ticks > APP_TIMER_TICKS(1000);
+        bool is_long_press = ticks > APP_TIMER_TICKS(settings_get_long_press_threshold());
 
         if (pin == BUTTON_1 && m_is_b_btn_press == true) {
             // If button is disabled, we can't dispatch key event.
@@ -410,11 +431,15 @@ static void system_off_enter(void) {
         nrf_drv_lpcomp_disable();
         // Set the reason for Reset. After restarting, you need to get this reason to avoid misjudgment from the source of wake up.
         sd_power_gpregret_clr(1, GPREGRET_CLEAR_VALUE_DEFAULT);
-        sd_power_gpregret_set(1, RESET_ON_LF_FIELD_EXISTS_Msk);
+        sd_power_gpregret_set(1, RESET_ON_LF_FIELD_EXISTS_Msk | BOOTLOADER_SKIP_CRC);
         // Trigger the RESET awakening system, restart the emulation process
         nrf_pwr_mgmt_shutdown(NRF_PWR_MGMT_SHUTDOWN_RESET);
         return;
     };
+
+    // Set the bootloader to skip the CRC because the flash cannot change while in system-off mode
+    sd_power_gpregret_clr(1, GPREGRET_CLEAR_VALUE_DEFAULT);
+    sd_power_gpregret_set(1, BOOTLOADER_SKIP_CRC);
 
     // Last call, gate is closing
     NRF_LOG_FLUSH();
@@ -435,6 +460,49 @@ static void system_off_enter(void) {
     // jlink connection, power consumption will rise, and hibernation will also be stuck in this step.
     while (1)
         NRF_LOG_PROCESS();
+}
+
+/**
+ * @brief Start the LFXO early. The SoftDevice waits for the LFXO when it is enabled.
+ */
+static void lfclk_start(void) {
+    nrf_clock_lf_src_set((nrf_clock_lfclk_t)NRF_SDH_CLOCK_LF_SRC);
+    nrf_clock_task_trigger(NRF_CLOCK_TASK_LFCLKSTART);
+}
+
+/**
+ * @brief Wait until the LFXO drives LFCLK, instead of the RC oscillator it runs from while the LFXO starts,
+ * so that enabling the SoftDevice doesn't block the emulation interrupt handlers while it waits. Max 1 second.
+ */
+static void lfclk_wait(void) {
+    for (uint32_t i = 0; i < 10000; i++) {
+        uint32_t stat = NRF_CLOCK->LFCLKSTAT;
+        if ((stat & CLOCK_LFCLKSTAT_STATE_Msk) &&
+            ((stat & CLOCK_LFCLKSTAT_SRC_Msk) >> CLOCK_LFCLKSTAT_SRC_Pos) == NRF_SDH_CLOCK_LF_SRC) {
+            return;
+        }
+        nrf_delay_us(100);
+    }
+}
+
+/**
+ * @brief Seed rand() and the MIFARE Classic nonces before emulating, so an early reader doesn't get the same nonces
+ * every wake. This reads the RNG directly, which is only allowed before the SoftDevice is enabled.
+ * rng_drv_and_srand_init() re-seeds later.
+ */
+static void rng_seed_early(void) {
+    uint32_t seed = 0;
+    nrf_rng_event_clear(NRF_RNG_EVENT_VALRDY);
+    nrf_rng_task_trigger(NRF_RNG_TASK_START);
+    for (int i = 0; i < 4; i++) {
+        while (!nrf_rng_event_get(NRF_RNG_EVENT_VALRDY)) {
+        }
+        nrf_rng_event_clear(NRF_RNG_EVENT_VALRDY);
+        seed = (seed << 8) | nrf_rng_random_value_get();
+    }
+    nrf_rng_task_trigger(NRF_RNG_TASK_STOP);
+    srand(seed);
+    nfc_tag_mf1_prng_seed(seed);
 }
 
 /**
@@ -484,8 +552,8 @@ static void check_wakeup_src(void) {
         // The indicator of the current card slot lights up at the end of the animation
         light_up_by_slot();
 
-        // If no operation follows, wait for the timeout and then deep hibernate
-        sleep_timer_start(SLEEP_DELAY_MS_BUTTON_WAKEUP);
+        // If no operation follows, wait for the configured timeout and then deep hibernate
+        sleep_timer_start(settings_get_sleep_timeout());
     } else if ((m_reset_source & (NRF_POWER_RESETREAS_NFC_MASK | NRF_POWER_RESETREAS_LPCOMP_MASK)) ||
                (m_gpregret_val & RESET_ON_LF_FIELD_EXISTS_Msk)) {
         NRF_LOG_INFO("WakeUp from rfid field");
@@ -503,8 +571,7 @@ static void check_wakeup_src(void) {
             }
         }
 
-        // It is currently the wake-up system of the emulation card event, we can make the strong lights on the field first
-        TAG_FIELD_LED_ON();
+        // The LF and HF field handlers turn on the field LED if they detect a field
 
         uint8_t animation_config = settings_get_animation_config();
         if (animation_config == SettingsAnimationModeFull) {
@@ -595,7 +662,41 @@ static void cycle_slot(bool dec) {
     apply_slot_change(slot_now, slot_new);
 }
 
+static void battery_status_display_restore_slot(void) {
+    uint8_t slot = tag_emulation_get_slot();
+    uint8_t color = get_color_by_slot(slot);
+    uint8_t dir = slot > 3 ? 1 : 0;
+
+    rgb_marquee_stop();
+    set_slot_light_color(color);
+    uint32_t *led_pins = hw_get_led_array();
+    for (int i = m_battery_status_display_leds; i > 0; i--) {
+        nrf_gpio_pin_clear(led_pins[i - 1]);
+        bsp_delay_ms(50);
+    }
+    play_power_on_animation(slot, dir, color);
+}
+
+static void battery_status_display_stop(void) {
+    battery_status_display_restore_slot();
+    m_battery_status_display_active = false;
+}
+
 static void show_battery(void) {
+    static const uint8_t health_colors[] = {
+        RGB_RED,
+        RGB_YELLOW,
+        RGB_YELLOW,
+        RGB_GREEN,
+        RGB_CYAN,
+    };
+    static const uint8_t health_blinks[] = {
+        2U,
+        1U,
+        0U,
+        0U,
+        0U,
+    };
     rgb_marquee_stop();
     uint32_t *led_pins = hw_get_led_array();
     // if still in the first 4s after boot, blink red while waiting for battery info
@@ -610,19 +711,102 @@ static void show_battery(void) {
         }
         bsp_delay_ms(100);
     }
-    // ok we have data, show level with cyan LEDs
+    battery_health_t battery_health = battery_health_from_measurement(
+        batt_lvl_in_milli_volts,
+        percentage_batt_lvl);
+    uint8_t health_index = battery_health_to_code(battery_health);
+    uint8_t fill_color = health_colors[health_index];
+    uint8_t extra_blinks = health_blinks[health_index];
+
+    // ok we have data, show the level using a color that reflects the health
     for (int i = 0; i < RGB_LIST_NUM; i++) {
         nrf_gpio_pin_clear(led_pins[i]);
     }
-    set_slot_light_color(RGB_CYAN);
-    uint8_t nleds = (percentage_batt_lvl * 2) / 25; // 0->7 (8 for 100% but this is ignored)
+    set_slot_light_color(fill_color);
+    uint8_t nleds = (percentage_batt_lvl * RGB_LIST_NUM + 99U) / 100U;
+    if (nleds > RGB_LIST_NUM) {
+        nleds = RGB_LIST_NUM;
+    }
     for (int i = 0; i < RGB_LIST_NUM; i++) {
-        if (i <= nleds) {
+        if (i < nleds) {
             nrf_gpio_pin_set(led_pins[i]);
             bsp_delay_ms(50);
         }
     }
-    // nothing special to finish, we wait for sleep or slot change
+    if (extra_blinks > 0U) {
+        for (uint8_t blink = 0U; blink < extra_blinks; blink++) {
+            bsp_delay_ms(180);
+            for (int i = 0; i < RGB_LIST_NUM; i++) {
+                nrf_gpio_pin_clear(led_pins[i]);
+            }
+            bsp_delay_ms(140);
+            for (int i = 0; i < RGB_LIST_NUM; i++) {
+                if (i < nleds) {
+                    nrf_gpio_pin_set(led_pins[i]);
+                }
+            }
+        }
+    }
+    m_battery_status_display_leds = nleds;
+    m_battery_status_display_active = true;
+    m_battery_status_display_started_at = app_timer_cnt_get();
+}
+
+static void play_power_on_animation(uint8_t slot, uint8_t dir, uint8_t color) {
+    uint8_t animation_config = settings_get_animation_config();
+    if (animation_config == SettingsAnimationModeFull) {
+        rgb_marquee_sweep_to(color, !dir, 11);
+        rgb_marquee_sweep_to(color, dir, 11);
+        rgb_marquee_sweep_to(color, !dir, dir ? slot : 7 - slot);
+    } else if (animation_config == SettingsAnimationModeMinimal) {
+        rgb_marquee_sweep_to(color, !dir, dir ? slot : 7 - slot);
+    } else if (animation_config == SettingsAnimationModeSymmetric) {
+        rgb_marquee_symmetric_out(color, slot);
+    }
+
+    set_slot_light_color(color);
+    light_up_by_slot();
+}
+
+static void battery_status_display_process(void) {
+    if (!m_battery_status_display_active) {
+        return;
+    }
+
+    if (battery_status_display_cancel_on_button()) {
+        battery_status_display_on_button_cancel();
+        return;
+    }
+
+    uint32_t now = app_timer_cnt_get();
+    if (app_timer_cnt_diff_compute(now, m_battery_status_display_started_at) >= APP_TIMER_TICKS(BATTERY_STATUS_DISPLAY_DURATION_MS)) {
+        battery_status_display_stop();
+    }
+}
+
+static bool battery_status_display_cancel_on_button(void) {
+    if (!m_battery_status_display_active) {
+        return false;
+    }
+
+    if (!(m_is_a_btn_release || m_is_b_btn_release)) {
+        return false;
+    }
+
+    m_is_a_btn_release = false;
+    m_is_b_btn_release = false;
+    m_is_a_btn_press = false;
+    m_is_b_btn_press = false;
+    m_is_btn_long_press = false;
+    battery_status_display_stop();
+    return true;
+}
+
+static void battery_status_display_on_button_cancel(void) {
+    g_usb_led_marquee_enable = false;
+    if (!m_is_field_on) {
+        sleep_timer_start(SLEEP_DELAY_MS_BUTTON_CLICK);
+    }
 }
 
 #if defined(PROJECT_CHAMELEON_ULTRA)
@@ -667,6 +851,8 @@ static void btn_fn_copy_lf(uint8_t slot, tag_specific_type_t type) {
     uint8_t id_buffer[16] = {0x00};
     uint8_t status = STATUS_LF_TAG_NO_FOUND;
     uint8_t *data = NULL;
+    // Pause BLE advertising for the read, as before_lf_reader_run() does for LF commands.
+    bool adv_paused = advertising_pause();
     switch (type) {
         case TAG_TYPE_HID_PROX:
             status = scan_hidprox(id_buffer, 0);
@@ -676,6 +862,11 @@ static void btn_fn_copy_lf(uint8_t slot, tag_specific_type_t type) {
         case TAG_TYPE_IOPROX:
             status = scan_ioprox(id_buffer, 0);
             size = LF_IOPROX_TAG_ID_SIZE;
+            data = id_buffer;
+            break;
+        case TAG_TYPE_PARADOX:
+            status = scan_paradox(id_buffer);
+            size = LF_PARADOX_TAG_ID_SIZE;
             data = id_buffer;
             break;
         case TAG_TYPE_EM410X:
@@ -708,6 +899,9 @@ static void btn_fn_copy_lf(uint8_t slot, tag_specific_type_t type) {
         default:
             NRF_LOG_ERROR("Unsupported LF tag type")
             offline_status_error();
+    }
+    if (adv_paused) {
+        advertising_resume();
     }
 
     if (status == STATUS_LF_TAG_OK) {
@@ -916,10 +1110,13 @@ static void run_button_function_by_settings(settings_button_function_t sbf) {
 
 /**@brief button press event process
  */
-extern bool g_usb_led_marquee_enable;
 static void button_press_process(void) {
     // Make sure that one of the AB buttons has a click event
     if (m_is_b_btn_release || m_is_a_btn_release) {
+        if (battery_status_display_cancel_on_button()) {
+            battery_status_display_on_button_cancel();
+            return;
+        }
         if (m_is_a_btn_release) {
             if (!m_is_btn_long_press) {
                 run_button_function_by_settings(settings_get_button_press_config('a'));
@@ -1011,9 +1208,9 @@ int main(void) {
     app_timers_init();        // Initialize soft timer
     power_management_init();  // Power management initialization
     usb_cdc_init();           // USB cdc emulation initialization
-    ble_slave_init();         // Bluetooth protocol stack initialization
+    lfclk_start();            // Start the LFXO; the SoftDevice waits for it
 
-    rng_drv_and_srand_init(); // Random number generator initialization
+    rng_seed_early();         // Seed rand() and the MIFARE Classic nonces before emulating
     bsp_timer_init();         // Initialize timeout timer
     bsp_timer_start();        // Start BSP TIMER and prepare it for processing business logic
     button_init();            // Button initialization for handling business logic
@@ -1021,13 +1218,17 @@ int main(void) {
     tag_emulation_init();     // Analog card initialization
     rgb_marquee_init();       // Light effect initialization
 
+    tag_mode_enter();         // Enter card emulation mode by default, before Bluetooth starts as a reader may be waiting
+    lfclk_wait();             // Must come before ble_slave_init(), see lfclk_wait()
+
+    ble_slave_init();         // Bluetooth protocol stack initialization
+    rng_drv_and_srand_init(); // Random number generator initialization
     ble_passkey_init();       // init ble connect key.
 
     // cmd callback register
     on_data_frame_complete(on_data_frame_received);
 
     check_wakeup_src();       // Detect wake-up source and decide BLE broadcast and subsequent hibernation action according to the wake-up source
-    tag_mode_enter();         // Enter card emulation mode by default
 
     // usbd event listener
     APP_ERROR_CHECK(app_usbd_power_events_enable());
@@ -1038,16 +1239,19 @@ int main(void) {
     while (1) {
         // process lesc event
         lesc_event_process();
+        battery_status_display_process();
         // Button event process
         button_press_process();
 
 #if defined(PROJECT_CHAMELEON_ULTRA)
         // Field generator rainbow animation
-        field_generator_rainbow_loop();
+        if (!m_battery_status_display_active) {
+            field_generator_rainbow_loop();
+        }
 #endif
 
         // Led blink at usb status (only if field generator is off)
-        if (!m_is_field_on) {
+        if (!m_is_field_on && !m_battery_status_display_active) {
             blink_usb_led_status();
         }
 

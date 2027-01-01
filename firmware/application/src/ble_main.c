@@ -63,6 +63,7 @@ NRF_LOG_MODULE_REGISTER();
 #define MAX_CONN_PARAMS_UPDATE_COUNT    3                                           /**< Number of attempts before giving up the connection parameter negotiation. */
 
 #define BATTERY_LEVEL_MEAS_INTERVAL     APP_TIMER_TICKS(5000)                       /**< Battery level measurement interval (ticks). This value corresponds to N seconds. */
+#define BATTERY_LEVEL_RECHECK_DELAY     APP_TIMER_TICKS(1000)                       /**< Delay before the battery is read again after a 0% reading. */
 
 #define ADC_REF_VOLTAGE_IN_MILLIVOLTS  600  //!< Reference voltage (in milli volts) used by ADC while doing conversion.
 #define ADC_RES_12BIT                  16383 //!< Maximum digital value for 14-bit ADC conversion.
@@ -70,6 +71,7 @@ NRF_LOG_MODULE_REGISTER();
 #define ADC_CHANNEL                    0
 #define ADC_BUF_SIZE                   2048
 #define ADC_BUF_COUNT                  2
+#define LOW_BATT_SHUTDOWN_COUNT        2     //!< Number of consecutive 0% battery readings necessary to trigger a shutdown
 
 
 /**@brief Macro to convert the result of ADC conversion in millivolts.
@@ -82,6 +84,7 @@ NRF_LOG_MODULE_REGISTER();
         ((((ADC_VALUE) * ADC_REF_VOLTAGE_IN_MILLIVOLTS) / ADC_RES_12BIT) * ADC_PRE_SCALING_COMPENSATION)
 
 APP_TIMER_DEF(m_battery_timer_id);                                                  /**< Battery measurement timer. */
+APP_TIMER_DEF(m_battery_recheck_timer_id);                                          /**< One-shot timer that re-reads the battery after a 0% reading. */
 BLE_BAS_DEF(m_bas);                                                                 /**< Battery service instance. */
 BLE_NUS_DEF(m_nus, NRF_SDH_BLE_TOTAL_LINK_COUNT);                                   /**< BLE NUS service instance. */
 NRF_BLE_GATT_DEF(m_gatt);                                                           /**< GATT module instance. */
@@ -90,6 +93,7 @@ BLE_ADVERTISING_DEF(m_advertising);                                             
 
 uint16_t          batt_lvl_in_milli_volts = 0;
 uint8_t           percentage_batt_lvl = 0;
+static uint8_t    m_low_battery_count = 0;
 static nrf_saadc_value_t adc_buf[ADC_BUF_COUNT][ADC_BUF_SIZE];
 static uint16_t   m_conn_handle          = BLE_CONN_HANDLE_INVALID;                 /**< Handle of the current connection. */
 static uint16_t   m_ble_nus_max_data_len = BLE_GATT_ATT_MTU_DEFAULT - 3;            /**< Maximum length of data (in bytes) that can be transmitted to the peer by the Nordic UART service module. */
@@ -232,51 +236,71 @@ static void nrf_qwr_error_handler(uint32_t nrf_error) {
     APP_ERROR_HANDLER(nrf_error);
 }
 
-__INLINE uint32_t map(uint32_t x, uint32_t in_min, uint32_t in_max, uint32_t out_min, uint32_t out_max) {
-    return (uint32_t)(MIN((x - in_min) * (out_max - out_min) / (in_max - in_min) + out_min, out_max));
+// The battery curve is calibrated against the lowest stable full-charge voltage
+// we have observed after unplugging USB and letting the cell settle. In issue
+// #334 the reported range looks like a typo and the plausible value is
+// 4160-4190 mV, so we use the conservative lower bound to keep 100% reachable.
+#define BATTERY_FULL_CHARGE_REFERENCE_MV  4160U
+#define BATTERY_CURVE_BASE_FULL_MV        4200U
+#define BATTERY_CURVE_SCALE(mv) \
+    ((uint32_t)(((uint32_t)(mv) * BATTERY_FULL_CHARGE_REFERENCE_MV + (BATTERY_CURVE_BASE_FULL_MV / 2U)) / BATTERY_CURVE_BASE_FULL_MV))
+
+static uint32_t map_clamped(uint32_t x, uint32_t in_min, uint32_t in_max, uint32_t out_min, uint32_t out_max) {
+    if (in_max <= in_min) {
+        return out_min;
+    }
+    if (x <= in_min) {
+        return out_min;
+    }
+    if (x >= in_max) {
+        return out_max;
+    }
+
+    return out_min + ((x - in_min) * (out_max - out_min)) / (in_max - in_min);
 }
 
-//Battery voltage to percentage calculation
+// Battery voltage to percentage calculation
 uint32_t BATVOL2PERCENT(uint16_t VOL) {
     // Based on https://github.com/RfidResearchGroup/ChameleonUltra/issues/167#issuecomment-1766908799
+    // and recalibrated from the issue #334 full-charge measurements.
+    const uint32_t p100vol = BATTERY_CURVE_SCALE(4200U);
 
 #if defined(PROJECT_CHAMELEON_ULTRA)
-// Ultra
-#define P100VOL 4200
-#define P80VOL  4034
-#define P60VOL  3904
-#define P40VOL  3824
-#define P20VOL  3754
-#define P5VOL   3644
+    // Ultra
+    const uint32_t p80vol = BATTERY_CURVE_SCALE(4034U);
+    const uint32_t p60vol = BATTERY_CURVE_SCALE(3904U);
+    const uint32_t p40vol = BATTERY_CURVE_SCALE(3824U);
+    const uint32_t p20vol = BATTERY_CURVE_SCALE(3754U);
+    const uint32_t p5vol = BATTERY_CURVE_SCALE(3644U);
 #else
-// Lite
-#define P100VOL 4200
-#define P80VOL  3934
-#define P60VOL  3844
-#define P40VOL  3784
-#define P20VOL  3744
-#define P5VOL   3644
+    // Lite
+    const uint32_t p80vol = BATTERY_CURVE_SCALE(3934U);
+    const uint32_t p60vol = BATTERY_CURVE_SCALE(3844U);
+    const uint32_t p40vol = BATTERY_CURVE_SCALE(3784U);
+    const uint32_t p20vol = BATTERY_CURVE_SCALE(3744U);
+    const uint32_t p5vol = BATTERY_CURVE_SCALE(3644U);
 #endif
 
-    if (VOL > P80VOL) {
-        //80-100
-        return map(VOL, P80VOL, P100VOL, 80, 100);
-    } else if (VOL > P60VOL) {
-        //60-80
-        return map(VOL, P60VOL, P80VOL, 60, 80);
-    } else if (VOL > P40VOL) {
-        //40-60
-        return map(VOL, P40VOL, P60VOL, 40, 60);
-    } else if (VOL > P20VOL) {
-        //20-60
-        return map(VOL, P20VOL, P40VOL, 20, 40);
-    } else if (VOL > P5VOL) {
-        //5-20
-        return map(VOL, P5VOL, P20VOL, 5, 20);
-    } else {
-        //<5
-        return 0;
+    if (VOL >= p100vol) {
+        return 100;
+    } else if (VOL > p80vol) {
+        // 80-100
+        return map_clamped(VOL, p80vol, p100vol, 80, 100);
+    } else if (VOL > p60vol) {
+        // 60-80
+        return map_clamped(VOL, p60vol, p80vol, 60, 80);
+    } else if (VOL > p40vol) {
+        // 40-60
+        return map_clamped(VOL, p40vol, p60vol, 40, 60);
+    } else if (VOL > p20vol) {
+        // 20-40
+        return map_clamped(VOL, p20vol, p40vol, 20, 40);
+    } else if (VOL > p5vol) {
+        // 5-20
+        return map_clamped(VOL, p5vol, p20vol, 5, 20);
     }
+
+    return 0;
 }
 
 /**@brief Function for initializing services that will be used by the application.
@@ -421,6 +445,11 @@ static void ble_evt_handler(ble_evt_t const *p_ble_evt, void *p_context) {
             // LED indication will be changed when advertising starts.
             m_conn_handle = BLE_CONN_HANDLE_INVALID;
             g_is_ble_connected = false;
+            // The advertising module's observer runs before this one and has already
+            // restarted advertising, so stop it again in USB-only mode.
+            if (!settings_get_ble_advertising_enable()) {
+                advertising_stop();
+            }
             // call sleep_timer_start *after* unsetting g_is_ble_connected
             sleep_timer_start(SLEEP_DELAY_MS_BLE_DISCONNECTED);
             break;
@@ -588,11 +617,19 @@ static void whitelist_set(pm_peer_id_list_skip_t skip) {
 /**@brief Function for starting advertising.
  */
 void advertising_start(bool erase_bonds) {
+    if (!settings_get_ble_advertising_enable()) {
+        // BLE advertising disabled by user setting (USB-only mode); keep the radio silent.
+        return;
+    }
     if (erase_bonds == true && settings_get_ble_pairing_enable_first_load()) {
         // Advertising is started by PM_EVT_PEERS_DELETE_SUCCEEDED event.
         // So we don't call `ble_advertising_start()` after `delete_bonds_all()`.
         delete_bonds_all();
     } else {
+        // The only peripheral link is in use, advertising restarts when it disconnects
+        if (m_conn_handle != BLE_CONN_HANDLE_INVALID) {
+            return;
+        }
         if (settings_get_ble_pairing_enable_first_load()) {
             whitelist_set(PM_PEER_ID_LIST_SKIP_NO_ID_ADDR);
         }
@@ -606,6 +643,44 @@ void advertising_start(bool erase_bonds) {
  */
 void advertising_stop(void) {
     sd_ble_gap_adv_stop(m_advertising.adv_handle);
+}
+
+/**@brief Stop advertising if it is enabled, running and nothing is connected. Returns true if it was stopped.
+ */
+bool advertising_pause(void) {
+    if (!settings_get_ble_advertising_enable() || g_is_ble_connected ||
+        m_advertising.adv_mode_current == BLE_ADV_MODE_IDLE) {
+        return false;
+    }
+    return sd_ble_gap_adv_stop(m_advertising.adv_handle) == NRF_SUCCESS;
+}
+
+/**@brief Restart advertising stopped by advertising_pause(). Logs a failure instead of asserting.
+ * Like advertising_start(), it leaves advertising off in USB-only mode.
+ */
+void advertising_resume(void) {
+    if (!settings_get_ble_advertising_enable() || g_is_ble_connected) {
+        return;
+    }
+    if (settings_get_ble_pairing_enable_first_load()) {
+        whitelist_set(PM_PEER_ID_LIST_SKIP_NO_ID_ADDR);
+    }
+    ret_code_t ret = ble_advertising_start(&m_advertising, BLE_ADV_MODE_FAST);
+    if (ret != NRF_SUCCESS) {
+        NRF_LOG_WARNING("advertising_resume: %d", ret);
+    }
+}
+
+/**
+ * @brief Terminate the active BLE link, if any.
+ */
+void ble_disconnect(void) {
+    if (m_conn_handle != BLE_CONN_HANDLE_INVALID) {
+        ret_code_t err_code = sd_ble_gap_disconnect(m_conn_handle, BLE_HCI_REMOTE_USER_TERMINATED_CONNECTION);
+        if (err_code != NRF_SUCCESS && err_code != NRF_ERROR_INVALID_STATE) {
+            APP_ERROR_CHECK(err_code);
+        }
+    }
 }
 
 /**@brief Function for handling Peer Manager events.
@@ -744,12 +819,24 @@ static void battery_level_meas_timeout_handler(void *p_context) {
         APP_ERROR_HANDLER(err_code);
     }
 
-    // check low battery level, if level == 0, we can try to shutdown.
+    // check low battery level, if level == 0 for several consecutive readings in a row,
+    // we can try to shutdown. A single sample is not trusted on its own.
     if (percentage_batt_lvl == 0) {
-        NRF_LOG_INFO("battery too low, try to shutdown...");
-        g_is_low_battery_shutdown = true;
-        sleep_timer_start(SLEEP_NO_BATTERY_SHUTDOWN);
+        if (m_low_battery_count < LOW_BATT_SHUTDOWN_COUNT) {
+            m_low_battery_count++;
+        }
+        if (m_low_battery_count >= LOW_BATT_SHUTDOWN_COUNT) {
+            NRF_LOG_INFO("battery too low, try to shutdown...");
+            g_is_low_battery_shutdown = true;
+            sleep_timer_start(SLEEP_NO_BATTERY_SHUTDOWN);
+        } else {
+            // Read again about a second later instead of at the next 5 s sample. A button wake on an
+            // empty battery then shows the low-battery warning before the normal sleep timeout.
+            err_code = app_timer_start(m_battery_recheck_timer_id, BATTERY_LEVEL_RECHECK_DELAY, NULL);
+            APP_ERROR_CHECK(err_code);
+        }
     } else {
+        m_low_battery_count = 0;
         g_is_low_battery_shutdown = false;
     }
 }
@@ -761,6 +848,9 @@ void create_battery_timer(void) {
     APP_ERROR_CHECK(err_code);
     // Start battery timer
     err_code = app_timer_start(m_battery_timer_id, BATTERY_LEVEL_MEAS_INTERVAL, NULL);
+    APP_ERROR_CHECK(err_code);
+    // Create the one-shot timer that confirms a 0% reading.
+    err_code = app_timer_create(&m_battery_recheck_timer_id, APP_TIMER_MODE_SINGLE_SHOT, battery_level_meas_timeout_handler);
     APP_ERROR_CHECK(err_code);
 }
 
