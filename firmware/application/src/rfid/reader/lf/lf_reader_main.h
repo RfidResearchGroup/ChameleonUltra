@@ -35,4 +35,18 @@ uint8_t scan_indala(uint8_t *data);
 uint8_t write_indala_to_t55xx(uint8_t *data, uint8_t *new_passwd, uint8_t *old_passwds, uint8_t old_passwd_count, bool use_passwd);
 #if defined(PROJECT_CHAMELEON_ULTRA)
 uint8_t lf_t55xx_write_block(uint8_t block, uint32_t word, uint32_t passwd, bool use_passwd, bool page1);
+
+/**
+ * @brief Capture a T55xx block. Thin wrapper over t55xx_set_downlink_mode()
+ *        + t55xx_read() (protocols/t55xx.h), kept here so app_cmd.c talks to
+ *        lf_reader_main.h the same way it already does for the write side,
+ *        rather than including the protocol header directly.
+ *
+ * @param dl_mode    0 fixed, 1 long leading ref, 2 leading zero, 3 1-of-4 --
+ *                   see t55xx_set_downlink_mode()
+ * @return number of items written into out (bits for mode 0, bytes for mode 1)
+ */
+uint16_t lf_t55xx_read_block(uint8_t rf_n, uint8_t mode, uint8_t modulation, uint8_t downlink,
+                             uint8_t use_passwd, uint32_t passwd, uint8_t block, uint8_t page1,
+                             uint8_t dl_mode, uint8_t *out, uint16_t max_out, uint32_t timeout_ms);
 #endif

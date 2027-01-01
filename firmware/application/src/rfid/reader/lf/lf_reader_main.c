@@ -339,4 +339,14 @@ uint8_t lf_t55xx_write_block(uint8_t block, uint32_t word, uint32_t passwd, bool
     stop_lf_125khz_radio();
     return STATUS_LF_TAG_OK;
 }
+
+uint16_t lf_t55xx_read_block(uint8_t rf_n, uint8_t mode, uint8_t modulation, uint8_t downlink,
+                             uint8_t use_passwd, uint32_t passwd, uint8_t block, uint8_t page1,
+                             uint8_t dl_mode, uint8_t *out, uint16_t max_out, uint32_t timeout_ms) {
+    t55xx_set_downlink_mode(dl_mode);
+    uint16_t n = t55xx_read(rf_n, mode, modulation, downlink, use_passwd, passwd,
+                            block, page1, out, max_out, timeout_ms);
+    t55xx_set_downlink_mode(0);  // back to fixed -- don't leave alt coding active for the next, unrelated command
+    return n;
+}
 #endif
