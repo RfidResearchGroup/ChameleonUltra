@@ -122,6 +122,8 @@
 #define DATA_CMD_INDALA_SCAN                    (3026)
 #define DATA_CMD_INDALA_WRITE_TO_T55XX          (3027)
 #define DATA_CMD_LF_T55XX_WRITE                 (3016)
+// Reserved for nieldk (github.com/nieldk), see issue #607 and docs/command_ids.md.
+#define DATA_CMD_LF_T55XX_READ                  (3017)
 #define DATA_CMD_IDTECK_WRITE_TO_T55XX          (3018)
 #define DATA_CMD_JABLOTRON_SCAN                 (3019)
 #define DATA_CMD_JABLOTRON_WRITE_TO_T55XX       (3020)

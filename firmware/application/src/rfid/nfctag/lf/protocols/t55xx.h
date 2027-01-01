@@ -102,6 +102,15 @@ extern "C" {
 void t55xx_write_data(uint32_t passwd, uint32_t *blks, uint8_t blk_count);
 void t55xx_reset_passwd(uint32_t old_passwd, uint32_t new_passwd);
 void t55xx_send_cmd(uint8_t opcode, uint32_t *passwd, uint8_t data_len, uint32_t *data, uint8_t block);
+
+// Downlink coding for t55xx_send_cmd(): 0 fixed (default), 1 long leading ref, 2 leading zero, 3 1-of-4.
+void t55xx_set_downlink_mode(uint8_t mode);
+
+// Capture a T55xx block: mode 0 = demodulated bits, mode 1 = raw edge intervals. See the .c file.
+uint16_t t55xx_read(uint8_t rf_n, uint8_t mode, uint8_t modulation, uint8_t downlink,
+                    uint8_t use_passwd, uint32_t passwd,
+                    uint8_t block, uint8_t page1,
+                    uint8_t *out, uint16_t max_out, uint32_t timeout_ms);
 #endif
 #ifdef __cplusplus
 }

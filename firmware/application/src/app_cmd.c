@@ -1228,6 +1228,79 @@ static data_frame_tx_t *cmd_processor_lf_t55xx_write(uint16_t cmd, uint16_t stat
     return data_frame_make(cmd, status, 0, NULL);
 }
 
+#define T55XX_READ_MAX_ITEMS 320  /* bits (demod) or interval bytes (mode 1) */
+static data_frame_tx_t *cmd_processor_lf_t55xx_read(uint16_t cmd, uint16_t status, uint16_t length, uint8_t *data) {
+    typedef struct {
+        uint8_t block;
+        uint8_t page1;
+        uint8_t use_pwd;
+        uint8_t pwd[4];       /* 32-bit password, big-endian */
+        uint8_t rf_n;         /* bitrate divisor RF/n (demod only) */
+        uint8_t mode;         /* 0 = demod bits, 1 = raw edge intervals (2 = SAADC, reserved, not yet implemented) */
+        uint8_t modulation;   /* 0 = Manchester, 1 = biphase/diphase (mode 0 only) */
+        uint8_t downlink;     /* 1 = addressed read downlink, 0 = regular read */
+        uint8_t max_items[2]; /* big-endian, clamped to T55XX_READ_MAX_ITEMS */
+        uint8_t dl_mode;      /* optional: 0 fixed, 1 long leading ref, 2 leading zero, 3 1-of-4 */
+    } PACKED payload_t;
+
+    if (length < offsetof(payload_t, dl_mode)) {
+        return data_frame_make(cmd, STATUS_PAR_ERR, 0, NULL);
+    }
+    payload_t *p = (payload_t *)data;
+    uint8_t dl_mode = (length >= sizeof(payload_t)) ? p->dl_mode : 0;
+    // mode 2 (SAADC) not implemented yet; reject rather than return an empty capture
+    if (dl_mode > 3 || p->mode > 1) {
+        return data_frame_make(cmd, STATUS_PAR_ERR, 0, NULL);
+    }
+
+    uint8_t page1     = p->page1 ? 1 : 0;
+    uint8_t max_block = page1 ? 3u : 7u;
+    if (p->block > max_block) {
+        return data_frame_make(cmd, STATUS_PAR_ERR, 0, NULL);
+    }
+
+    uint16_t want = (uint16_t)bytes_to_num(p->max_items, 2);
+    if (want == 0 || want > T55XX_READ_MAX_ITEMS) {
+        want = T55XX_READ_MAX_ITEMS;
+    }
+
+    uint8_t *buf = malloc(T55XX_READ_MAX_ITEMS);
+    if (buf == NULL) {
+        return data_frame_make(cmd, STATUS_MEM_ERR, 0, NULL);
+    }
+
+    uint16_t n = lf_t55xx_read_block(p->rf_n, p->mode, p->modulation, p->downlink, p->use_pwd,
+                                     (uint32_t)bytes_to_num(p->pwd, 4),
+                                     p->block, page1, dl_mode, buf, want, 500);
+
+    /* Response: [u16 count][payload].
+     * mode 0 -> count = bits, payload = MSB-first packed bits.
+     * mode 1 -> count = interval bytes, payload verbatim. */
+    uint16_t nbytes = (p->mode == 0) ? (uint16_t)((n + 7) / 8) : n;
+    uint8_t *out = malloc(2 + nbytes);
+    if (out == NULL) {
+        free(buf);
+        return data_frame_make(cmd, STATUS_MEM_ERR, 0, NULL);
+    }
+    out[0] = (uint8_t)(n >> 8);
+    out[1] = (uint8_t)(n & 0xff);
+    if (p->mode == 0) {
+        memset(out + 2, 0, nbytes);
+        for (uint16_t i = 0; i < n; i++) {
+            if (buf[i]) {
+                out[2 + (i >> 3)] |= (uint8_t)(0x80 >> (i & 7));
+            }
+        }
+    } else {
+        memcpy(out + 2, buf, n);
+    }
+
+    data_frame_tx_t *frame = data_frame_make(cmd, STATUS_LF_TAG_OK, 2 + nbytes, out);
+    free(out);
+    free(buf);
+    return frame;
+}
+
 
 #define GENERIC_READ_LEN 800
 #define GENERIC_READ_TIMEOUT_MS 500
@@ -3529,6 +3602,7 @@ static cmd_data_map_t m_data_cmd_map[] = {
     {    DATA_CMD_INDALA_SCAN,                  before_lf_reader_run,        cmd_processor_indala_scan,                   after_lf_reader_run    },
     {    DATA_CMD_INDALA_WRITE_TO_T55XX,        before_lf_reader_run,        cmd_processor_indala_write_to_t55xx,         after_lf_reader_run    },
     {    DATA_CMD_LF_T55XX_WRITE,               before_lf_reader_run,        cmd_processor_lf_t55xx_write,                after_lf_reader_run    },
+    {    DATA_CMD_LF_T55XX_READ,                before_lf_reader_run,        cmd_processor_lf_t55xx_read,                 after_lf_reader_run    },
     {    DATA_CMD_LF_T55XX_WRITE_FEATURES,      NULL,                        cmd_processor_lf_t55xx_write_features,       NULL                   },
     {    DATA_CMD_ADC_GENERIC_READ,             before_lf_reader_run,        cmd_processor_generic_read,                  after_lf_reader_run    },
 

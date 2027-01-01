@@ -1184,6 +1184,98 @@ class ChameleonCMD:
         data = id_bytes + self._t55xx_key_tail(password, current_password)
         return self.device.send_cmd_sync(Command.IDTECK_WRITE_TO_T55XX, data)
 
+    # T55xx downlink coding modes for lf_t55xx_read_block's dl_mode, PM3-style numbering.
+    T55XX_DL_FIXED = 0
+    T55XX_DL_LEADING_LONG = 1  # long leading reference
+    T55XX_DL_LEADING_ZERO = 2  # leading zero
+    T55XX_DL_1_OF_4 = 3
+
+    @expect_response(Status.LF_TAG_OK)
+    def lf_t55xx_read_block(
+        self,
+        block: int,
+        page1: bool = False,
+        password: Union[bytes, None] = None,
+        rf_n: int = 32,
+        mode: int = 0,
+        modulation: int = 0,
+        downlink: bool = True,
+        max_items: int = 320,
+        dl_mode: int = T55XX_DL_FIXED,
+    ):
+        """
+        Capture a T55xx block (firmware DATA_CMD_LF_T55XX_READ = 3017).
+
+        :param block: block number (0-7 for page 0, 0-3 for page 1)
+        :param page1: True to target page 1, False (default) for page 0
+        :param password: 4-byte password; None (default) for an open read
+        :param rf_n: bitrate divisor RF/n for Manchester/biphase cell widths (demod only)
+        :param mode: 0 = demodulated bits (default), 1 = raw edge intervals
+        :param modulation: 0 = Manchester (default), 1 = biphase/diphase (mode 0 only)
+        :param downlink: True (default) to send the read downlink first, False to capture the free-running stream
+        :param max_items: cap on bits or interval bytes returned, <= 320
+        :param dl_mode: downlink encoding, see T55XX_DL_* above
+        :return: resp.parsed = list of 0/1 bits (mode 0) or bytes (mode 1)
+        """
+        if password is not None and len(password) != 4:
+            raise ValueError("password must be exactly 4 bytes")
+        data = struct.pack(
+            "!BBB4sBBBBHB",
+            block,
+            1 if page1 else 0,
+            1 if password is not None else 0,
+            password if password is not None else b"\x00\x00\x00\x00",
+            rf_n,
+            mode,
+            modulation,
+            1 if downlink else 0,
+            max_items,
+            dl_mode,
+        )
+        resp = self.device.send_cmd_sync(Command.LF_T55XX_READ, data)
+        if resp.status == Status.LF_TAG_OK:
+            (count,) = struct.unpack("!H", resp.data[:2])
+            payload = resp.data[2:]
+            if mode == 1:
+                resp.parsed = payload[:count]
+            else:
+                bits = []
+                for i in range(count):
+                    byte = payload[i >> 3]
+                    bits.append((byte >> (7 - (i & 7))) & 1)
+                resp.parsed = bits
+        return resp
+
+    @expect_response(Status.LF_TAG_OK)
+    def lf_t55xx_write_block(
+        self,
+        block: int,
+        word: int,
+        page1: bool = False,
+        password: Union[bytes, None] = None,
+    ):
+        """
+        Write a raw 32-bit word to a T55xx block (firmware DATA_CMD_LF_T55XX_WRITE = 3016),
+        with no per-protocol encoding.
+
+        :param block: block number (0-7 for page 0, 0-3 for page 1)
+        :param word: 32-bit data word to write
+        :param page1: True to target page 1, False (default) for page 0
+        :param password: 4-byte password to write with; None (default) for an open write
+        :return:
+        """
+        if password is not None and len(password) != 4:
+            raise ValueError("password must be exactly 4 bytes")
+        data = struct.pack(
+            "!B4sB4sB",
+            block,
+            struct.pack("!I", word & 0xFFFFFFFF),
+            1 if password is not None else 0,
+            password if password is not None else b"\x00\x00\x00\x00",
+            1 if page1 else 0,
+        )
+        return self.device.send_cmd_sync(Command.LF_T55XX_WRITE, data)
+
     @expect_response(Status.LF_TAG_OK)
     def adc_generic_read(self):
         """
