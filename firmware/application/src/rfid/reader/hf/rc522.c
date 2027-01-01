@@ -674,6 +674,38 @@ uint8_t pcd_14a_reader_fast_select(picc_14a_tag_t *tag) {
     return STATUS_HF_TAG_OK;
 }
 
+// SFGT = 4096/fc * 2^SFGI, plus the tolerance 384/fc * 2^SFGI: 331 us * 2^SFGI, rounded up
+#define ATS_SFGT_UNIT_US    331
+// Longest wait is 678 ms. The client gives a raw command 1 s more than its response
+// timeout, and SFGI 12 to 14 would take 1.4 s to 5.4 s.
+#define ATS_SFGI_MAX_WAIT   11
+
+/**
+* @brief  : Wait the start-up frame guard time (SFGT) that a card asks for in TB(1) of its ATS.
+*           A card may ignore a block sent before this time is over (ISO 14443-4).
+* @param  : ats: ATS, without CRC
+* @param  : ats_len: number of bytes in ats
+*/
+static void pcd_14a_reader_sfgt_wait(const uint8_t *ats, uint16_t ats_len) {
+    // TL | T0 | TA(1) if T0 & 0x10 | TB(1) if T0 & 0x20 | ...
+    if (ats_len < 2 || !(ats[1] & 0x20)) {
+        return;
+    }
+    uint8_t tb1_index = (ats[1] & 0x10) ? 3 : 2;
+    if (ats_len <= tb1_index) {
+        return;
+    }
+    uint8_t sfgi = ats[tb1_index] & 0x0F;
+    if (sfgi == 0 || sfgi == 15) {  // 0: no guard time needed, 15: RFU, to be read as 0
+        return;
+    }
+    if (sfgi > ATS_SFGI_MAX_WAIT) {
+        NRF_LOG_INFO("SFGI %d is too long, waiting as for %d", sfgi, ATS_SFGI_MAX_WAIT);
+        sfgi = ATS_SFGI_MAX_WAIT;
+    }
+    bsp_delay_us((uint32_t)ATS_SFGT_UNIT_US << sfgi);
+}
+
 /**
 * @brief  : ISO14443-A Find a card, only execute once!
 * @param  : tag: Buffer that stores card information
@@ -824,6 +856,7 @@ uint8_t pcd_14a_reader_scan_once(picc_14a_tag_t *tag) {
                 NRF_LOG_INFO("Invalid ATS! First byte doesn't match received length");
                 // return STATUS_HF_ERR_ATS;
             }
+            pcd_14a_reader_sfgt_wait(tag->ats, tag->ats_len);
         }
         /*
         * FIXME: If there is an issue here, it will cause the label to lose its selected state.
