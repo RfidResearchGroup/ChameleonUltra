@@ -116,7 +116,8 @@ uint16_t st25tb_reader_scan(uint8_t *out, uint16_t *out_len) {
     uint8_t chip_id = reply[0];
     frame[0] = ST25TB_SELECT;
     frame[1] = chip_id;
-    if (!nfcb_pcd_exchange(frame, 2, ST25TB_SHORT_IQ_SAMPLES, ST25TB_CHIP_ID_REPLY_BYTES, reply) ||
+    if ((!nfcb_pcd_exchange(frame, 2, ST25TB_SHORT_IQ_SAMPLES, ST25TB_CHIP_ID_REPLY_BYTES, reply) &&
+            !nfcb_pcd_exchange(frame, 2, ST25TB_SHORT_IQ_SAMPLES, ST25TB_CHIP_ID_REPLY_BYTES, reply)) ||
             reply[0] != chip_id) {
         NFCB_LOG("st25tb: select failed chip=0x%02x", chip_id);
         uint16_t status = failure_status();
@@ -124,7 +125,8 @@ uint16_t st25tb_reader_scan(uint8_t *out, uint16_t *out_len) {
         return status;
     }
     frame[0] = ST25TB_GET_UID;
-    if (!nfcb_pcd_exchange(frame, 1, ST25TB_UID_IQ_SAMPLES, ST25TB_UID_REPLY_BYTES, reply)) {
+    if (!nfcb_pcd_exchange(frame, 1, ST25TB_UID_IQ_SAMPLES, ST25TB_UID_REPLY_BYTES, reply) &&
+            !nfcb_pcd_exchange(frame, 1, ST25TB_UID_IQ_SAMPLES, ST25TB_UID_REPLY_BYTES, reply)) {
         NFCB_LOG("st25tb: get_uid failed");
         uint16_t status = failure_status();
         nfcb_close();
