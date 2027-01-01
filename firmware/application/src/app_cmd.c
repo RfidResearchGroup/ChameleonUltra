@@ -1248,9 +1248,7 @@ static data_frame_tx_t *cmd_processor_lf_t55xx_read(uint16_t cmd, uint16_t statu
     }
     payload_t *p = (payload_t *)data;
     uint8_t dl_mode = (length >= sizeof(payload_t)) ? p->dl_mode : 0;
-    // mode 2 (SAADC envelope) is reserved in the wire format but not
-    // implemented yet (see t55xx_read()'s own comment) -- reject it here
-    // rather than silently returning an empty, "successful" 0-byte capture.
+    // mode 2 (SAADC) not implemented yet; reject rather than return an empty capture
     if (dl_mode > 3 || p->mode > 1) {
         return data_frame_make(cmd, STATUS_PAR_ERR, 0, NULL);
     }

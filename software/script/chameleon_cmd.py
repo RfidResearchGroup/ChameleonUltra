@@ -1208,18 +1208,14 @@ class ChameleonCMD:
 
         :param block: block number (0-7 for page 0, 0-3 for page 1)
         :param page1: True to target page 1, False (default) for page 0
-        :param password: 4-byte password; None (default) sends an open (unauthenticated) read
-        :param rf_n: bitrate divisor RF/n used to classify Manchester/biphase cell widths (demod only)
-        :param mode: 0 = demodulated bits (default), 1 = raw edge-interval bytes.
-                     mode 2 (SAADC envelope amplitude) is reserved in the wire format but not
-                     implemented by the firmware yet and will be rejected with STATUS_PAR_ERR.
-        :param modulation: 0 = Manchester (default), 1 = biphase/diphase -- mode 0 only
-        :param downlink: True (default) to send the addressed read downlink first; False to
-                         just capture the free-running stream from a tag already answering
-        :param max_items: cap on bits (mode 0) or interval bytes (mode 1) returned, <= 320
-        :param dl_mode: downlink encoding -- T55XX_DL_FIXED (default), _LEADING_LONG,
-                        _LEADING_ZERO or _1_OF_4, for tags that don't answer the default encoding
-        :return: resp.parsed = list[int] of 0/1 bits (mode 0) or bytes of raw intervals (mode 1)
+        :param password: 4-byte password; None (default) for an open read
+        :param rf_n: bitrate divisor RF/n for Manchester/biphase cell widths (demod only)
+        :param mode: 0 = demodulated bits (default), 1 = raw edge intervals
+        :param modulation: 0 = Manchester (default), 1 = biphase/diphase (mode 0 only)
+        :param downlink: True (default) to send the read downlink first, False to capture the free-running stream
+        :param max_items: cap on bits or interval bytes returned, <= 320
+        :param dl_mode: downlink encoding, see T55XX_DL_* above
+        :return: resp.parsed = list of 0/1 bits (mode 0) or bytes (mode 1)
         """
         if password is not None and len(password) != 4:
             raise ValueError("password must be exactly 4 bytes")
@@ -1259,11 +1255,8 @@ class ChameleonCMD:
         password: Union[bytes, None] = None,
     ):
         """
-        Write a raw 32-bit word to a T55xx block (firmware DATA_CMD_LF_T55XX_WRITE = 3016).
-
-        Unlike the per-protocol *_write_to_t55xx helpers above, this writes exactly the
-        word given -- no card-format encoding, no automatic password key-tail. Pairs with
-        lf_t55xx_read_block() for a raw read/modify/write round trip (e.g. dump/restore).
+        Write a raw 32-bit word to a T55xx block (firmware DATA_CMD_LF_T55XX_WRITE = 3016),
+        with no per-protocol encoding.
 
         :param block: block number (0-7 for page 0, 0-3 for page 1)
         :param word: 32-bit data word to write

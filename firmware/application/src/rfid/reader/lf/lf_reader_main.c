@@ -340,13 +340,20 @@ uint8_t lf_t55xx_write_block(uint8_t block, uint32_t word, uint32_t passwd, bool
     return STATUS_LF_TAG_OK;
 }
 
+/**
+ * Capture a T55xx block. Thin wrapper over t55xx_read() (protocols/t55xx.h)
+ * so app_cmd.c doesn't need to include the protocol header directly.
+ *
+ * @param dl_mode downlink encoding: 0 fixed, 1 long leading ref, 2 leading zero, 3 1-of-4
+ * @return number of items written to out
+ */
 uint16_t lf_t55xx_read_block(uint8_t rf_n, uint8_t mode, uint8_t modulation, uint8_t downlink,
                              uint8_t use_passwd, uint32_t passwd, uint8_t block, uint8_t page1,
                              uint8_t dl_mode, uint8_t *out, uint16_t max_out, uint32_t timeout_ms) {
     t55xx_set_downlink_mode(dl_mode);
     uint16_t n = t55xx_read(rf_n, mode, modulation, downlink, use_passwd, passwd,
                             block, page1, out, max_out, timeout_ms);
-    t55xx_set_downlink_mode(0);  // back to fixed -- don't leave alt coding active for the next, unrelated command
+    t55xx_set_downlink_mode(0);  // back to fixed for the next, unrelated command
     return n;
 }
 #endif

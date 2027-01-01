@@ -30,19 +30,14 @@ static struct {
     uint8_t blk_addr;
 } t55xx_cmd;
 
-// Read capture anchor. A T55xx block is a repeating 32-bit stream, so where the
-// capture starts decides the bit rotation. The edge capture is armed at the end
-// of the downlink, inside the timeslot, so every read starts at the same point.
+// Read capture anchor: armed at the end of the downlink so every read starts
+// at the same point in the T55xx's repeating 32-bit stream.
 static bool t55xx_read_mode;            // reading: skip the EEPROM wait
 static bool t55xx_anchor_en;            // arm the edge capture after the downlink
 static volatile bool t55xx_g_armed;     // edge callback records intervals
 
 // Downlink coding, same numbering as PM3: 0 fixed, 1 long leading ref, 2 leading
-// zero, 3 1-of-4. Bit timings are PM3's generic table (field-on time between
-// gaps, in Tc). Needed for read because many real-world T5577 clones only
-// answer a non-default downlink -- the existing fixed-mode write path above
-// has gotten by without this, but a blind "read" PR would silently fail on
-// a large share of clone tags if it only ever spoke the fixed encoding.
+// zero, 3 1-of-4. Bit timings are PM3's generic table (field-on time between gaps, in Tc).
 #define T55XX_DL_FIXED    0
 #define T55XX_DL_LLR      1
 #define T55XX_DL_LZ       2
@@ -176,14 +171,8 @@ void t55xx_timeslot_callback() {
         }
     }
 
-    // Arm the read-capture anchor right after the last gap of a real (non-
-    // reset, opcode != 0) downlink -- whichever encoding sent it. Fixed mode
-    // already returns early above for opcode 0 (reset) and never reaches
-    // this point; the explicit opcode check here is a second, cheap guard so
-    // an alt-downlink-mode reset (which t55xx_dl_build() happily encodes,
-    // unlike the fixed-mode path) can never leave the anchor armed either --
-    // nothing currently calls reset with t55xx_anchor_en set, but this keeps
-    // it safe if that ever changes.
+    // Arm the read-capture anchor right after a real (non-reset) downlink,
+    // whichever encoding sent it.
     if (t55xx_anchor_en && t55xx_cmd.opcode != 0) {
         clear_lf_counter_value();
         t55xx_g_armed = true;
@@ -225,9 +214,7 @@ void t55xx_send_cmd(uint8_t opcode, uint32_t *passwd, uint8_t lock_bit, uint32_t
     request_timeslot(37 * 1000, t55xx_timeslot_callback);
 
     if (t55xx_read_mode) {
-        // A read downlink isn't followed by an EEPROM program cycle -- the
-        // tag is already answering by the time t55xx_timeslot_callback()
-        // returns, so there's nothing here to wait out.
+        // no EEPROM program cycle after a read; nothing to wait out
     } else if (opcode != 0) {
         bsp_delay_ms(6);  // Maybe continue to write a card next time, you need to wait more for a while
     } else {
@@ -263,26 +250,10 @@ void t55xx_reset_passwd(uint32_t old_passwd, uint32_t new_passwd) {
     t55xx_send_cmd(T5577_OPCODE_RESET, NULL, 0, NULL, 0);
 }
 
-// ---------------------------------------------------------------------------
-// T55xx block read -- reuses the same edge-capture front-end em410x_read()
-// (lf_em410x_data.c) already established: register_rio_callback + gpiote +
-// LF counter, fed through a circular buffer and a Manchester/biphase modem.
-//
-// mode 1 returns the raw edge intervals (carrier cycles between falling
-// edges) verbatim, for inspecting a signal directly; mode 0 feeds the
-// Manchester or biphase/diphase modem and returns demodulated bits.
-//
-// mode 2 (raw SAADC envelope amplitude -- the more robust path for dense
-// data, immune to the comparator missing weak transitions) is declared in
-// the header for wire-format stability but not implemented here yet: it
-// needs a field-already-on variant of raw_read_to_buffer() that doesn't
-// exist upstream, which is a separate, larger change to lf_reader_data.c
-// I'm deliberately leaving out of this first pass.
-//
-// downlink=1 sends the addressed read command first (the common case);
-// downlink=0 captures the free-running regular-read stream with no
-// downlink sent at all, for a tag already in a readable state.
-// ---------------------------------------------------------------------------
+// T55xx block read: same edge-capture front end as em410x_read() (gpiote +
+// LF counter), feeding a circular buffer and the existing Manchester/diphase
+// modems. mode 2 (SAADC amplitude) needs a field-already-on raw_read_to_buffer()
+// variant that doesn't exist upstream yet, so it's not implemented here.
 
 #define T55XX_CB_SIZE 256
 
@@ -314,6 +285,14 @@ static uint8_t t55xx_manch_period(uint8_t iv) {
     return 3;
 }
 
+/**
+ * @brief Capture a T55xx block
+ *
+ * @param mode 0 = demodulated bits, 1 = raw edge intervals
+ * @param downlink 1 = send the read command first, 0 = capture the free-running stream
+ * @param out caller buffer: intervals, or 1-bit-per-byte demod bits
+ * @return number of items written to out
+ */
 uint16_t t55xx_read(uint8_t rf_n, uint8_t mode, uint8_t modulation, uint8_t downlink,
                     uint8_t use_passwd, uint32_t passwd,
                     uint8_t block, uint8_t page1,
